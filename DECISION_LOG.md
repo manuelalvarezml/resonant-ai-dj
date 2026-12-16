@@ -884,3 +884,9 @@ Load the pinned text weights directly and overlap the dense reads on a cold miss
 The owner requested a GitHub update whenever we make changes. Check and commit
 the current task, push its active branch and verify the remote commit. Preserve
 unrelated local edits and the exclusions in [VERSIONING.md](VERSIONING.md).
+
+## 2026-12-15 — Automatic push and merge
+
+The owner extended the GitHub update instruction to include merging completed
+work into `main`. Follow [the working practice](VERSIONING.md#working-practice)
+and verify the remote result. This applies to changes made for the owner.

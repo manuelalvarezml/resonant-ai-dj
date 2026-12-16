@@ -1,6 +1,6 @@
 # Repository versioning and recovery
 
-The private GitHub repository `manuelalvarezml/resonant-ai-dj` is the durable
+The public GitHub repository `manuelalvarezml/resonant-ai-dj` is the durable
 history for the local DJ engine, its paused
 prompt-to-playlist package, and the cloud-library discovery documents. It
 exists so an accepted musical baseline, a working package, research decisions,
@@ -39,10 +39,9 @@ Git files over 100 MiB. The repository records audio identity with SHA-256 and
 retains compact manifests instead. Git LFS may be considered later only for an
 authorized, rights-cleared artifact that truly needs remote binary versioning.
 
-The repository is private because current evidence includes collection
-metadata, filenames, local path history, and product research. Private status
-does not make secrets safe to commit; credentials must remain in the named
-environment variable or local shell configuration described in D040.
+GitHub hosts this repository publicly. Review the staged changes for personal
+data and local paths. Keep private requests, deployment receipts, signed links
+and credentials out of Git.
 
 ## Version namespaces
 
@@ -84,10 +83,13 @@ one accepted checkpoint is intentionally created on the same day.
 
 ## Working practice
 
-The owner requests a GitHub update whenever we make changes. Verify and
-commit the completed task, push its active branch to GitHub, and check that
-the remote branch points to the intended commit. Report the branch and
-commit or any blocker. Preserve unrelated edits and the exclusions above.
+The owner requests automatic pushes and merges after each completed change.
+Review and test the current task, commit its changes, push the active branch
+and merge it into `main` without waiting for a separate request. When already
+on `main`, push the verified commit directly if branch rules allow it. Use a
+pull request when required. Preserve unrelated work and respect required
+checks and reviews. Verify that GitHub's `main` contains the result and report
+the commit or any blocker.
 
 Use `main` as the stable, recoverable line. Make one commit per coherent slice
 and use a short-lived branch when a change needs experimentation or review.

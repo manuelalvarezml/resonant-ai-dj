@@ -43,9 +43,10 @@ on exact experiment numbers; this file is the operating brief.
   floor (~768 MB). That is backlog D031, not the next slice.
 - Do not relabel tempo, key, beats, downbeats, or sections as facts. They
   are always `benchmark_estimate` (D003 / D014).
-- The owner requests a GitHub update whenever we make changes. Check and
-  commit the task's changes, push the active branch and verify the remote
-  commit. Keep unrelated local work separate. Follow [VERSIONING.md](VERSIONING.md).
+- The owner requests automatic GitHub updates after each completed change.
+  Check and commit the task's changes, push the active branch, merge into
+  `main` and verify the result on GitHub. Follow [VERSIONING.md](VERSIONING.md)
+  and keep unrelated work separate.
 - Authority strings must be exact: `encoded_fact`,
   `standardized_measurement`, `deterministic_measurement`,
   `benchmark_estimate`, `user_verified`, `llm_proposal`, `executed_action`.
@@ -53,7 +54,7 @@ on exact experiment numbers; this file is the operating brief.
 ## Repository checkpoint
 
 The user authorized the initial GitHub snapshot on 2026-09-09 (D044/E031).
-The private GitHub repository is `manuelalvarezml/resonant-ai-dj`. It tracks
+The public GitHub repository is `manuelalvarezml/resonant-ai-dj`. It tracks
 code, documentation, locks, compact analysis and
 catalog evidence, and manifests. It excludes source MP3s, rendered WAVs,
 credentials, environments, caches, and disposable work directories. Read
