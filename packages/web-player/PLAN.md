@@ -1,5 +1,9 @@
 # Staged web-player build
 
+## 2026-12-15 — Find tracks after a suspended tab
+
+Search recovery across tab suspension is covered by transport tests. Physical device sleep and resume remain untested. [Verification](../../docs/FIND_TRACKS_LATENCY.md).
+
 ## 2026-12-15 — Faster Resonant text matching
 
 The hosted player now distinguishes a resumed failure from a new search and checks short searches more often. [Timings, costs and verification](../../docs/FIND_TRACKS_LATENCY.md).

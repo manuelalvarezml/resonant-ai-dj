@@ -1,5 +1,9 @@
 # DJ Collection Analyzer & Set Builder — Product Plan
 
+## 2026-12-15 — Find tracks after a suspended tab
+
+The hosted player now recovers a finished search after browser suspension. [Verification](docs/FIND_TRACKS_LATENCY.md).
+
 ## 2026-12-15 — Faster Resonant text matching
 
 Use the new worker stage timings on the next authorized live search to assess end-to-end performance. [Timings, costs and verification](docs/FIND_TRACKS_LATENCY.md).

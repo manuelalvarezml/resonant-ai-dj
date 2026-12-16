@@ -757,3 +757,7 @@ Changed serverless.js, web-presentation.js and profile-views.js on the published
 ## 2026-12-15 — Faster Resonant text matching
 
 Updated serverless.js and serverless.test.mjs. The exact published player passed 21 checks. The working tree passed 200 tests and 103 module syntax checks. One lost submission reuses the original key until the final result, then waits for an explicit click. [Timings, costs and verification](../../docs/FIND_TRACKS_LATENCY.md).
+
+## 2026-12-15 — Find tracks after a suspended tab
+
+Updated serverless.js and serverless.test.mjs. The prior client timed out after a simulated long gap. The new client downloaded the result with one submission. The working tree passed 203 tests and 103 module syntax checks. The exact hosted candidate passed 24 focused tests. Run `node --test tests/serverless.test.mjs` from the player package for offline checks. [Verification](../../docs/FIND_TRACKS_LATENCY.md).

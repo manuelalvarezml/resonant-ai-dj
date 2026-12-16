@@ -3,6 +3,24 @@ let active=null;
 const transient=error=>['TypeError','TimeoutError','NetworkError'].includes(error?.name)||[408,429,500,502,503,504].includes(error?.status);
 const reconnecting='Reconnecting to PlaylistIQ…';
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+// A background tab can be throttled or frozen. Keep checking at a lower
+// frequency when possible and wake the same polling loop on return.
+function waitForPoll(ms){
+ const page=globalThis.document;
+ if(!page?.addEventListener)return wait(ms);
+ return new Promise(resolve=>{
+  const timer=setTimeout(finish,page.hidden?10000:ms);
+  function finish(){
+   clearTimeout(timer);
+   page.removeEventListener('visibilitychange',visible);
+   page.defaultView?.removeEventListener('pageshow',visible);
+   resolve();
+  }
+  function visible(){if(!page.hidden)finish();}
+  page.addEventListener('visibilitychange',visible);
+  page.defaultView?.addEventListener('pageshow',visible);
+ });
+}
 export const serverlessTransport=()=>active;
 export async function configureServerless(config,request=globalThis.fetch.bind(globalThis)){
  const transport=new ServerlessTransport(config,request);await transport.init();active=transport;return transport;
@@ -68,14 +86,13 @@ export class ServerlessTransport{
   return JSON.parse(new TextDecoder().decode(bytes));
  }
  async playlist(body,onProgress=()=>{}){
-  const deadline=Date.now()+1050000;
   // Bound each outage independently. Only read operations use this loop.
   const recover=async read=>{
    for(let attempt=0;;attempt++){
     try{return await read();}catch(error){
      if(!transient(error)&&!error.expiredLink)throw error;
      const delay=Math.min(1000*2**attempt,12000);
-     if(attempt>=(error.expiredLink?1:5)||Date.now()+delay>=deadline)
+     if(attempt>=(error.expiredLink?1:5))
       throw Error('Could not reconnect to PlaylistIQ. Check your connection, then use Find tracks again with the same prompt in this tab.');
      onProgress(reconnecting);
      await wait(delay);
@@ -107,9 +124,12 @@ export class ServerlessTransport{
    }
    pending.jobId=job.id;persist();
   }
+  const deadline=Date.now()+1050000;
   let polls=0;
-  while(Date.now()<deadline){
-   if(typeof document!=='undefined'&&document.hidden){await new Promise(r=>setTimeout(r,5000));continue;}
+  for(;;){
+   // A suspended tab may wake well past the server's processing deadline.
+   // Always start a fresh status read before declaring the job unfinished.
+   const finalCheck=Date.now()>=deadline;
    const {state,result}=await recover(async()=>{
     const state=await this.fetchJSON('/api/jobs/'+encodeURIComponent(pending.jobId));
     return {state,result:state.status==='complete'?await this.readPlaylistResult(state):null};
@@ -123,10 +143,11 @@ export class ServerlessTransport{
     throw Error(state.error||'Playlist preparation failed.');
    }
    if(state.status==='complete'){clear();return result;}
+   if(finalCheck)throw Error('PlaylistIQ has not confirmed a result yet. Use Find tracks with the same prompt in this tab to check this search again.');
    onProgress(state.message||'Preparing your playlist…');polls++;
+   if(Date.now()>=deadline)continue;
    // Check frequently during a typical search. Back off for queued jobs.
-   await wait((polls<=16?1500:5000)+Math.random()*250);
+   await waitForPoll((polls<=16?1500:5000)+Math.random()*250);
   }
-  throw Error('This request took too long. Check again before starting another request.');
  }
 }

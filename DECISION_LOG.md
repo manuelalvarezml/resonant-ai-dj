@@ -890,3 +890,7 @@ unrelated local edits and the exclusions in [VERSIONING.md](VERSIONING.md).
 The owner extended the GitHub update instruction to include merging completed
 work into `main`. Follow [the working practice](VERSIONING.md#working-practice)
 and verify the remote result. This applies to changes made for the owner.
+
+## 2026-12-15 — Find tracks after a suspended tab
+
+Treat a browser deadline as a reason to check the existing job. Only report a delayed search after a fresh status read. [Verification](docs/FIND_TRACKS_LATENCY.md).

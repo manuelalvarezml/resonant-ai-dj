@@ -1435,3 +1435,7 @@ An approved synthetic jazz proposal reproduced a compiler rejection. Offline rep
 ## 2026-12-15 — Faster Resonant text matching
 
 Two cold processes per version and four warm measurements per version used the generic isolated text handler. All 120 saved bank vectors matched. Hosted Find tracks now loads the pinned text model directly. Cold text matching in isolated local checks fell from 12.7–13.9 seconds to 2.1 seconds. A saved jazz test reproduced all ten track positions and scores. The later warning came from checking the earlier failed job. Never replay it automatically. [Timings, costs and verification](docs/FIND_TRACKS_LATENCY.md).
+
+## 2026-12-15 — Find tracks after a suspended tab
+
+Simulating tab suspension reproduced the false timeout. The corrected client fetched ten matches with one submission and one verified download. [Verification](docs/FIND_TRACKS_LATENCY.md).

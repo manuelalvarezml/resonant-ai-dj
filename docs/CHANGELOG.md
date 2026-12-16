@@ -391,3 +391,7 @@ Hosted PlaylistIQ now resolves opposing inferred preferences and keeps explicit 
 ## 2026-12-15 — Faster Resonant text matching
 
 Hosted Find tracks now loads the pinned text model directly. Cold text matching in isolated local checks fell from 12.7–13.9 seconds to 2.1 seconds. A saved jazz test reproduced all ten track positions and scores. The later warning came from checking the earlier failed job. Never replay it automatically. [Timings, costs and verification](FIND_TRACKS_LATENCY.md).
+
+## 2026-12-15 — Find tracks after a suspended tab
+
+Find tracks now checks the existing job when a tab returns, including after the local deadline. A completed result can still be retrieved without a second submission. [Verification](FIND_TRACKS_LATENCY.md).

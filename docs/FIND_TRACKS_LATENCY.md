@@ -1,5 +1,33 @@
 # Find tracks latency and retry behavior
 
+## 2026-12-15 — Find tracks after a suspended tab
+
+A hosted search completed in 89 seconds. Its browser stopped checking after
+roughly nine seconds and recorded a timeout 18 minutes later. The browser
+could skip every poll while hidden and end the loop before requesting a final
+status. The logs establish a polling gap. They cannot establish which browser
+or operating system event caused it.
+
+The updated player polls less often in a background tab, wakes the same loop
+when visible or restored, and always checks the job again after a long gap.
+A finished result takes priority over the local deadline. A late response
+that still reports a running job triggers one fresh check. An unfinished job
+retains its ID so the same tab can resume. Only reads are retried for a dropped
+connection or expired result link.
+
+A simulated suspension reproduced the previous message and zero downloads.
+The updated client returned ten matches with one submission and one verified
+download. The previously completed result was restored to the matching
+history entry after checking ownership, time, request and result digests,
+the exact failed row and its revision. The job was never resubmitted. No
+provider key was used. The production worker and ranking logic are unchanged.
+
+Two observed cloud runs on worker 13 took 86–89 seconds from admission to
+completion. Translation took 3.3–3.7 seconds, cold prefetch 43–68 seconds and
+text inference 4–14 seconds. These small samples do not establish a typical
+latency. The player change addresses result delivery after an interruption.
+Physical device sleep and resume remain untested.
+
 ## What the user saw on December 15, 2026
 
 The repeat click took 1.129 seconds and reported an unconfirmed earlier attempt.

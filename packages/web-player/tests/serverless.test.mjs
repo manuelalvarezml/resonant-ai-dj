@@ -134,3 +134,74 @@ test('status reads stay responsive during matching and back off on a long queue'
  assert.ok(delays.slice(0,16).every(ms=>ms>=1500&&ms<1750));
  assert.ok(delays.slice(16).every(ms=>ms>=5000&&ms<5250));
 });
+
+function backgroundPage(ctx){
+ const old=Object.getOwnPropertyDescriptor(globalThis,'document');
+ const page=Object.assign(new EventTarget(),{hidden:true,defaultView:new EventTarget()});
+ Object.defineProperty(globalThis,'document',{configurable:true,value:page});
+ ctx.after(()=>{if(old)Object.defineProperty(globalThis,'document',old);else delete globalThis.document;});
+ return page;
+}
+test('a hidden tab can finish the existing job without waiting to be visible',async ctx=>{
+ const page=backgroundPage(ctx),delays=fastTimers(ctx);
+ let reads=0;
+ const {t,calls}=await transport(url=>{
+  if(url.pathname==='/api/playlist')return ok({id:'one'});
+  if(url.pathname==='/api/jobs/one')return ++reads===1?ok({status:'running'}):complete('saved');
+  if(url.origin===resultOrigin)return new Response(matched);
+ });
+ assert.deepEqual(await t.playlist(search),JSON.parse(matched));
+ assert.equal(page.hidden,true);
+ assert.deepEqual(delays,[10000]);
+ assert.equal(calls.filter(([,opts])=>opts.method==='POST').length,1);
+ assert.equal(t.pending.size,0);
+});
+test('returning after a long suspension reads the finished job even after a transient error',async ctx=>{
+ const page=backgroundPage(ctx);
+ let now=Date.now(),reads=0;
+ ctx.mock.method(Date,'now',()=>now);
+ const delays=[];
+ ctx.mock.method(globalThis,'setTimeout',(fn,ms)=>{
+  delays.push(ms);
+  if(ms===10000)queueMicrotask(()=>{
+   now+=1102500;
+   page.hidden=false;
+   page.dispatchEvent(new Event('visibilitychange'));
+   page.defaultView.dispatchEvent(new Event('pageshow'));
+  });
+  else queueMicrotask(fn);
+ });
+ const {t,calls}=await transport(url=>{
+  if(url.pathname==='/api/playlist')return ok({id:'sleep'});
+  if(url.pathname==='/api/jobs/sleep'){
+   if(++reads===1)return ok({status:'running'});
+   if(reads===2)return ok({error:'offline'},503);
+   return complete('fresh');
+  }
+  if(url.origin===resultOrigin)return new Response(matched);
+ });
+ assert.deepEqual(await t.playlist(search),JSON.parse(matched));
+ assert.deepEqual(delays,[10000,1000]);
+ assert.equal(reads,3);
+ assert.equal(calls.filter(([,opts])=>opts.method==='POST').length,1);
+ assert.equal(t.pending.size,0);
+});
+test('a late running response gets one fresh check and preserves the job for manual resume',async ctx=>{
+ const delays=fastTimers(ctx);
+ let now=Date.now(),reads=0;
+ ctx.mock.method(Date,'now',()=>now);
+ const {t,calls}=await transport(url=>{
+  if(url.pathname==='/api/playlist')return ok({id:'original'});
+  if(url.pathname==='/api/jobs/original'){
+   if(++reads===1)now+=1102500;
+   return reads<3?ok({status:'running'}):complete('saved');
+  }
+  if(url.origin===resultOrigin)return new Response(matched);
+ });
+ await assert.rejects(t.playlist(search),/check this search again/);
+ assert.equal(reads,2);
+ assert.equal(t.pending.size,1);
+ assert.deepEqual(delays,[]);
+ assert.deepEqual(await t.playlist(search),JSON.parse(matched));
+ assert.equal(calls.filter(([,opts])=>opts.method==='POST').length,1);
+});
