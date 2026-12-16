@@ -23,7 +23,7 @@ def top_genres(scores):
     return [{'genre':g,'probability':v} for g,v in sorted(scores.items(),key=lambda x:(-x[1],x[0]))[:6]]
 
 
-def catalog_from_features(items, *, estimator_profile='reference'):
+def catalog_from_features(items, *, estimator_profile='reference', published_specialist_identities=None):
     vocabulary=load_vocabulary()
     descriptors={d.id:d for d in vocabulary.descriptors}
     for parent, (tag, aliases_list) in PARENTS.items():
@@ -99,5 +99,6 @@ def catalog_from_features(items, *, estimator_profile='reference'):
             duration_s=NumericEvidence(value=float(feature['duration_s']),authority='encoded_fact',source='ffprobe') if feature.get('duration_s') else None,
             warnings=['MAEST top-six candidates, no threshold; missing genre is not proof of absence.']))
     from .estimator_profiles import apply_profile
-    catalog = apply_profile(Catalog(catalog_id=POLICY,tracks=output), items, estimator_profile)
+    catalog = apply_profile(Catalog(catalog_id=POLICY,tracks=output), items, estimator_profile,
+                            published_specialist_identities=published_specialist_identities)
     return catalog,Vocabulary(vocabulary_id=POLICY+"+"+TAXONOMY_VERSION+"+expanded-evidence-v1"+("+openmic-v1" if estimator_profile=="quality" else ""),descriptors=list(descriptors.values()))

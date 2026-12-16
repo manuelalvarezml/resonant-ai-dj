@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import tempfile
 import time
+from urllib.error import HTTPError, URLError
 
 from .state import Jobs, Objects, canonical
 from .encoder import WarmEncoder
@@ -14,17 +15,39 @@ UUID = re.compile(r'[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}
 _RUNTIME = None
 
 
+def failure_kind(error):
+    """Only fixed labels and HTTP status codes are safe in shared logs."""
+    from prompt_to_playlist.translators import TranslationError
+    if isinstance(error, TranslationError):
+        cause = error.__context__
+        if isinstance(cause, HTTPError) and type(cause.code) is int and 100 <= cause.code <= 599:
+            return f'provider_http_{cause.code}'
+        if isinstance(cause, (URLError, OSError)):
+            return 'provider_connection'
+        if isinstance(cause, (ValueError, TypeError)):
+            return 'proposal_validation'
+        return 'provider_response'
+    if isinstance(error, TimeoutError):
+        return 'timeout'
+    if isinstance(error, ValueError):
+        return 'validation'
+    return 'internal'
+
+
 class ClaimedTranslator:
     def __init__(self, translator, before):
         self.translator, self.before = translator, before
         self.started = False
+        self.translated = False
 
     def translate_intent(self, *args):
         if self.started:
             raise RuntimeError('Only one provider attempt is permitted')
         self.before()
         self.started = True
-        return self.translator.translate_intent(*args)
+        result = self.translator.translate_intent(*args)
+        self.translated = True
+        return result
 
 
 def browser_result(value):
@@ -56,6 +79,7 @@ class Worker:
         if job is None:
             return {'jobId': job_id, 'status': 'not_claimed'}
         provider = None
+        stage = 'request'
         try:
             if context.get_remaining_time_in_millis() < 45000:
                 raise TimeoutError('Insufficient remaining time')
@@ -79,35 +103,45 @@ class Worker:
                     raise TimeoutError('Insufficient provider budget')
                 self.jobs.provider_started(job_id, attempt)
 
+            stage = 'setup'
             provider = ClaimedTranslator(self.translator_factory(self.snapshot.planner_settings), before)
             with tempfile.TemporaryDirectory(prefix='resonant-', dir=self.scratch) as scratch:
+                stage = 'playlist'
                 run = build_playlist(prompt, catalog, vocabulary, provider, clarifications=answers,
                     query_encoder=self.encoder.query_encoder(Path(scratch) / 'text-cache', self.objects))
+                annotate = getattr(provider.translator, 'annotate_translation', None)
+                if callable(annotate):
+                    run.translation = annotate(run.translation)
                 result = run.model_dump(mode='json', by_alias=True)
                 # Keep exact evidence and request inputs separate from browser results.
+                stage = 'audit'
                 self.objects.put_json('audits/' + job_id + '.json', {
                     'request': request, 'result': result,
                     'planner_snapshot_sha256': self.snapshot.snapshot_sha256,
                     'catalog': catalog.model_dump(mode='json', by_alias=True),
                     'vocabulary': vocabulary.model_dump(mode='json', by_alias=True)})
                 result_key = 'results/' + job_id + '.json'
+                stage = 'result'
                 sha = self.objects.put_json(result_key, browser_result(result))
                 status = 'needs_clarification' if run.status == 'needs_clarification' else 'succeeded'
+                stage = 'finish'
                 completed = self.jobs.finish(job_id, attempt, status, result_key, sha)
                 return {'jobId': job_id, 'status': status if completed else 'expired'}
-        except Exception:
+        except Exception as error:
             status = 'outcome_unknown' if provider is not None and provider.started else 'failed'
+            if stage == 'playlist' and provider.started:
+                stage = 'ranking' if provider.translated else 'translation'
             # If this write fails, leave durable claim/provider marker intact. An
             # async retry cannot claim running; API deadline reconciliation expires it.
             self.jobs.finish(job_id, attempt, status)
-            raise RuntimeError('Playlist worker failed; inspect durable job status') from None
+            raise RuntimeError(f'Playlist worker failed ({stage}/{failure_kind(error)})') from None
 
 
 def create_runtime():
     import boto3
     from botocore.config import Config
     from prompt_to_playlist.cloud_catalog import FrozenPlanner
-    from prompt_to_playlist.translators import OpenAITranslator
+    from .english import EnglishOutputTranslator
     release = json.loads(Path(os.environ.get('RESONANT_IDENTITY', '/opt/resonant/identity.json')).read_text())
     expected = os.environ['RESONANT_RELEASE_ID']
     if release['releaseId'] != expected:
@@ -130,7 +164,7 @@ def create_runtime():
         if time.time() >= secret['until']:
             secret['value'] = ssm.get_parameter(Name=os.environ['RESONANT_OPENAI_PARAMETER'], WithDecryption=True)['Parameter']['Value']
             secret['until'] = time.time() + 300
-        return OpenAITranslator(api_key=secret['value'], model=settings.model, timeout_s=settings.timeout_s,
+        return EnglishOutputTranslator(api_key=secret['value'], model=settings.model, timeout_s=settings.timeout_s,
                                 intent_reasoning_effort=settings.intent_reasoning_effort)
     return Worker(expected, snapshot, encoder, Jobs(table), objects, translator)
 

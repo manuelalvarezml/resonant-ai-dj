@@ -22,11 +22,12 @@ export function playbackQuip(player){
 }
 export function jobQuip(message){
  if(!message)return '';
- if(/queue|waiting/i.test(message))return 'Your playlist is in line. No guest-list privileges.';
- if(/rank|match|scor/i.test(message))return 'Judging the tracks. Quietly, but thoroughly.';
- if(/load|warm|start/i.test(message))return 'Waking up the DJ. Apparently coffee takes a minute.';
- if(/interpret|plan|translat/i.test(message))return 'Turning your very specific vibe into music…';
- return 'Auditioning the library. Some tracks will take this personally.';
+ if(message==='Reconnecting to PlaylistIQ…')return message;
+ if(/queue|waiting/i.test(message))return 'Your playlist is queued. It will start shortly.';
+ if(/rank|match|scor/i.test(message))return 'Finding tracks that fit your request…';
+ if(/load|warm|start/i.test(message))return 'Preparing PlaylistIQ…';
+ if(/interpret|plan|translat/i.test(message))return 'Interpreting your playlist request…';
+ return 'Preparing your playlist…';
 }
 const contextRows=plan=>[['Occasion',plan?.occasion],['Activity',plan?.activity],['For',plan?.recipient],['Emotional aim',plan?.emotional_goal]].filter(([,v])=>typeof v==='string'&&v.trim());
 const listRows=rows=>`<dl class="human-facts">${rows.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;

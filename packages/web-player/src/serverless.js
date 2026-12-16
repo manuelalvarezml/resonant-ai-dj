@@ -1,5 +1,8 @@
 import {validateTrack} from './model.js';
 let active=null;
+const transient=error=>['TypeError','TimeoutError','NetworkError'].includes(error?.name)||[408,429,500,502,503,504].includes(error?.status);
+const reconnecting='Reconnecting to PlaylistIQ…';
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export const serverlessTransport=()=>active;
 export async function configureServerless(config,request=globalThis.fetch.bind(globalThis)){
  const transport=new ServerlessTransport(config,request);await transport.init();active=transport;return transport;
@@ -10,7 +13,10 @@ export class ServerlessTransport{
   const url=new URL(path,this.config.origin);if(url.origin!==this.config.origin||url.username||url.password)throw Error('Invalid library address.');
   const response=await this.request(url,{credentials:'same-origin',cache:'no-store',redirect:'error',...options,headers:{...(this.user?{'X-Resonant-User':this.user.id}:{}),...(options.headers??{})},signal:options.signal??AbortSignal.timeout(15000)});
   if(response.status===401&&typeof location!=='undefined')location.replace('/login/index.html');
-  let data;try{data=await response.json();}catch{throw Error('The service response could not be read.');}
+  let data;try{data=await response.json();}catch(error){
+   if(response.ok&&transient(error))throw error;
+   throw Object.assign(Error('The service response could not be read.'),{status:response.status});
+  }
   if(!response.ok)throw Object.assign(Error(data.error||(response.status===403||response.status===401?'Your access has expired. Open the sign-in page to continue.':'The service is temporarily unavailable.')),{status:response.status});
   return data;
  }
@@ -45,34 +51,73 @@ export class ServerlessTransport{
   return{url:new URL('/media/'+row.fileHash+'.mp3',this.config.origin).href,expiresAt:this.expiresAt||Date.now()+900000,release:()=>{}};
  }
  async mix(){return this.fetchJSON('/library/releases/'+this.manifest.releaseId+'/mix.json');}
+ async readPlaylistResult(state){
+  const url=new URL(state.resultUrl);
+  if(url.protocol!=='https:'||url.username||url.password||url.origin!==this.manifest.resultOrigin)throw Error('Invalid playlist result address.');
+  const response=await this.request(url,{credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
+  if(!response.ok){
+   // A signed URL can expire while the device is asleep. Only the authenticated
+   // status endpoint can issue a fresh one. Never resubmit to refresh a URL.
+   if(response.status===403)throw Object.assign(Error('The result download expired.'),{expiredLink:true});
+   throw Object.assign(Error('The result download failed.'),{status:response.status});
+  }
+  const bytes=await response.arrayBuffer();
+  if(bytes.byteLength>32*1024*1024)throw Error('Playlist result is too large.');
+  const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  if(digest!==state.resultSha256)throw Error('Playlist result integrity check failed.');
+  return JSON.parse(new TextDecoder().decode(bytes));
+ }
  async playlist(body,onProgress=()=>{}){
-  await this.session();if(this.expiresAt<Date.now()+60000)await this.refresh();
+  const deadline=Date.now()+1050000;
+  // Bound each outage independently. Only read operations use this loop.
+  const recover=async read=>{
+   for(let attempt=0;;attempt++){
+    try{return await read();}catch(error){
+     if(!transient(error)&&!error.expiredLink)throw error;
+     const delay=Math.min(1000*2**attempt,12000);
+     if(attempt>=(error.expiredLink?1:5)||Date.now()+delay>=deadline)
+      throw Error('Could not reconnect to PlaylistIQ. Check your connection, then use Find tracks again with the same prompt in this tab.');
+     onProgress(reconnecting);
+     await wait(delay);
+    }
+   }
+  };
+  await recover(()=>this.session());
+  if(this.expiresAt<Date.now()+60000)await this.refresh();
   const raw=new TextEncoder().encode(JSON.stringify({...body,releaseId:this.manifest.releaseId}));
   const fingerprint=[...new Uint8Array(await crypto.subtle.digest('SHA-256',raw))].map(b=>b.toString(16).padStart(2,'0')).join('');
-  const saved=this.pending.get(fingerprint),idempotencyKey=saved?.until>Date.now()?saved.key:crypto.randomUUID();
-  this.pending.set(fingerprint,{key:idempotencyKey,until:Date.now()+86400000});
+  const saved=this.pending.get(fingerprint);
+  const pending=saved?.until>Date.now()?saved:{key:crypto.randomUUID(),until:Date.now()+86400000};
+  this.pending.set(fingerprint,pending);
   const persist=()=>{for(const [key,row]of this.pending)if(row.until<=Date.now())this.pending.delete(key);while(this.pending.size>10)this.pending.delete(this.pending.keys().next().value);try{globalThis.sessionStorage?.setItem(this.pendingKey,JSON.stringify([...this.pending]));}catch{}};
   const clear=()=>{this.pending.delete(fingerprint);persist();};persist();
-  const payload={...body,releaseId:this.manifest.releaseId,idempotencyKey};
+  const payload={...body,releaseId:this.manifest.releaseId,idempotencyKey:pending.key};
   // A network retry within this submission must retain its key. Never restart
   // a completed/ambiguous paid attempt with a new key automatically.
   const submit=()=>this.fetchJSON('/api/playlist',{method:'POST',headers:{'Content-Type':'application/json','X-Resonant-CSRF':this.csrf},body:JSON.stringify(payload)});
-  let job;try{job=await submit();}catch(error){if(error.name==='TypeError'||error.name==='TimeoutError')job=await submit();else throw error;}
-  const deadline=Date.now()+1050000;let polls=0;
+  if(!pending.jobId){
+   let job;
+   try{job=await submit();}catch(error){
+    if(!['TypeError','TimeoutError','NetworkError'].includes(error.name))throw error;
+    onProgress(reconnecting);
+    try{job=await submit();}catch(retryError){
+     if(!transient(retryError))throw retryError;
+     throw Error('Could not confirm the search. Reconnect and use Find tracks again with the same prompt in this tab.');
+    }
+   }
+   pending.jobId=job.id;persist();
+  }
+  let polls=0;
   while(Date.now()<deadline){
    if(typeof document!=='undefined'&&document.hidden){await new Promise(r=>setTimeout(r,5000));continue;}
-   const state=await this.fetchJSON('/api/jobs/'+encodeURIComponent(job.id));
+   const {state,result}=await recover(async()=>{
+    const state=await this.fetchJSON('/api/jobs/'+encodeURIComponent(pending.jobId));
+    return {state,result:state.status==='complete'?await this.readPlaylistResult(state):null};
+   });
    if(state.status==='failed'){clear();throw Error(state.error||'Playlist preparation failed.');}
-   if(state.status==='complete'){
-    const url=new URL(state.resultUrl);if(url.protocol!=='https:'||url.username||url.password||url.origin!==this.manifest.resultOrigin)throw Error('Invalid playlist result address.');
-    const r=await this.request(url,{credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('The result download expired. Reload the request status.');
-    const bytes=await r.arrayBuffer();if(bytes.byteLength>32*1024*1024)throw Error('Playlist result is too large.');
-    const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');
-    if(digest!==state.resultSha256)throw Error('Playlist result integrity check failed.');
-    const result=JSON.parse(new TextDecoder().decode(bytes));clear();return result;
-   }
+   if(state.status==='complete'){clear();return result;}
    onProgress(state.message||'Preparing your playlist…');polls++;
-   await new Promise(r=>setTimeout(r,(polls<5?2000:5000)+Math.random()*250));
+   await wait((polls<5?2000:5000)+Math.random()*250);
   }
   throw Error('This request took too long. Check again before starting another request.');
  }

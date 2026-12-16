@@ -45,6 +45,12 @@ export function mountPlaylistIQ(root,{candidates,total,localJob,onSave,onPlay,no
  if(webEdition){const settings=mountEstimatorMenu(root.querySelector('.iq-estimator')),links=document.createElement('footer');links.className='profile-links';links.innerHTML='<button type="button" data-history>Your prompts</button><button type="button" data-stats>Listening habits</button>';links.querySelector('[data-history]').onclick=onHistory;links.querySelector('[data-stats]').onclick=onStats;links.append(settings);root.querySelector('.iq-web').append(links);}
 
  const text=root.querySelector('#playlistiq-text'),result=root.querySelector('#playlistiq-results'),status=root.querySelector('#playlistiq-status');
+ if(!webEdition&&!candidates.length){
+  const help=document.createElement('p');
+  help.className='muted';
+  help.innerHTML='Find tracks needs analyzed music. Add tracks in your local library and run Analyze Tracks, or <a href="https://resonant.lat/index.html#playlistiq" target="_blank" rel="noopener noreferrer">open the cloud library</a>.';
+  root.querySelector('.iq-count').after(help);
+ }
  const selectedCandidates=()=>draft.candidateScope==='quality'?candidates.filter(t=>t.features?.quality_status==='complete'):draft.candidateScope==='compared'?candidates.filter(t=>t.features?.supervised_status==='complete'):candidates;
  const render=()=>{
   if(!root.isConnected)return;

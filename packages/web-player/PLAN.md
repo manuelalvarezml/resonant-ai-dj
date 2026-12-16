@@ -1,5 +1,9 @@
 # Staged web-player build
 
+## 2026-12-15 — Resonant Find tracks recovery
+
+Network recovery and failed-history messages are live. Local empty-library guidance links to the hosted form. [Incident and verification](../../docs/FIND_TRACKS_RECOVERY.md).
+
 ## 2026-10-17 — Shared-library artwork live
 
 [Artwork checkpoint](../../docs/ALBUM_ARTWORK.md): shared-library covers and compact queue/library/results/minimized-player layouts are live on resonant.lat. 165/187 tracks have covers; both spectrograms remain. Protected image delivery, audio playback and mobile/desktop layout checks pass. API/PlaylistIQ 11/11 and mix 5 are unchanged; the later transition candidate was not deployed. Personal cloud uploads and their automatic processing remain pending, as does physical iPhone acceptance.

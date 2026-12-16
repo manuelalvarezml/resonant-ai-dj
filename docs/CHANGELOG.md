@@ -383,3 +383,7 @@ milestone begins only after explicit user approval.
   excluding source music, rendered audio, credentials, environments, caches,
   and disposable analyzer work.
 - No engine, playlist, schema, cloud implementation, or audio behavior changed.
+
+## 2026-12-15 — Resonant Find tracks recovery
+
+Hosted PlaylistIQ now resolves opposing inferred preferences and keeps explicit requirements. The player resumes the same job after temporary network failures. The live test returned 10 tracks in one submission. The original job remains unconfirmed and must never be replayed automatically. [Incident and verification](FIND_TRACKS_RECOVERY.md).

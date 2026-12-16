@@ -1,5 +1,9 @@
 # PlaylistIQ — takeover
 
+## 2026-12-15 — Resonant Find tracks recovery
+
+Hosted PlaylistIQ now resolves opposing inferred preferences and keeps explicit requirements. The player resumes the same job after temporary network failures. The live test returned 10 tracks in one submission. The original job remains unconfirmed and must never be replayed automatically. [Incident and verification](../../docs/FIND_TRACKS_RECOVERY.md).
+
 ## 2026-10-01 — Import compatibility and storage recovery
 
 M4A-to-MP3 upload normalization and a provisional Analysis conversion button are implemented, alongside closed-storage reconnect/batch pause. 90 web tests pass. Chrome reload exposed zero persisted track rows; source restoration remains unresolved. No owner-library conversion or analysis launched. [Evidence and continuation](../web-player/docs/MP3_IMPORT.md).

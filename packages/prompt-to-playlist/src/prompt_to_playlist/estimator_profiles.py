@@ -4,11 +4,12 @@ from .supervised import PROFILES as LEGACY_PROFILES, SampledEstimates
 PROFILES = (*LEGACY_PROFILES, "quality")
 
 
-def apply_profile(catalog, items, profile):
+def apply_profile(catalog, items, profile, *, published_specialist_identities=None):
     if profile not in PROFILES:
         raise ValueError('Unknown estimator profile')
     if profile == 'quality':
-        return apply_specialists(apply_profile(catalog, items, 'music2emo'), items)
+        return apply_specialists(apply_profile(catalog, items, 'music2emo'), items,
+                                 published_specialist_identities=published_specialist_identities)
     if profile == 'reference':
         return catalog
     catalog = catalog.model_copy(deep=True)
@@ -61,9 +62,15 @@ def apply_profile(catalog, items, profile):
     return catalog
 
 
-def apply_specialists(catalog, items):
+def apply_specialists(catalog, items, *, published_specialist_identities=None):
     """Independent complete-coverage gate per target; never combine score scales."""
     from .specialists import SpecialistEstimates, LABELS, identity
+    # Only the verified, owner-published cloud snapshot supplies this map. Local
+    # analysis keeps its installed-runtime identity check unchanged. Published
+    # evidence is never reinterpreted using a serving host's analyzer packages.
+    expected_identities = ({stage: identity(stage) for stage in LABELS}
+                           if published_specialist_identities is None
+                           else published_specialist_identities)
     catalog.catalog_id = catalog.catalog_id.replace('+estimators-music2emo-v1', '+estimators-quality-v1')
     by_id = {item['id']: item for item in items}
     for stage in LABELS:
@@ -72,7 +79,7 @@ def apply_specialists(catalog, items):
             result = next((a for a in by_id[track.track_id]['features']['algorithms'] if a['algorithm_id']==stage and a['status'] in ('passed','warning')), None)
             try:
                 value=SpecialistEstimates.model_validate(result['values']) if result else None
-                if value and value.stage==stage and value.model_id==identity(stage):estimates[track.track_id]=value
+                if value and value.stage==stage and value.model_id==expected_identities.get(stage):estimates[track.track_id]=value
             except (KeyError, ValueError):pass
         if not catalog.tracks or len(estimates)!=len(catalog.tracks):
             catalog.warnings.append(f'{stage} coverage is {len(estimates)}/{len(catalog.tracks)} candidates; reference retained for this feature for everyone, and unsupported new labels remain missing.')

@@ -21,5 +21,11 @@ export function promptHistoryHTML(rows,items){
 }
 export function promptResultsHTML(row,tracks){
  const byId=new Map(tracks.map(t=>[t.id,t])),snapshot=row.snapshot;
+ if(row.status==='failed'&&!row.trackIds.length){
+  const message=/failed to fetch|signal timed out|networkerror|load failed/i.test(row.error)
+   ?'The connection dropped before PlaylistIQ could confirm the result.'
+   :row.error||'PlaylistIQ could not finish this search.';
+  return `<button id="history-back" class="text-button">← Your prompts</button><p class="saved-prompt">${esc(row.prompt)}</p><p role="status">${esc(message)}</p>`;
+ }
  return `<button id="history-back" class="text-button">← Your prompts</button><p class="saved-prompt">${esc(row.prompt)}</p><ol class="iq-matches history-matches">${row.trackIds.map(id=>{const t=byId.get(id),m=snapshot?.matches?.find(m=>m.id===id);return `<li><button class="iq-match-track" data-history-track="${esc(id)}" ${t?'':'disabled'}>${artworkThumbnail(t??{id})}<strong>${esc(t?.title??'Track unavailable')}</strong><span>${esc(t?.artist??'')}</span></button><details><summary>Why this track</summary>${m?`<p>${esc(snapshot.interpretation)}</p><p>${m.reasons.length?`The strongest contributions were ${esc(m.reasons.slice(0,2).map(r=>r.label).join(' and '))}.`:'This track passed the requested musical filters.'}</p><dl class="human-facts">${Object.entries(snapshot.context).map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><table class="human-scores"><thead><tr><th>Quality</th><th>Fit</th><th>Weight</th><th>Points</th></tr></thead><tbody>${m.reasons.map(r=>`<tr><td>${esc(r.label)}</td><td>${Math.round(r.fit*100)}</td><td>${Math.round(r.weight*100)}%</td><td>${(r.points*100).toFixed(1)}</td></tr>`).join('')}</tbody></table>`:'<p>The tracks were saved, but explanations weren’t stored for this older request. New requests keep both.</p>'}</details></li>`;}).join('')||'<li>No tracks were returned for this request.</li>'}</ol>`;
 }

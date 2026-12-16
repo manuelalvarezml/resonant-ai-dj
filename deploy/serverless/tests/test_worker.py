@@ -207,3 +207,20 @@ def test_browser_result_retains_evidence_without_exposing_vectors():
             'matches': [{'score': 0.7, 'source_path': '/private/source.mp3'}]}
     assert browser_result(full) == {'query': {'description': 'warm'}, 'matches': [{'score': 0.7}]}
     assert full['query']['embedding'] == [1, 2]
+
+
+def test_provider_diagnostic_redacts_prompt_and_preserves_no_replay(harness):
+    from prompt_to_playlist.translators import TranslationError
+    from urllib.error import HTTPError
+    worker,event,context,jobs,objects,calls=harness
+    def translate(*args):
+        try:
+            raise HTTPError('private-url',429,'private-body',{},None)
+        except HTTPError:
+            raise TranslationError('private-prompt') from None
+    worker.translator_factory=lambda _: SimpleNamespace(translate_intent=translate)
+    with pytest.raises(RuntimeError) as err:
+        worker.handle(event,context)
+    assert str(err.value)=='Playlist worker failed (translation/provider_http_429)'
+    assert jobs.row['status']=='outcome_unknown' and jobs.started==1
+    assert worker.handle(event,context)['status']=='not_claimed'

@@ -13,3 +13,91 @@ test('published source changes cannot resolve to a different audio object',async
 test('ambiguous submit preserves idempotency key across a manual retry',async()=>{const payloads=[];const {t}=await transport((url,opts)=>{if(url.pathname==='/api/playlist'){payloads.push(JSON.parse(opts.body));return ok({error:'uncertain'},503);}});const body={prompt:'warm',tracks:[{id:hash,sha256:hash}]};await assert.rejects(t.playlist(body),/uncertain/);await assert.rejects(t.playlist(body),/uncertain/);assert.equal(payloads.length,2);assert.equal(payloads[0].idempotencyKey,payloads[1].idempotencyKey);});
 test('result download checks exact origin and checksum before exposing data',async()=>{const result={status:'matched',result:{matches:[]}},bytes=JSON.stringify(result),digest=createHash('sha256').update(bytes).digest('hex');let bad=false;const {t,calls}=await transport(url=>{if(url.pathname==='/api/playlist')return ok({id:'fixture'});if(url.pathname==='/api/jobs/fixture')return ok({status:'complete',resultUrl:resultOrigin+'/results/fixture.json',resultSha256:bad?'0'.repeat(64):digest});if(url.origin===resultOrigin)return new Response(bytes);});assert.deepEqual(await t.playlist({prompt:'warm',tracks:[]}),result);assert.equal(calls.find(([url])=>url.startsWith(resultOrigin))[1].credentials,'omit');bad=true;await assert.rejects(t.playlist({prompt:'warm',tracks:[]}),/integrity/);});
 test('result URL cannot send a request to an unlisted host',async()=>{const {t,calls}=await transport(url=>{if(url.pathname==='/api/playlist')return ok({id:'fixture'});if(url.pathname==='/api/jobs/fixture')return ok({status:'complete',resultUrl:'https://evil.invalid/results',resultSha256:'c'.repeat(64)});});await assert.rejects(t.playlist({prompt:'warm',tracks:[]}),/Invalid playlist result address/);assert.equal(calls.some(([url])=>url.includes('evil.invalid')),false);});
+
+const search={prompt:'quiet jazz',tracks:[{id:hash,sha256:hash}]};
+const matched=JSON.stringify({status:'matched',result:{matches:[]}});
+const complete=link=>ok({status:'complete',resultUrl:resultOrigin+'/'+link,resultSha256:createHash('sha256').update(matched).digest('hex')});
+function fastTimers(ctx){
+ const delays=[];
+ ctx.mock.method(globalThis,'setTimeout',(fn,ms)=>{delays.push(ms);queueMicrotask(fn);});
+ return delays;
+}
+test('a timeout, dropped connection and gateway outage recover with one admitted job',async ctx=>{
+ const delays=fastTimers(ctx),progress=[];
+ let reads=0;
+ const {t,calls}=await transport(url=>{
+  if(url.pathname==='/api/playlist')return ok({id:'one'});
+  if(url.pathname==='/api/jobs/one'){
+   if(++reads===1)throw new DOMException('signal timed out','TimeoutError');
+   if(reads===2)throw new TypeError('Failed to fetch');
+   if(reads===3)return new Response('Unavailable',{status:503});
+   return complete('fresh');
+  }
+  if(url.origin===resultOrigin)return new Response(matched);
+ });
+ assert.deepEqual(await t.playlist(search,message=>progress.push(message)),JSON.parse(matched));
+ assert.deepEqual(delays,[1000,2000,4000]);
+ assert.equal(calls.filter(([,opts])=>opts.method==='POST').length,1);
+ assert.ok(progress.every(m=>/Reconnecting/.test(m)));
+ assert.equal(t.pending.size,0);
+});
+test('a dropped or expired download refreshes the signed link and rechecks the digest',async ctx=>{
+ fastTimers(ctx);
+ let reads=0;
+ const {t,calls}=await transport(url=>{
+  if(url.pathname==='/api/playlist')return ok({id:'one'});
+  if(url.pathname==='/api/jobs/one')return complete('url-'+(++reads));
+  if(url.origin===resultOrigin){
+   if(url.pathname==='/url-1')return new Response('Expired',{status:403});
+   if(url.pathname==='/url-2')throw new TypeError('Failed to fetch');
+   return new Response(matched);
+  }
+ });
+ assert.deepEqual(await t.playlist(search),JSON.parse(matched));
+ assert.equal(reads,3);
+ assert.equal(calls.filter(([,opts])=>opts.method==='POST').length,1);
+});
+test('bounded outage retains only the job reference for a manual resume, even across reload',async ctx=>{
+ const delays=fastTimers(ctx);
+ let online=false,posts=0;
+ const handler=url=>{
+  if(url.pathname==='/api/playlist'){posts++;return ok({id:'original'});}
+  if(url.pathname==='/api/jobs/original'){
+   if(!online)throw new TypeError('Failed to fetch');
+   return complete('new');
+  }
+  if(url.origin===resultOrigin)return new Response(matched);
+ };
+ const storage=new Map();
+ const original=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+ Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}});
+ ctx.after(()=>{if(original)Object.defineProperty(globalThis,'sessionStorage',original);else delete globalThis.sessionStorage;});
+ const {t}=await transport(handler);
+ await assert.rejects(t.playlist(search),/same prompt in this tab/);
+ assert.equal(delays.length,5);
+ assert.doesNotMatch(storage.get(t.pendingKey),/quiet jazz/);
+ online=true;
+ const reloaded=await transport(handler);
+ assert.deepEqual(await reloaded.t.playlist(search),JSON.parse(matched));
+ assert.equal(posts,1);
+});
+test('authorization and terminal worker errors stop polling immediately',async ctx=>{
+ const delays=fastTimers(ctx);
+ for(const status of [401,403,404,200]){
+  const {t,calls}=await transport(url=>{
+   if(url.pathname==='/api/playlist')return ok({id:'one'});
+   if(url.pathname==='/api/jobs/one')return ok({status:'failed',error:'Stopped'},status);
+  });
+  await assert.rejects(t.playlist(search),/Stopped/);
+  assert.equal(calls.filter(([u])=>u.endsWith('/api/jobs/one')).length,1);
+ }
+ assert.deepEqual(delays,[]);
+});
+test('saved network failures are distinguished from empty matches and safely escaped',async()=>{
+ const {promptResultsHTML}=await import('../src/profile-views.js');
+ const {jobQuip}=await import('../src/web-presentation.js');
+ const row={trackIds:[],status:'failed',prompt:'jazz',error:'signal timed out'};
+ assert.match(promptResultsHTML(row,[]),/connection dropped/);
+ assert.doesNotMatch(promptResultsHTML({...row,error:'<private>'},[]),/<private>/);
+ assert.match(jobQuip('Reconnecting to PlaylistIQ…'),/Reconnecting/);
+});

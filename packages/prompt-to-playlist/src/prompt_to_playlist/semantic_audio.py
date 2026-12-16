@@ -35,8 +35,8 @@ def model_manifest(root=MODEL_DIR, *, verify=False):
     return manifest
 
 
-def identity():
-    manifest=model_manifest()
+def identity(root=None):
+    manifest=model_manifest() if root is None else model_manifest(root)
     encoded=json.dumps(manifest,sort_keys=True,separators=(',',':')).encode()
     return MODEL_ID+'#'+hashlib.sha256(encoded).hexdigest()
 
@@ -81,9 +81,11 @@ def normalized(vector):
     return [x/norm for x in values]
 
 
-def text_embeddings(texts,model=None,*,cached_only=False):
+def text_embeddings(texts,model=None,*,cached_only=False,model_dir=None,cache_dir=None):
     """One sentence per forward pass avoids padding changing upstream mean pooling."""
-    encoder=identity();cache=ROOT/'output/semantic-text-cache';cache.mkdir(parents=True,exist_ok=True)
+    encoder=identity() if model_dir is None else identity(model_dir)
+    cache=ROOT/'output/semantic-text-cache' if cache_dir is None else Path(cache_dir)
+    cache.mkdir(parents=True,exist_ok=True)
     result=[]
     for text in texts:
         if not isinstance(text,str) or not text.strip() or len(text)>500:raise ValueError('Semantic descriptions require 1–500 characters')
@@ -95,7 +97,7 @@ def text_embeddings(texts,model=None,*,cached_only=False):
         else:
             if cached_only:raise ValueError("Description text cache is missing. Run scripts/prepare_character_bank.py.")
             import torch
-            if model is None:model=load_model()
+            if model is None:model=load_model() if model_dir is None else load_model(model_dir)
             with torch.inference_mode():vector=normalized(model(texts=[text])[0].tolist())
             temp=path.with_suffix(f'.{os.getpid()}.tmp');temp.write_text(json.dumps({'text':text,'encoder':encoder,'embedding':vector},allow_nan=False));temp.replace(path)
         result.append(vector)
