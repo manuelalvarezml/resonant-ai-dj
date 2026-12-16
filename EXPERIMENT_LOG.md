@@ -1423,3 +1423,15 @@ automatic MixPlan generation, resumption of playlist development, or changes
 to the accepted v2 transition baseline. Large audio requires its own
 rights-appropriate backup; hashes establish identity but cannot restore lost
 audio bytes.
+
+## 2026-10-06 — Account isolation, migration and motion verification
+
+[Account checkpoint](packages/web-player/docs/ACCOUNTS_RELEASE.md) owns final production receipts. Preflight: 173 player tests, 31 API tests, 93-module syntax and web build; five infrastructure guards pass. Isolated mobile Chrome verifies signup/login/logout, account switching, owner analytics visibility and full animation under Reduce Motion. Real AWS exposed an empty sort-key prefix rejected by DynamoDB; fixed the adapter to omit the prefix predicate for whole-partition queries and verified the owner query against AWS. Added a dedicated SDK-boundary regression, bringing API checks to 32. Source audio/model/planner unchanged; no OpenAI or audio-analysis calls. Physical iPhone FPS and real Google-provider acceptance remain pending.
+
+## 2026-12-15 — Resonant Find tracks recovery
+
+An approved synthetic jazz proposal reproduced a compiler rejection. Offline replay returned 10 of 34 eligible tracks after the fix. The original browser errors were a timeout and interrupted fetch. Its exact worker exception was suppressed. Hosted PlaylistIQ now resolves opposing inferred preferences and keeps explicit requirements. The player resumes the same job after temporary network failures. The live test returned 10 tracks in one submission. The original job remains unconfirmed and must never be replayed automatically. [Incident and verification](docs/FIND_TRACKS_RECOVERY.md).
+
+## 2026-12-15 — Faster Resonant text matching
+
+Two cold processes per version and four warm measurements per version used the generic isolated text handler. All 120 saved bank vectors matched. Hosted Find tracks now loads the pinned text model directly. Cold text matching in isolated local checks fell from 12.7–13.9 seconds to 2.1 seconds. A saved jazz test reproduced all ten track positions and scores. The later warning came from checking the earlier failed job. Never replay it automatically. [Timings, costs and verification](docs/FIND_TRACKS_LATENCY.md).

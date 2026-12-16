@@ -1,5 +1,9 @@
 # Documentation and Plan Changelog
 
+## 2026-10-06 — Individual accounts and spectrum motion
+
+[Account release](../packages/web-player/docs/ACCOUNTS_RELEASE.md) replaces shared hosted state with email/username/password accounts, private playlists/PlaylistIQ results/listening counters, owner-only bounded analytics and a full-spectrum motion override. Google sign-in/linking is implemented but activation and real-provider acceptance await a Google web client ID. Owner authorized deployment, a test user, live-history reset and Git push. Current rollout receipt and limitations are maintained in the linked checkpoint; audio, saved analysis and planner policy are preserved.
+
 This file records changes to project direction and documentation. Decisions
 belong in `../DECISION_LOG.md`; commands, results, failures, and empirical
 learnings belong in `../EXPERIMENT_LOG.md`.
@@ -379,3 +383,11 @@ milestone begins only after explicit user approval.
   excluding source music, rendered audio, credentials, environments, caches,
   and disposable analyzer work.
 - No engine, playlist, schema, cloud implementation, or audio behavior changed.
+
+## 2026-12-15 — Resonant Find tracks recovery
+
+Hosted PlaylistIQ now resolves opposing inferred preferences and keeps explicit requirements. The player resumes the same job after temporary network failures. The live test returned 10 tracks in one submission. The original job remains unconfirmed and must never be replayed automatically. [Incident and verification](FIND_TRACKS_RECOVERY.md).
+
+## 2026-12-15 — Faster Resonant text matching
+
+Hosted Find tracks now loads the pinned text model directly. Cold text matching in isolated local checks fell from 12.7–13.9 seconds to 2.1 seconds. A saved jazz test reproduced all ten track positions and scores. The later warning came from checking the earlier failed job. Never replay it automatically. [Timings, costs and verification](FIND_TRACKS_LATENCY.md).

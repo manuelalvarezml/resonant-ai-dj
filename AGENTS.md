@@ -1,5 +1,21 @@
 # Agent takeover — DJ Collection Set Builder
 
+## 2026-12-15 — Faster Resonant text matching
+
+Hosted Find tracks now loads the pinned text model directly. Cold text matching in isolated local checks fell from 12.7–13.9 seconds to 2.1 seconds. A saved jazz test reproduced all ten track positions and scores. The later warning came from checking the earlier failed job. Never replay it automatically. [Timings, costs and verification](docs/FIND_TRACKS_LATENCY.md).
+
+## 2026-12-15 — Resonant Find tracks recovery
+
+Hosted PlaylistIQ now resolves opposing inferred preferences and keeps explicit requirements. The player resumes the same job after temporary network failures. The live test returned 10 tracks in one submission. The original job remains unconfirmed and must never be replayed automatically. [Incident and verification](docs/FIND_TRACKS_RECOVERY.md).
+
+## 2026-10-17 — Shared-library artwork live
+
+[Artwork checkpoint](docs/ALBUM_ARTWORK.md): shared-library covers and compact queue/library/results/minimized-player layouts are live on resonant.lat. 165/187 tracks have covers; both spectrograms remain. Protected image delivery, audio playback and mobile/desktop layout checks pass. API/PlaylistIQ 11/11 and mix 5 are unchanged; the later transition candidate was not deployed. Personal cloud uploads and their automatic processing remain pending, as does physical iPhone acceptance.
+
+## 2026-10-06 — Individual accounts and spectrum motion
+
+[Account release](packages/web-player/docs/ACCOUNTS_RELEASE.md) replaces shared hosted state with email/username/password accounts, private playlists/PlaylistIQ results/listening counters, owner-only bounded analytics and a full-spectrum motion override. Google sign-in/linking is implemented but activation and real-provider acceptance await a Google web client ID. Owner authorized deployment, a test user, live-history reset and Git push. Current rollout receipt and limitations are maintained in the linked checkpoint; audio, saved analysis and planner policy are preserved.
+
 **Read this file first.** It replaces the prior chat. Durable logs still win
 on exact experiment numbers; this file is the operating brief.
 
@@ -27,7 +43,9 @@ on exact experiment numbers; this file is the operating brief.
   floor (~768 MB). That is backlog D031, not the next slice.
 - Do not relabel tempo, key, beats, downbeats, or sections as facts. They
   are always `benchmark_estimate` (D003 / D014).
-- Do not commit unless the user asks.
+- The owner requests a GitHub update whenever we make changes. Check and
+  commit the task's changes, push the active branch and verify the remote
+  commit. Keep unrelated local work separate. Follow [VERSIONING.md](VERSIONING.md).
 - Authority strings must be exact: `encoded_fact`,
   `standardized_measurement`, `deterministic_measurement`,
   `benchmark_estimate`, `user_verified`, `llm_proposal`, `executed_action`.

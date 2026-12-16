@@ -1,5 +1,17 @@
 # Corpus Policy and Manifest
 
+## 2026-12-15 — Faster Resonant text matching
+
+All 187 tracks and their analysis remain unchanged. Performance checks reuse stored test data. [Timings, costs and verification](FIND_TRACKS_LATENCY.md).
+
+## 2026-12-15 — Resonant Find tracks recovery
+
+Search acceptance reused the existing 187-track cloud release with 186 distinct recordings. No source, analysis, render or corpus migration. [Incident and verification](FIND_TRACKS_RECOVERY.md).
+
+## 2026-10-06 — Individual accounts and spectrum motion
+
+[Account release](../packages/web-player/docs/ACCOUNTS_RELEASE.md) replaces shared hosted state with email/username/password accounts, private playlists/PlaylistIQ results/listening counters, owner-only bounded analytics and a full-spectrum motion override. Google sign-in/linking is implemented but activation and real-provider acceptance await a Google web client ID. Owner authorized deployment, a test user, live-history reset and Git push. Current rollout receipt and limitations are maintained in the linked checkpoint; audio, saved analysis and planner policy are preserved.
+
 ## Purpose
 
 This document prevents accidental analysis of the wrong folder and records the

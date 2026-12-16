@@ -1,5 +1,21 @@
 # DJ Collection Analyzer & Set Builder — Product Plan
 
+## 2026-12-15 — Faster Resonant text matching
+
+Use the new worker stage timings on the next authorized live search to assess end-to-end performance. [Timings, costs and verification](docs/FIND_TRACKS_LATENCY.md).
+
+## 2026-12-15 — Resonant Find tracks recovery
+
+Hosted search recovery is live. Follow up on base OS package findings separately from the search release. [Incident and verification](docs/FIND_TRACKS_RECOVERY.md).
+
+## 2026-10-17 — Shared-library artwork live
+
+[Artwork checkpoint](docs/ALBUM_ARTWORK.md): shared-library covers and compact queue/library/results/minimized-player layouts are live on resonant.lat. 165/187 tracks have covers; both spectrograms remain. Protected image delivery, audio playback and mobile/desktop layout checks pass. API/PlaylistIQ 11/11 and mix 5 are unchanged; the later transition candidate was not deployed. Personal cloud uploads and their automatic processing remain pending, as does physical iPhone acceptance.
+
+## 2026-10-06 — Individual accounts and spectrum motion
+
+[Account release](packages/web-player/docs/ACCOUNTS_RELEASE.md) replaces shared hosted state with email/username/password accounts, private playlists/PlaylistIQ results/listening counters, owner-only bounded analytics and a full-spectrum motion override. Google sign-in/linking is implemented but activation and real-provider acceptance await a Google web client ID. Owner authorized deployment, a test user, live-history reset and Git push. Current rollout receipt and limitations are maintained in the linked checkpoint; audio, saved analysis and planner policy are preserved.
+
 ## Document role
 
 This is the durable product north star. It explains what the project is for and

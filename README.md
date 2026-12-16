@@ -14,6 +14,18 @@ Built by [Manuel Alvarez](https://manuelalvarez.cc/). [Contact / request a walkt
 
 # DJ Collection Set Builder
 
+## 2026-12-15 — Faster Resonant text matching
+
+Hosted Find tracks now loads the pinned text model directly. Cold text matching in isolated local checks fell from 12.7–13.9 seconds to 2.1 seconds. A saved jazz test reproduced all ten track positions and scores. The later warning came from checking the earlier failed job. Never replay it automatically. [Timings, costs and verification](docs/FIND_TRACKS_LATENCY.md).
+
+## 2026-12-15 — Resonant Find tracks recovery
+
+Hosted PlaylistIQ now resolves opposing inferred preferences and keeps explicit requirements. The player resumes the same job after temporary network failures. The live test returned 10 tracks in one submission. The original job remains unconfirmed and must never be replayed automatically. [Incident and verification](docs/FIND_TRACKS_RECOVERY.md).
+
+## 2026-10-06 — Individual accounts and spectrum motion
+
+[Account release](packages/web-player/docs/ACCOUNTS_RELEASE.md) replaces shared hosted state with email/username/password accounts, private playlists/PlaylistIQ results/listening counters, owner-only bounded analytics and a full-spectrum motion override. Google sign-in/linking is implemented but activation and real-provider acceptance await a Google web client ID. Owner authorized deployment, a test user, live-history reset and Git push. Current rollout receipt and limitations are maintained in the linked checkpoint; audio, saved analysis and planner policy are preserved.
+
 Local-first DJ engine that analyzes a folder of owned music, plans compatible
 transitions, and renders a new approximately requested-duration mix from a
 natural-language brief.
@@ -287,3 +299,7 @@ then test the same baseline on a larger manual set. All-In-One host/model
 refinements are backlog (D031). Automatic MixPlan generation remains deferred.
 The independent playlist package has its own next checkpoint in
 [`AGENTS.md`](AGENTS.md) and package documentation.
+
+## Local album artwork
+
+[Artwork implementation and operator commands](docs/ALBUM_ARTWORK.md) cover local imports, resumable existing-library backfill, MusicBrainz/CAA matching and compact thumbnails. Both spectrograms remain. Cloud upload integration and deployment are pending.
