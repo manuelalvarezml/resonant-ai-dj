@@ -101,3 +101,36 @@ test('saved network failures are distinguished from empty matches and safely esc
  assert.doesNotMatch(promptResultsHTML({...row,error:'<private>'},[]),/<private>/);
  assert.match(jobQuip('Reconnecting to PlaylistIQ…'),/Reconnecting/);
 });
+test('revisiting an unconfirmed search clears the old key and waits for an explicit new click',async()=>{
+ const keys=[];
+ const {t}=await transport((url,opts)=>{
+  if(url.pathname==='/api/playlist'){
+   keys.push(JSON.parse(opts.body).idempotencyKey);
+   if(keys.length===1)return ok({error:'Lost acknowledgement'},503);
+   return ok({id:keys.length===2?'old':'new'});
+  }
+  if(url.pathname==='/api/jobs/old')return ok({status:'failed',error:'The previous attempt could not be confirmed. A new retry may incur another AI charge.'});
+  if(url.pathname==='/api/jobs/new')return complete('ready');
+  if(url.origin===resultOrigin)return new Response(matched);
+ });
+ await assert.rejects(t.playlist(search),/Lost acknowledgement/);
+ await assert.rejects(t.playlist(search),/earlier search.*Find tracks again.*AI charge/);
+ assert.equal(t.pending.size,0);
+ assert.equal(keys.length,2);
+ assert.equal(keys[0],keys[1]);
+ assert.deepEqual(await t.playlist(search),JSON.parse(matched));
+ assert.notEqual(keys[1],keys[2]);
+});
+test('status reads stay responsive during matching and back off on a long queue',async ctx=>{
+ const delays=fastTimers(ctx);
+ let reads=0;
+ const {t}=await transport(url=>{
+  if(url.pathname==='/api/playlist')return ok({id:'once'});
+  if(url.pathname==='/api/jobs/once')return ++reads===19?complete('ready'):ok({status:'running'});
+  if(url.origin===resultOrigin)return new Response(matched);
+ });
+ await t.playlist(search);
+ assert.equal(delays.length,18);
+ assert.ok(delays.slice(0,16).every(ms=>ms>=1500&&ms<1750));
+ assert.ok(delays.slice(16).every(ms=>ms>=5000&&ms<5250));
+});

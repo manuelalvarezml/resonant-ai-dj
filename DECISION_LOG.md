@@ -874,3 +874,7 @@ Owner explicitly requested implementation, deployment, Git push, a simple test a
 ## 2026-12-15 — Resonant Find tracks recovery
 
 Preserve explicit directions when model guesses conflict, omit opposing guesses with a warning, and clarify opposing explicit preferences. Bound network recovery to the same logical job. No automatic new paid attempts. [Incident and verification](docs/FIND_TRACKS_RECOVERY.md).
+
+## 2026-12-15 — Faster Resonant text matching
+
+Load the pinned text weights directly and overlap the dense reads on a cold miss. Retain hybrid scoring and on-demand capacity. [Timings, costs and verification](docs/FIND_TRACKS_LATENCY.md).

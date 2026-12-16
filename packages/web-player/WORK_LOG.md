@@ -753,3 +753,7 @@ Owner authorized deployment after artwork/UI commit f86879d. Applied the reviewe
 ## 2026-12-15 — Resonant Find tracks recovery
 
 Changed serverless.js, web-presentation.js and profile-views.js on the published baseline, plus local guidance in playlistiq.js and serverless.test.mjs. 198 player tests passed with loopback after sandbox EPERM, 103 modules passed syntax checks, and 19 checks passed on the web candidate. Docker startup failed, so an isolated worker layer reused the production base. Run node --test tests/serverless.test.mjs for offline coverage. Hosted PlaylistIQ now resolves opposing inferred preferences and keeps explicit requirements. The player resumes the same job after temporary network failures. The live test returned 10 tracks in one submission. The original job remains unconfirmed and must never be replayed automatically. [Incident and verification](../../docs/FIND_TRACKS_RECOVERY.md).
+
+## 2026-12-15 — Faster Resonant text matching
+
+Updated serverless.js and serverless.test.mjs. The exact published player passed 21 checks. The working tree passed 200 tests and 103 module syntax checks. One lost submission reuses the original key until the final result, then waits for an explicit click. [Timings, costs and verification](../../docs/FIND_TRACKS_LATENCY.md).

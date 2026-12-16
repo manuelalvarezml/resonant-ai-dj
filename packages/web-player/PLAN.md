@@ -1,5 +1,9 @@
 # Staged web-player build
 
+## 2026-12-15 — Faster Resonant text matching
+
+The hosted player now distinguishes a resumed failure from a new search and checks short searches more often. [Timings, costs and verification](../../docs/FIND_TRACKS_LATENCY.md).
+
 ## 2026-12-15 — Resonant Find tracks recovery
 
 Network recovery and failed-history messages are live. Local empty-library guidance links to the hosted form. [Incident and verification](../../docs/FIND_TRACKS_RECOVERY.md).

@@ -1,6 +1,8 @@
 """Warm, text-only MuQ adapter using the original embedding/cache implementation."""
 import hashlib
 import json
+import os
+import time
 from pathlib import Path
 
 from prompt_to_playlist import semantic_audio
@@ -43,11 +45,16 @@ class WarmEncoder:
                     semantic_audio.normalized(cached['embedding'])
                     file.write_text(json.dumps(cached, allow_nan=False))
             keys.append((file, remote_key))
-        # Original sentence-by-sentence forward passes, precision and normalization.
+        missing = {file: key for file, key in keys if not file.exists()}
+        if missing and self.model is None and self.loader is load_packaged_model and os.getenv('AWS_LAMBDA_FUNCTION_NAME'):
+            from .text_tower import prefetch
+            prefetch(self.model_dir)
+        start = time.monotonic()
         result = semantic_audio.text_embeddings(texts, model=self, model_dir=self.model_dir,
                                                cache_dir=cache_dir)
+        print('playlist_text_ms', round((time.monotonic() - start) * 1000), 'misses', len(missing))
         if objects is not None:
-            for file, key in keys:
+            for file, key in missing.items():
                 objects.put_json(key, json.loads(file.read_text()))
         return {'encoder_id': self.encoder_id, 'embeddings': result}
 

@@ -1,11 +1,8 @@
-"""Cloud-only loader: identical model construction; verify large assets at build time.
+"""Digest-pinned cloud text model. Full asset hashes are checked at image build.
 
-The read-only Lambda image is pinned by ECR digest. verify.py hashes every model
-asset before image export. Rehashing 2.6GB on Lambda's lazy container filesystem
-caused a measured 360s timeout. Startup checks manifest identity and asset sizes;
-The original text classes, projection, weights, precision and evaluation are
-unchanged. The unused audio tower is not instantiated; its checkpoint tensors
-remain in the verified bundle but are never paged in for text-only requests.
+Rehashing the full checkpoint on Lambda's lazy filesystem timed out at 360s.
+Check the manifest digest and file sizes at startup. Use the lightweight tower
+only for the exact verified layout, retaining the original loader as a reference.
 """
 import hashlib
 import json
@@ -18,11 +15,16 @@ def load_packaged_model(root):
     doc=json.loads(doc_path.read_text())
     if Path(root).resolve() != (doc_path.parent/'models').resolve() or hashlib.sha256((Path(root)/'manifest.json').read_bytes()).hexdigest()!=doc['modelManifestSha256']:
         raise ValueError('Expected the verified immutable model bundle')
-    # No nested pretrained downloads: instantiate from pinned configs, then load
-    # the COMPLETE official MuLan state dictionary with strict key validation.
     os.environ['HF_HUB_OFFLINE']='1';os.environ['TRANSFORMERS_OFFLINE']='1'
     os.environ['TOKENIZERS_PARALLELISM']='false'
     model_manifest(root,verify=False)
+    from . import text_tower
+    if doc['modelManifestSha256'] == text_tower.MANIFEST:
+        return text_tower.load(root)
+    return load_reference(root)
+
+
+def load_reference(root):
     import torch
     from muq import MuQMuLan
     from muq.muq_mulan.models.text import TextTransformerPretrained

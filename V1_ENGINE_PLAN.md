@@ -1,5 +1,9 @@
 # DJ Engine v1 Implementation Plan
 
+## 2026-12-15 — Faster Resonant text matching
+
+The hosted search optimization leaves mix generation, tempo, cues and audio analysis unchanged. [Timings, costs and verification](docs/FIND_TRACKS_LATENCY.md).
+
 ## 2026-12-15 — Resonant Find tracks recovery
 
 The hosted search change leaves DJ compilation, rendering, tempo and section evidence unchanged. [Incident and verification](docs/FIND_TRACKS_RECOVERY.md).

@@ -114,10 +114,18 @@ export class ServerlessTransport{
     const state=await this.fetchJSON('/api/jobs/'+encodeURIComponent(pending.jobId));
     return {state,result:state.status==='complete'?await this.readPlaylistResult(state):null};
    });
-   if(state.status==='failed'){clear();throw Error(state.error||'Playlist preparation failed.');}
+   if(state.status==='failed'){
+    clear();
+    if(/another AI charge/i.test(state.error??'')){
+     const reason=pending===saved?'The earlier search ended without a confirmed result.':'This search ended without a confirmed result.';
+     throw Error(reason+' Select Find tracks again to start a new search. Another AI charge may apply.');
+    }
+    throw Error(state.error||'Playlist preparation failed.');
+   }
    if(state.status==='complete'){clear();return result;}
    onProgress(state.message||'Preparing your playlist…');polls++;
-   await wait((polls<5?2000:5000)+Math.random()*250);
+   // Check frequently during a typical search. Back off for queued jobs.
+   await wait((polls<=16?1500:5000)+Math.random()*250);
   }
   throw Error('This request took too long. Check again before starting another request.');
  }

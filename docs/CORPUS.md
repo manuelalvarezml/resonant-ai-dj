@@ -1,5 +1,9 @@
 # Corpus Policy and Manifest
 
+## 2026-12-15 — Faster Resonant text matching
+
+All 187 tracks and their analysis remain unchanged. Performance checks reuse stored test data. [Timings, costs and verification](FIND_TRACKS_LATENCY.md).
+
 ## 2026-12-15 — Resonant Find tracks recovery
 
 Search acceptance reused the existing 187-track cloud release with 186 distinct recordings. No source, analysis, render or corpus migration. [Incident and verification](FIND_TRACKS_RECOVERY.md).

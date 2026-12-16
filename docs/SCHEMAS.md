@@ -1,5 +1,9 @@
 # DJ Engine V1 Data Contracts
 
+## 2026-12-15 — Faster Resonant text matching
+
+No wire or estimator schema changes. The hosted text loader checks the pinned manifest and tensor layout. [Timings, costs and verification](FIND_TRACKS_LATENCY.md).
+
 ## 2026-12-15 — Resonant Find tracks recovery
 
 The hosted translator retains the original proposal separately from the resolved plan and query. Session storage may retain a job ID alongside its existing key and expiry. The wire format and planner snapshot are unchanged. [Incident and verification](FIND_TRACKS_RECOVERY.md).

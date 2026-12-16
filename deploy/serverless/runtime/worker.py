@@ -45,7 +45,9 @@ class ClaimedTranslator:
             raise RuntimeError('Only one provider attempt is permitted')
         self.before()
         self.started = True
+        start = time.monotonic()
         result = self.translator.translate_intent(*args)
+        print('playlist_translation_ms', round((time.monotonic() - start) * 1000))
         self.translated = True
         return result
 
@@ -172,5 +174,7 @@ def create_runtime():
 def handler(event, context):
     global _RUNTIME
     if _RUNTIME is None:
+        start = time.monotonic()
         _RUNTIME = create_runtime()
+        print('playlist_setup_ms', round((time.monotonic() - start) * 1000))
     return _RUNTIME.handle(event, context)

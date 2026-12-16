@@ -1,5 +1,9 @@
 # DJ Collection Analyzer & Set Builder — Product Plan
 
+## 2026-12-15 — Faster Resonant text matching
+
+Use the new worker stage timings on the next authorized live search to assess end-to-end performance. [Timings, costs and verification](docs/FIND_TRACKS_LATENCY.md).
+
 ## 2026-12-15 — Resonant Find tracks recovery
 
 Hosted search recovery is live. Follow up on base OS package findings separately from the search release. [Incident and verification](docs/FIND_TRACKS_RECOVERY.md).
