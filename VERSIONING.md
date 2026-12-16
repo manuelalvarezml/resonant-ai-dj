@@ -84,6 +84,11 @@ one accepted checkpoint is intentionally created on the same day.
 
 ## Working practice
 
+The owner requests a GitHub update whenever we make changes. Verify and
+commit the completed task, push its active branch to GitHub, and check that
+the remote branch points to the intended commit. Report the branch and
+commit or any blocker. Preserve unrelated edits and the exclusions above.
+
 Use `main` as the stable, recoverable line. Make one commit per coherent slice
 and use a short-lived branch when a change needs experimentation or review.
 Before merging or tagging, run the tests relevant to the changed component,

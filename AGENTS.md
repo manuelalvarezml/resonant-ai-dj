@@ -43,7 +43,9 @@ on exact experiment numbers; this file is the operating brief.
   floor (~768 MB). That is backlog D031, not the next slice.
 - Do not relabel tempo, key, beats, downbeats, or sections as facts. They
   are always `benchmark_estimate` (D003 / D014).
-- Do not commit unless the user asks.
+- The owner requests a GitHub update whenever we make changes. Check and
+  commit the task's changes, push the active branch and verify the remote
+  commit. Keep unrelated local work separate. Follow [VERSIONING.md](VERSIONING.md).
 - Authority strings must be exact: `encoded_fact`,
   `standardized_measurement`, `deterministic_measurement`,
   `benchmark_estimate`, `user_verified`, `llm_proposal`, `executed_action`.

@@ -243,7 +243,8 @@ returns playlist candidates and stable IDs only.
   presenting grammar as natural language. Library callers choose their
   translator explicitly. Automated tests mock HTTP; `live_check` explicitly
   makes real requests. Record live results separately from unit tests.
-- Preserve parent logs and accepted DJ listening findings. No commits unless asked.
+- Preserve parent logs and accepted DJ listening findings. Follow the
+  [project GitHub update instructions](../../VERSIONING.md#working-practice).
 
 ## Work and validation
 
