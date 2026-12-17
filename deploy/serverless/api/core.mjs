@@ -1,6 +1,7 @@
 import {recordEvents,adminAnalytics} from './analytics.mjs';
 import {createProfileStore} from './profile.mjs';
 import {createHash,randomBytes,createSign,timingSafeEqual} from 'node:crypto';
+import {mailReady,requestReset,resetPassword} from './recovery.mjs';
 import {createAccounts,publicUser,verifyGoogle,identityKey} from './accounts.mjs';
 export const canonical=value=>JSON.stringify(Array.isArray(value)?value.map(v=>JSON.parse(canonical(v))):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,JSON.parse(canonical(value[k]))])):value).replace(/[\u007f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
 export const sha=value=>createHash('sha256').update(value).digest('hex');
@@ -29,7 +30,7 @@ export function createHandler({db,objects,dispatch,secrets,config,now=()=>Math.f
  const cookieValue=(event,headers,name)=>(event.cookies??[headers.cookie??'']).join(';').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1);
  async function sessionFor(user,origin,values){
   const token=randomBytes(32).toString('base64url'),csrf=randomBytes(32).toString('base64url'),expires=now()+30*86400;
-  await db.put({pk:'SESSION#'+sha(token),sk:'META',userId:user.id,csrf,expires,ttl:expires});
+  await db.put({pk:'SESSION#'+sha(token),sk:'META',userId:user.id,authVersion:user.authVersion??0,csrf,expires,ttl:expires});
   return response(200,{csrf,expiresAt:expires*1000,user:publicUser(user)},[cookie('__Host-resonant_session',token,30*86400),...signedCookies(origin,config.keyPairId,values.signingKey,now()+86400)]);
  }
  const response=(status,body,cookies)=>({statusCode:status,headers:{'content-type':'application/json','cache-control':'private,no-store','x-content-type-options':'nosniff'},...(cookies?{cookies}:{}),body:JSON.stringify(body)});
@@ -91,11 +92,20 @@ export function createHandler({db,objects,dispatch,secrets,config,now=()=>Math.f
    if(method==='GET'&&path==='/api/auth/config'){
     const auth=await db.get('AUTH#CONFIG'),nonce=randomBytes(32).toString('base64url');
     await db.put({pk:'NONCE#'+sha(nonce),sk:'META',ttl:now()+600});
-    return response(200,{googleClientId:auth?.googleClientId??null,nonce},[cookie('__Host-resonant_nonce',nonce,600)]);
+    return response(200,{passwordRecovery:process.env.AWS_LAMBDA_FUNCTION_NAME?await mailReady():false,googleClientId:auth?.googleClientId??null,nonce},[cookie('__Host-resonant_nonce',nonce,600)]);
    }
    if(method==='POST'&&['/api/session/login','/api/session/signup','/api/session/google'].includes(path)){
     const throttle='LOGIN#'+sha(values.originSecret+'\n'+(headers['x-forwarded-for']?.split(',').at(-1).trim()||event.requestContext.http.sourceIp))+'#'+Math.floor(now()/300);
     try{await db.update({pk:throttle,sk:'META'},'SET #n = if_not_exists(#n,:zero) + :one, #ttl = :ttl','attribute_not_exists(#n) OR #n < :limit',{'#n':'count','#ttl':'ttl'},{':zero':0,':one':1,':ttl':now()+600,':limit':10});}catch(e){if(db.conditional(e))fail(429,'Too many sign-in attempts. Wait a few minutes.');throw e;}
+    if(path==='/api/session/login'&&body.action==='request-reset'){
+     if(!await mailReady())fail(503,'Email recovery is temporarily unavailable.');
+     await requestReset({db,accounts,now,email:body.email});
+     return response(202,{accepted:true});
+    }
+    if(path==='/api/session/login'&&body.action==='reset-password'){
+     await resetPassword({db,now,token:body.token,password:body.password});
+     return response(200,{changed:true});
+    }
     let user;
     if(path.endsWith('/signup'))user=await accounts.register({email:body.email,username:body.username,password:body.password});
     else if(path.endsWith('/google')){
@@ -110,7 +120,7 @@ export function createHandler({db,objects,dispatch,secrets,config,now=()=>Math.f
    if(!raw||!/^[A-Za-z0-9_-]{43}$/.test(raw))fail(401,'Sign in to continue.');
    const session=await db.get('SESSION#'+sha(raw));
    if(!session?.userId||session.expires<=now())fail(401,'Your session has expired. Sign in again.');
-   const user=await db.get('USER#'+session.userId);if(!user||user.disabled)fail(401,'Sign in to continue.');
+   const user=await db.get('USER#'+session.userId);if(!user||user.disabled||(session.authVersion??0)!==(user.authVersion??0))fail(401,'Sign in to continue.');
    if(!path.startsWith('/api/session')&&!equal(headers['x-resonant-user'],user.id))fail(401,'Account changed. Sign in to continue.');
    const owner=user.id,profile=createProfileStore(db,new Set(members.keys()),'PROFILE#'+owner);
    if(method==='POST'&&!equal(headers['x-resonant-csrf'],session.csrf))fail(403,'Refresh the page before retrying.');

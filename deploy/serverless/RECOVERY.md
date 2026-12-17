@@ -1,0 +1,7 @@
+# Password recovery
+
+Apply recovery-policy.json as the ResonantPasswordRecovery inline policy on the runtime API role, substituting the deployment account ID for ACCOUNT_ID. Reapply on role replacement. Lambda Node 24 provides the SESv2 SDK. The login form switches from manual help to email recovery when us-east-2 SES has production access, sending enabled and a verified resonant.lat identity with successful DKIM. Readiness is cached for 60 seconds per instance. Keep bounce and complaint suppression enabled.
+
+Both actions use the existing origin-checked, IP-throttled POST /api/session/login route. Only an enabled password account gets a message. Request replies are generic with a one-second minimum. Delivery is limited to once per five minutes per account. The URL fragment is cleared before loading any third-party scripts. Never log links or passwords. Reset uses a DynamoDB transaction with the existing scrypt password policy. It consumes the ticket and advances the account version, invalidating other tickets and API sessions. Already issued CloudFront media cookies remain valid until expiry (up to 24 hours). After the first reset, preserve version enforcement in any API rollback.
+
+Run npm test in api and node tests/login.browser.cjs with Playwright and Chrome installed. For live acceptance use a controlled, authorized test mailbox. Confirm delivery, one-time redemption, rejection of the old password and session, and sign-in with the replacement. Do not reset an existing listener for testing.
