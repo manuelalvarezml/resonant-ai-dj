@@ -20,3 +20,22 @@ The wrapper backs up the receipt, checks for an updated receipt and probes the p
 Generate with `python3 ops/stack.py > /tmp/resonant-monitor.json`. Deploy with AWS CloudFormation deploy, profile manueldev, region us-east-2, stack resonant-monitoring and CAPABILITY_IAM. Delivery defaults to DISABLED on creation. The connector enables the alarm rule. Disable it via the Delivery stack parameter to pause Slack without stopping probes.
 
 The five-minute probe expects a Resonant title and an anonymous 401 from /api/session. Check for changed login behavior before treating a failure as an outage. Two bad periods alarm. Missing samples may take longer to trigger. A mix alarm clearing only means no recent failure was observed. Inspect CloudWatch for the named alarm and worker logs. Never post private log contents to Slack.
+
+## Failure queue
+
+The separate QueueTracker schedule runs every five minutes while Delivery is enabled.
+Supply the existing runtime Failures queue name when deploying the monitoring stack.
+Keep the existing Delivery setting unless intentionally changing it.
+
+```sh
+export AWS_PROFILE=manueldev AWS_REGION=us-east-2
+url=$(aws cloudformation describe-stack-resource --stack-name resonant-runtime --logical-resource-id Failures --query StackResourceDetail.PhysicalResourceId --output text)
+python3 ops/stack.py > /tmp/resonant-monitor.json
+aws cloudformation deploy --stack-name resonant-monitoring --template-file /tmp/resonant-monitor.json --capabilities CAPABILITY_IAM --parameter-overrides QueueName="${url##*/}" Delivery=ENABLED
+```
+
+- Red counts newly observed SQS sends, grouped per poll. Both asynchronous Lambda destinations share this queue. Check worker logs to identify the source. Never automatically replay an uncertain job.
+- Orange reports approximate outstanding counts on changes or new arrivals. Visible, delayed and in-flight messages all count. A steady backlog stays quiet.
+- Green requires two separate empty polling intervals. Expiration clears the queue without restoring a job. The original CloudWatch alarm and email remain independent.
+- The parameter /resonant/ops/queue-checkpoint holds only counts and timestamps. The monitor compares overlapping five-minute CloudWatch sums for 12 hours. Metric delays can separate count and arrival notices. Longer gaps can miss arrivals. Concurrent invocations or a crash after Slack accepts a post may duplicate notices.
+- To test Slack, invoke resonant-monitor with {"task":"queue-drill"}. Two labeled test posts simulate a new failure over a backlog, unchanged depth and two empty samples. No queue or checkpoint is used. Check the timestamp in the checkpoint and Lambda errors separately to verify scheduled operation.
