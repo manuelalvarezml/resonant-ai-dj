@@ -33,7 +33,16 @@ if __name__ == "__main__":
                                 "--cli-binary-format", "raw-in-base64-out", "--payload", json.dumps(event), out.name))
         if result.get("FunctionError"):
             raise SystemExit("AWS delivery failed")
-    run(*aws, "cloudformation", "update-stack", "--stack-name", "resonant-monitoring",
+    enabled = run(*aws, "cloudformation", "describe-stacks", "--stack-name", "resonant-monitoring",
+                  "--query", "Stacks[0].Parameters[?ParameterKey=='Delivery'].ParameterValue | [0]", "--output", "text")
+    if enabled != "ENABLED":
+        run(*aws, "cloudformation", "update-stack", "--stack-name", "resonant-monitoring",
         "--use-previous-template", "--capabilities", "CAPABILITY_IAM",
         "--parameters", "ParameterKey=Delivery,ParameterValue=ENABLED")
-    run(*aws, "cloudformation", "wait", "stack-update-complete", "--stack-name", "resonant-monitoring")
+        run(*aws, "cloudformation", "wait", "stack-update-complete", "--stack-name", "resonant-monitoring")
+    alarms = json.loads(run(*aws, "cloudwatch", "describe-alarms", "--alarm-name-prefix", "resonant-",
+                            "--state-value", "ALARM", "--output", "json"))
+    for alarm in alarms["MetricAlarms"]:
+        notify(url, "🔴 Already active at setup · " + alarm["AlarmName"])
+    run("gh", "workflow", "run", "report.yml", "-R", repo, "--ref", "main")
+    print("Check #resonant for Mac, AWS and GitHub test messages.")
