@@ -38,7 +38,7 @@ if __name__ == "__main__":
     if enabled != "ENABLED":
         run(*aws, "cloudformation", "update-stack", "--stack-name", "resonant-monitoring",
         "--use-previous-template", "--capabilities", "CAPABILITY_IAM",
-        "--parameters", "ParameterKey=Delivery,ParameterValue=ENABLED")
+        "--parameters", "ParameterKey=Delivery,ParameterValue=ENABLED", "ParameterKey=QueueName,UsePreviousValue=true")
         run(*aws, "cloudformation", "wait", "stack-update-complete", "--stack-name", "resonant-monitoring")
     alarms = json.loads(run(*aws, "cloudwatch", "describe-alarms", "--alarm-name-prefix", "resonant-",
                             "--state-value", "ALARM", "--output", "json"))
