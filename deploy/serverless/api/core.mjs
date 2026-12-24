@@ -139,6 +139,24 @@ export function createHandler({db,objects,dispatch,secrets,config,now=()=>Math.f
     try{await db.transact([{Put:{Item:{pk:identityKey('google',g.sub),sk:'META',userId:user.id},ConditionExpression:'attribute_not_exists(pk)'}},{Update:{Key:{pk:user.pk,sk:'META'},UpdateExpression:'SET googleSub = :sub',ConditionExpression:'googleSub = :empty',ExpressionAttributeValues:{':sub':g.sub,':empty':null}}}]);}catch(e){if(db.conditional(e))fail(409,'This Google account is already linked.');throw e;}
     return response(200,{linked:true});
    }
+   // Explicit projection for the owner's deck view. Keep the plan, storage
+   // keys, verification hashes and source versions out of public responses.
+   if(method==='GET'&&path.startsWith('/api/mixes/')&&event.queryStringParameters?.view==='timeline'){
+    const id=path.slice('/api/mixes/'.length);
+    if(!uuid.test(id))fail(404,'Mix not found.');
+    const job=await db.get('MIX#'+id);
+    if(!job||job.owner!==owner||!(job.ttl>now())||job.releaseId!==config.releaseId||
+       !['complete','playable','verifying'].includes(job.status)||
+       (job.status!=='complete'&&!(job.deadline>now())))fail(404,'Mix not found.');
+    const plan=job.plan;
+    if(!plan?.segments?.every(s=>members.has(s.track_id))||!plan.transitions)fail(409,'Mix timing unavailable.');
+    return response(200,{
+     duration:plan.estimated_duration_s,
+     segments:plan.segments.map(({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,gain_db})=>
+       ({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,gain_db})),
+     transitions:plan.transitions.map(({style,duration_bars,handoff_fade_s})=>({style,duration_bars,handoff_fade_s}))
+    });
+   }
    if(path==='/api/events'&&method==='POST')return response(200,await recordEvents(db,owner,sha(raw),body,now()));
    if(path==='/api/admin/analytics'&&method==='GET'){if(user.role!=='owner')fail(403,'Owner access required.');return response(200,await adminAnalytics(db,now()));}
    if(path==='/api/profile'&&method==='GET')return response(200,await profile.list(event.queryStringParameters?.kind??'state',event.queryStringParameters?.cursor??''));

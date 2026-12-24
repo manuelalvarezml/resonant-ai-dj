@@ -90,3 +90,12 @@ test('a queued old pause event cannot undo newly playing media',async()=>{
 });
 test('seeking preserves playback intent and never creates a manual pause',async()=>{const{p,audio}=fixture();await p.setQueue([track('a')]);p.seek(45);audio.seeking=true;audio.dispatchEvent(new Event('seeking'));audio.dispatchEvent(new Event('waiting'));assert.equal(p.wantPlay,true);assert.equal(p.manualPause,false);assert.equal(p.seeking,true);audio.seeking=false;audio.dispatchEvent(new Event('seeked'));audio.dispatchEvent(new Event('playing'));assert.equal(p.seeking,false);assert.equal(p.status,'playing');assert.equal(audio.currentTime,45);p.toggle();assert.equal(p.manualPause,true);p.seek(60);assert.equal(p.wantPlay,false);assert.equal(audio.paused,true);});
 test('seeking to the current position cannot leave a permanent seek state',async()=>{const{p,audio}=fixture();await p.setQueue([track('a')]);p.seek(audio.currentTime);assert.equal(p.seeking,false);});
+
+test('a mix preview cue is applied at metadata load and the next queue starts at zero',async()=>{
+  const {p,audio}=fixture();
+  await p.setQueue([track('mix:example')],0,{source:'mix'},54.25);
+  assert.equal(audio.currentTime,54.25);
+  assert.equal(p.status,'playing');
+  await p.setQueue([track('other')]);
+  assert.equal(audio.currentTime,0);
+});

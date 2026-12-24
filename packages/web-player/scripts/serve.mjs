@@ -1,3 +1,5 @@
+import {archivedMixes} from "./archived-mixes.mjs";
+import {serveMixTimeline} from "./mix-timeline.mjs";
 import {createArtworkService} from './artwork-service.mjs';
 import {fileProfileStore,profileService} from './profile-service.mjs';
 import {buildWebLibrary,prepareWebAudio} from './web-library.mjs';
@@ -15,7 +17,8 @@ const webEdition=process.argv.includes('--web');
 const artworkService=createArtworkService({webEdition});
 const webData=webEdition?await buildWebLibrary():null;
 const webService=webData?createWebService(webData):null;
-const profiles=webData?profileService(fileProfileStore(path.resolve(root,'../../output/web-profile/account.json'),new Set(webData.manifest.tracks.map(t=>t.id)))):null;
+const profileMembers=webData?new Set(webData.manifest.tracks.map(t=>t.id)):null;
+const profiles=webData?profileService(fileProfileStore(path.resolve(root,'../../output/web-profile/account.json'),profileMembers)):null;
 if(webData)console.log(`Web catalog: ${webData.manifest.tracks.length} fully analyzed MP3s`);
 const csp="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.ttf':'font/ttf','.txt':'text/plain; charset=utf-8'};
@@ -27,6 +30,8 @@ const server=http.createServer(async(req,res)=>{
   if(webEdition){
     const pathname=new URL(req.url,'http://localhost').pathname;
     if(pathname==='/config.json'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({contract_version:'resonant-player/config/1',mode:'http',edition:'web',apiBase:'/api/',mediaOrigins:[]}));return;}
+    if(await serveMixTimeline(req,res,profileMembers))return;
+    if(await archivedMixes(req,res,profileMembers))return;
     if(await profiles(req,res))return;
     if(await webService(req,res,port))return;
     if(pathname==='/api/local/playlist'||pathname.startsWith('/api/local/jobs/')){await localFeatures(req,res,port,{playlistTracks:webData.manifest.tracks});return;}

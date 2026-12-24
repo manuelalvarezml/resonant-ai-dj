@@ -327,7 +327,7 @@ function renderMixes(){
   $('#eyebrow').textContent='MAKE IT FLOW';$('#view-description').textContent='';
   $('.track-scroll').setAttribute('aria-label','DJ mixes');
   $('#track-table').innerHTML='';$('#result-count').textContent='';
-  if(config.edition==='web'){void mountWebMix($('#library-state'),{player}).then(dispose=>{if(view==='mixes')disposeWebMix=dispose;else dispose?.();});return;}
+  if(config.edition==='web'){void mountWebMix($('#library-state'),{player,tracks}).then(dispose=>{if(view==='mixes')disposeWebMix=dispose;else dispose?.();});return;}
   mountMixes($('#library-state'),{mainAudio:player.audio,pauseMain:()=>{if(player.wantPlay)player.toggle();}});
 }
 function renderPlaylistIQ(){

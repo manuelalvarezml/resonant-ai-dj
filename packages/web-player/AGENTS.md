@@ -1,5 +1,11 @@
 # Web player takeover
 
+## 2026-12-24 — DJ mix visualization
+
+The web DJ mixes view has synchronized decks, transition seeking and read-only
+EQ, volume and tempo. See [verification and release scope](WORK_LOG.md#2026-12-24--dj-mix-visualization).
+Local web checks passed. Hosted rollout and physical phone testing are pending.
+
 ## 2026-12-15 — Find tracks after a suspended tab
 
 Find tracks now checks the existing job when a tab returns, including after the local deadline. A completed result can still be retrieved without a second submission. [Verification](../../docs/FIND_TRACKS_LATENCY.md).

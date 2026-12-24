@@ -20,11 +20,11 @@ export class Player extends EventTarget {
   }
   get current() { return this.queue[this.index] ?? null; }
   emit(type='change') {this.dispatchEvent(new Event(type));}
-  setQueue(tracks,index=0,context=null) {
+  setQueue(tracks,index=0,context=null,position=0) {
     this.listeningContext=context;
     this.queue=[...tracks]; this.index=index;
     if(this.shuffle && this.current) {const first=this.current;this.queue=[first,...shuffled(tracks.filter((_,i)=>i!==index))];this.index=0;}
-    this.renewals=0; return this.load(0);
+    this.renewals=0; return this.load(position);
   }
   async load(position=0,renewal=false,autoplay=true,continuation=false) {
     if(!renewal&&!continuation)this.listeningVisit++;
