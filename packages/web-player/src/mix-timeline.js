@@ -1,0 +1,83 @@
+// The published worker used raw rhythm BPM. The newer local worker measures
+// sixteen-bar spans. Resolve against the plan's unrounded duration, never AAC padding.
+function renderBpm(bpm, grid) {
+  if (grid.length < 18) return bpm;
+  const spans = grid.slice(16).map((end, i) => end - grid[i]).sort((a,b) => a-b);
+  const middle = Math.floor(spans.length / 2);
+  const median = spans.length % 2 ? spans[middle] : (spans[middle-1] + spans[middle]) / 2;
+  const measured = 3840 / median;
+  return Math.abs(measured / bpm - 1) <= .02 ? measured : bpm;
+}
+
+export function mixTimeline(plan, tracks) {
+  if (!Array.isArray(plan?.segments) || plan.segments.length < 2 || plan.segments.length > 10 ||
+      plan.transitions?.length !== plan.segments.length - 1 || !Number.isFinite(plan.duration)) return null;
+  const catalog = new Map(tracks.map(t => [t.id, t]));
+  const sample = seconds => Math.round(seconds * 44100) / 44100;
+  for (const longSpan of [false, true]) {
+    const clips = [];
+    let start = 0;
+    for (const [index, s] of plan.segments.entries()) {
+      const track = catalog.get(s.track_id);
+      const rhythm = track?.features?.algorithms?.find(a => a.algorithm_id === 'rhythm')?.values;
+      if (!track || !Number.isFinite(s.gain_db)) return null;
+      const grid = rhythm?.downbeats_s ?? [];
+      const bpm = rhythm?.bpm;
+      const aligned = s.start_s == null;
+      const sourceBpm = aligned && longSpan ? renderBpm(bpm, grid) : bpm;
+      const tempo = s.target_bpm ?? sourceBpm;
+      const rate = aligned ? tempo / sourceBpm : 1;
+      const cue = aligned ? grid[s.start_downbeat_index] : s.start_s;
+      const out = aligned ? grid[s.end_downbeat_index] : s.end_s;
+      const duration = sample((out - cue) / rate);
+      if (!(cue >= 0 && rate > 0 && duration > 0 && Number.isFinite(duration))) return null;
+      const end = start + duration;
+      const next = plan.transitions[index];
+      const clip = {track, start, end, cue, rate, gain:s.gain_db, tempo, index};
+      clips.push(clip);
+      start = end;
+      if (!next) continue;
+      if (next.style === 'house_eq_v1') {
+        const overlap = sample((out - grid[s.end_downbeat_index - next.duration_bars]) / rate);
+        if (!(overlap > 0 && overlap < duration)) return null;
+        start -= overlap;
+      } else if (next.style === 'clean_handoff_v1') {
+        clip.fade = next.handoff_fade_s ?? .5;
+        if (!Number.isFinite(clip.fade) || clip.fade <= 0) return null;
+      } else return null;
+    }
+    if (Math.abs(start - plan.duration) < .001) return clips;
+  }
+  return null;
+}
+
+const clamp = value => Math.max(0, Math.min(1, value));
+export function transitions(clips) {
+  return clips.slice(1).map((right, i) => {
+    const left = clips[i];
+    const fade = Math.min(left.fade ?? 0, (left.end-left.start)/2, (right.end-right.start)/2);
+    return {start:right.start-fade, end:left.end+fade, fade};
+  });
+}
+
+// Mirror house_transition_graph: the two bands above 180 Hz share a curve.
+// The fader is the overall channel envelope before trim and master limiting.
+export function deckFrame(clips, joins, time) {
+  const t = Math.max(0, Math.min(time, clips.at(-1).end));
+  const upcoming = joins.findIndex(j => t < j.end);
+  const i = upcoming < 0 ? joins.length-1 : upcoming;
+  const join = joins[i], half = (join.end-join.start)/2;
+  const midpoint = join.start + half;
+  const decks = [clips[i], clips[i+1]].map((clip, side) => {
+    const distance = side ? t-midpoint : midpoint-t;
+    const level = t >= clip.end ? 0 : clamp((join.fade ? 0 : 1) + distance/half);
+    const low = join.fade ? 1 : clamp(distance / Math.min(half/4, 3));
+    const upper = join.fade ? 1 : level;
+    const position = clamp((t-clip.start)/(clip.end-clip.start));
+    return {clip, position, level, bands:[low, upper, upper],
+      state:t < clip.start ? 'Cued' : t >= clip.end ? 'Ended' :
+        t >= join.start && t < join.end ? (side ? 'In' : 'Out') : 'Solo'};
+  });
+  if (i % 2) decks.reverse();
+  return {decks, join, index:i, time:t};
+}

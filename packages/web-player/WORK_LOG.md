@@ -761,3 +761,37 @@ Updated serverless.js and serverless.test.mjs. The exact published player passed
 ## 2026-12-15 — Find tracks after a suspended tab
 
 Updated serverless.js and serverless.test.mjs. The prior client timed out after a simulated long gap. The new client downloaded the result with one submission. The working tree passed 203 tests and 103 module syntax checks. The exact hosted candidate passed 24 focused tests. Run `node --test tests/serverless.test.mjs` from the player package for offline checks. [Verification](../../docs/FIND_TRACKS_LATENCY.md).
+
+## 2026-12-24 — DJ mix visualization
+
+Added Overview and Visualization to web DJ mixes. The shared player owns
+playback, pause and seek. The range can preview a position before Play mix.
+The two lanes follow rendered excerpt time. Colored envelopes summarize
+existing source spectra, with a timing rail when spectra are absent.
+The house graph splits at 180 Hz. Mid and high share the upper gain.
+Volume displays the normalized fade before trim, independent of master volume.
+Short handoffs fade to silence with flat EQ. No extra audio or inference.
+
+The timing query on GET /api/mixes/{id} with view=timeline returns only
+owner-checked segment cues, tempo, gain, duration and transition fields.
+It must precede the general status handler. A regression test covers this
+ordering, session ownership, release identity, expiry and the public fields.
+Local previews use timing-plan.json when available. Older jobs require
+the separately installed playlist compiler and a matching verification duration.
+If a plan cannot be reconciled with the current catalog, playback remains available.
+
+The development workspace already has a separate progressive playlist renderer.
+Its job screen and history use generated-mixes.js. The GitHub baseline only
+had the example, so its web edition can open completed jobs when available
+and retains the example fallback. The renderer and private artifacts are
+outside the feature branch. Deploy the timeline API alongside the updated
+player in the existing mix-enabled build. No cloud changes here.
+
+Checks included npm run check, npm run build:web and the player/API test suites.
+The mix-enabled workspace passed 250 tests. The branch CI selection passed
+45 Node tests and 11 operations tests. Chrome at 1280, 390 and 320 px
+showed both decks with no horizontal overflow. Simulated media events
+verified start at cue, seek, pause, resume, tab changes and deck reassignment.
+No real playback, physical device or hosted acceptance. Repeat with
+node --test tests/playlist-mix-visualization.test.mjs tests/player.test.mjs
+in packages/web-player and review #mixes in a local web preview.

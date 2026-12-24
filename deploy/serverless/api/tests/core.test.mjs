@@ -69,3 +69,19 @@ test('public signup ignores caller-supplied owner role and provider subject',asy
 test('legacy sessions and account-mismatched browser tabs cannot read private records',async()=>{const h=await harness();h.db.rows.set('SESSION#'+sha('a'.repeat(43)),{pk:'legacy',csrf:'legacy',expires:2000001000});assert.equal((await h.handler(h.event('/api/profile','GET',null,'__Host-resonant_session='+'a'.repeat(43)))).statusCode,401);const wrong=h.event('/api/profile','GET',null,h.cookie);wrong.headers['x-resonant-user']='other';assert.equal((await h.handler(wrong)).statusCode,401);delete wrong.headers['x-resonant-user'];assert.equal((await h.handler(wrong)).statusCode,401);});
 test('analytics are owner-only and do not expose prompt or playlist contents',async()=>{const h=await harness();assert.equal((await h.handler(h.event('/api/admin/analytics','GET',null,h.cookie))).statusCode,403);h.db.rows.get('USER#listener').role='owner';h.db.profilePage=async(pk,prefix)=>({items:pk==='USERS'?[{id:'listener',username:'listener',role:'owner'}]:prefix==='prompt#'?[{prompt:'DO NOT EXPOSE',trackIds:['one']}]:prefix==='state#'?[{kind:'playlist',name:'DO NOT EXPOSE',trackIds:['one']}]:[],cursor:null});const r=await h.handler(h.event('/api/admin/analytics','GET',null,h.cookie));assert.equal(r.statusCode,200);assert.doesNotMatch(r.body,/DO NOT EXPOSE/);assert.equal(JSON.parse(r.body).totals.prompts,1);});
 test('another session for the same account can recover its own PlaylistIQ job',async()=>{const h=await harness();const r=await h.handler(h.event('/api/playlist','POST',h.request(),h.cookie,h.csrf)),id=JSON.parse(r.body).id;const other=await h.handler(h.event('/api/session/login','POST',{identifier:'listener',password:'listener-password'}));assert.equal((await h.handler(h.event('/api/jobs/'+id,'GET',null,other.cookies[0].split(';')[0]))).statusCode,200);});
+
+test('deck timing projects only mix cues and gain for active owner jobs in this release',async()=>{
+ const h=await harness(), id=randomUUID();
+ const request=()=>h.handler({...h.event('/api/mixes/'+id,'GET',null,h.cookie),queryStringParameters:{view:'timeline'}});
+ const job={owner:'listener',ttl:2000000600,releaseId:h.config.releaseId,status:'complete',prefix:'private',
+  plan:{estimated_duration_s:32,segments:[{track_id:'one',start_s:0,end_s:32,gain_db:-2,reason:'private'}],
+   transitions:[{style:'clean_handoff_v1',reason:'private'}]}};
+ h.db.rows.set('MIX#'+id,job);
+ const response=await request();
+ assert.equal(response.statusCode,200);
+ assert.deepEqual(JSON.parse(response.body),{duration:32,segments:[{track_id:'one',start_s:0,end_s:32,gain_db:-2}],transitions:[{style:'clean_handoff_v1'}]});
+ for(const change of [{owner:'other'},{ttl:1},{releaseId:'old'},{status:'cancelled'},{status:'playable',deadline:1}]){
+  h.db.rows.set('MIX#'+id,{...job,...change});
+  assert.equal((await request()).statusCode,404);
+ }
+});
