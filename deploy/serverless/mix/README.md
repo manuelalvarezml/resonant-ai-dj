@@ -38,3 +38,24 @@ The visualization uses the measured source BPM and output sample counts to map
 each cut back to the source. Old plans keep their original formulas. Cues,
 automation and private section labels require authenticated access. The app can
 still play if the section bank is temporarily unavailable.
+
+### Private waveform export
+
+Prepare the deck display data before a full static export. Use the same verified
+MP3s, evidence, FFmpeg version and Python environment as the mix renderer.
+From the project root, run the following with the private paths supplied locally.
+
+```sh
+PYTHONPATH=src python packages/web-player/scripts/build-mix-peaks.py \
+  "$EVIDENCE_JSON" "$RELEASE/media" output/display-peaks/v1
+python packages/web-player/tests/test_mix_peaks.py
+```
+
+The exporter verifies source hashes and writes display data only. Each RPK1
+file has a 44-byte header with the magic, source SHA-256, unsigned stereo frame
+count and signed beat grid correction in samples. Both integers are 32-bit
+little-endian. Each group of 100 frames adds three bytes for positive peak,
+negative magnitude and RMS with 200 steps per unit amplitude. The last partial
+group uses only the remaining samples. Keep these artifacts under the existing
+protected library prefix. Version the path and file signature together if the
+format changes. The local web service reads the same files by catalog hash.

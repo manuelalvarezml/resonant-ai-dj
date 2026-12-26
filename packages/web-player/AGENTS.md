@@ -1,5 +1,9 @@
 # Web player takeover
 
+## 2026-12-26 — Detailed deck waveforms
+
+DJ mixes reads private stereo peak envelopes and shows both lanes at the same zoom. The original 10 Hz spectrum remains available in the Library. See [source timing and verification](WORK_LOG.md#2026-12-26--detailed-deck-waveforms).
+
 ## 2026-12-26 — Full-width DJ mixes
 
 The mix list and single mix view use the full pane for both waveforms and keep the two decks side by side. The Library keeps its spectrum. See the [layout checks](WORK_LOG.md#2026-12-26--full-width-dj-mixes).

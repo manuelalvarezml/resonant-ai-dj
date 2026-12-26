@@ -4,6 +4,7 @@ import {readFile,writeFile,mkdir,readdir,lstat,copyFile} from 'node:fs/promises'
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
+import {decodePeaks} from '../../packages/web-player/src/mix-waveform.js';
 import {verifyRelease} from '../../packages/web-player/scripts/export-release.mjs';
 const root=fileURLToPath(new URL('../..',import.meta.url));
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -35,6 +36,11 @@ export async function exportStatic({release,output,stateBucket}){
   let bytes;try{bytes=await readFile(path.join(spectra,id+'.json'));}catch(e){if(e.code==='ENOENT')throw Error('Prepare local display spectra before exporting this web release.');throw e;}
   const data=JSON.parse(bytes);if(data.schema!=='resonant-spectrum/1'||data.sourceHash!==(id==='mix-house-example'?mixHash:id))throw Error('Display spectrum source mismatch');
   await put('library/spectra/v1/'+id+'.json',bytes);
+ }
+ for(const {fileHash} of catalog.tracks){
+  const bytes=await readFile(path.join(root,'output/display-peaks/v1',fileHash+'.bin'));
+  decodePeaks(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),fileHash);
+  await put('library/peaks/v1/'+fileHash+'.bin',bytes,'private,max-age=86400,immutable');
  }
  const pages=[];
  for(let i=0;i<catalog.tracks.length;i+=25){const key='library/releases/'+manifest.releaseId+'/page-'+Math.floor(i/25)+'.json';pages.push('/'+key);await put(key,JSON.stringify({releaseId:manifest.releaseId,tracks:catalog.tracks.slice(i,i+25)}));}
