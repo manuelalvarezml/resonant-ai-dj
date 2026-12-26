@@ -3,6 +3,7 @@ import {loadPeaks, peakStrip} from './mix-waveform.js';
 import {serverlessTransport} from './serverless.js';
 import {deckFrame, transitions, sectionSpans, beatMarkers, laneWindow} from './mix-timeline.js';
 
+const minSpan = 1.5, maxSpan = 192;
 const colors = ['#328aff','#ff326a'];
 const pct = value => (value * 100).toFixed(3) + '%';
 const db = value => value <= .0001 ? '−∞' : (20 * Math.log10(value)).toFixed(1).replace('-','−');
@@ -45,7 +46,7 @@ function waveLane(node, index) {
   const canvas = node.querySelector('canvas'), ctx = canvas.getContext('2d');
   const drawStrip = peakStrip(index);
   const hint = node.querySelector('span');
-  let clip, beats, data, controller, time, span;
+  let clip, beats, data, controller, time, span, cssWidth;
   function paint() {
     const w = canvas.width, h = canvas.height;
     const {from,to,x} = laneWindow(clip,time,span);
@@ -64,14 +65,25 @@ function waveLane(node, index) {
       drawStrip(ctx,clip,data,time,span);
       ctx.restore();
     }
+    // Thin the grid as the time window grows. Keep every measured
+    // downbeat in both lanes so their relative phase stays visible.
+    const beatWidth = cssWidth*60/(span*clip.tempo);
+    const compact = beatWidth<9;
     for (const beat of beats) {
-      if (beat.time < from) continue;
+      if (beat.time < from || (compact && !beat.bar)) continue;
       if (beat.time >= to) break;
       const pos = Math.round(x(beat.time)*w);
-      ctx.fillStyle = beat.bar ? '#ffffffa8' : '#ffffff66';
-      ctx.fillRect(pos,0,beat.bar ? 3 : 1,h);
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(pos-1,0,beat.bar ? 6 : 3,beat.bar ? 12 : 6);
+      if (compact) {
+        ctx.fillStyle = '#ffffff70';
+        ctx.fillRect(pos,0,1,beatWidth<3 ? 8 : h);
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(pos,0,beatWidth<3 ? 1 : 2,6);
+      } else {
+        ctx.fillStyle = beat.bar ? '#ffffffa8' : '#ffffff66';
+        ctx.fillRect(pos,0,beat.bar ? 3 : 1,h);
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(pos-1,0,beat.bar ? 6 : 3,beat.bar ? 12 : 6);
+      }
     }
   }
   function update(next, seconds, windowSeconds) {
@@ -95,7 +107,8 @@ function waveLane(node, index) {
   }
   function resize() {
     const density = Math.min(2,window.devicePixelRatio||1);
-    canvas.width=Math.min(3840,Math.max(1,Math.round(canvas.clientWidth*density)));
+    cssWidth = canvas.clientWidth;
+    canvas.width=Math.min(3840,Math.max(1,Math.round(cssWidth*density)));
     canvas.height=Math.max(1,Math.round(canvas.clientHeight*density));
   }
   return {update,resize,dispose:()=>controller?.abort()};
@@ -217,7 +230,7 @@ export function mountVisualization(root, clips, {player, id, job, playAt}) {
       <i class="mv-playhead"></i>
     </div>
     <div class="mv-pair">${deckHTML('A',colors[0])}${deckHTML('B',colors[1])}</div>
-    <p>${clips.some(c=>c.sections?.length)?'Sections are All-In-One estimates. ':''}Waveforms show source peaks before EQ and fades. Tall ticks mark detected downbeats. EQ shows applied gain. Mid and high move together above 180 Hz. Volume shows the fade before channel trim.</p>
+    <p>${clips.some(c=>c.sections?.length)?'Sections are All-In-One estimates. ':''}Waveforms show source peaks before EQ and fades. Wider views show only downbeat ticks. EQ shows applied gain. Mid and high move together above 180 Hz. Volume shows the fade before channel trim.</p>
   </div>`;
   const decks = [...root.querySelectorAll('.mv-deck')].map(deckView);
   const seek = root.querySelector('input');
@@ -227,10 +240,10 @@ export function mountVisualization(root, clips, {player, id, job, playAt}) {
   let span = 6, raf, lastPaint = -Infinity, userZoom = false;
   const [out,windowLabel,into]=root.querySelector('.mv-zoom').children;
   function zoom(seconds) {
-    span=Math.max(1.5,Math.min(12,seconds));
+    span=Math.max(minSpan,Math.min(maxSpan,seconds));
     windowLabel.value=span+' s';
-    out.disabled=span===12;
-    into.disabled=span===1.5;
+    out.disabled=span===maxSpan;
+    into.disabled=span===minSpan;
     draw();
   }
   out.onclick=()=>{userZoom=true;zoom(span*2);};

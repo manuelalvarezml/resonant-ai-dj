@@ -874,3 +874,11 @@ The owner asked to distinguish individual beat attacks in the scrolling DJ mix d
 These are source peaks before EQ and fades. Each lane maps source time to the mix using its cue, tempo ratio and segment start. Measured beat ticks retain their own offsets, including the existing verified decoder calibration. Time stretching can shift individual samples. The display supports visual beat alignment and cannot guarantee sample accuracy against the mastered AAC.
 
 The local export used all 187 checksum-verified catalog sources. The private peak files totaled 66,654,779 bytes. An independent decode checked 101 windows per track, including a source with a recoverable MP3 packet warning whose decoded length matched its evidence. Preview checks covered 16 viewport sizes, all four zoom levels, nine section transitions and a legacy handoff. Staged CDN checks included authenticated waveform hashes and unsigned access denial. No render, analysis model or playback change was needed.
+
+## 2026-12-26 — Wider waveform zoom
+
+The owner requested a longer time window. The minus button now doubles the visible time through 24, 48, 96 and 192 seconds. At the widest setting the centered playhead shows 96 seconds on each side, enough to see an entire 32-bar blend at 130 BPM from its start. The default remains six seconds on desktop and three on narrow screens.
+
+When several measurements map to a fraction of a pixel, the player combines them using the highest positive and negative magnitudes and the combined RMS. Dense grids keep the detected downbeats. Playback, source data and mix rendering are unchanged.
+
+Tests cover clip boundaries, both polarities, RMS and peak position at all eight levels. A Chrome preview on a generated mix checked the zoom limits, stationary playhead, playback movement at 192 seconds, resizing and nine transition jumps.

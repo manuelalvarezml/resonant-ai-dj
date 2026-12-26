@@ -1,5 +1,9 @@
 # Web player takeover
 
+## 2026-12-26 — Wider waveform zoom
+
+Both DJ mix lanes now zoom from 1.5 to 192 seconds. See the [display and playback checks](WORK_LOG.md#2026-12-26--wider-waveform-zoom).
+
 ## 2026-12-26 — Detailed deck waveforms
 
 DJ mixes reads private stereo peak envelopes and shows both lanes at the same zoom. The original 10 Hz spectrum remains available in the Library. See [source timing and verification](WORK_LOG.md#2026-12-26--detailed-deck-waveforms).

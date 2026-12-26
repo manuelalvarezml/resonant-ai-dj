@@ -34,14 +34,40 @@ export function peakWindow(clip, data, left, span, width) {
   return {first, end, x:i=>(i+.5-origin)*width/count};
 }
 
+// At wide zoom, bound the path to a few points per pixel. Keep short
+// attacks of either polarity even when many source frames share a pixel.
+export function displayPeaks(clip, data, left, span, width) {
+  const {first,end,x}=peakWindow(clip,data,left,span,width);
+  const step=Math.floor(span*clip.rate*data.fps/(2*width));
+  if (step<2 || first>=end) return {first,end,x,bytes:data.bytes};
+  const count=Math.ceil((end-first)/step);
+  const bytes=new Uint8Array(3*count);
+  for (let i=0;i<count;i++) {
+    const start=first+i*step, stop=Math.min(end,start+step);
+    let high=0,low=0,energy=0;
+    for (let j=start;j<stop;j++) {
+      high=Math.max(high,data.bytes[j*3]);
+      low=Math.max(low,data.bytes[j*3+1]);
+      energy+=data.bytes[j*3+2]**2;
+    }
+    bytes[i*3]=high;
+    bytes[i*3+1]=low;
+    bytes[i*3+2]=Math.round(Math.sqrt(energy/(stop-start)));
+  }
+  function center(i) {
+    const start=first+i*step;
+    return x((start+Math.min(start+step,end)-1)/2);
+  }
+  return {first:0,end:count,bytes,x:center};
+}
+
 // Trace both polarities independently. The darker core shows sustained
 // energy. Only the outer edge represents the signed extrema.
 function trace(ctx, clip, data, left, span, index) {
   const {width,height}=ctx.canvas;
-  const {first,end,x}=peakWindow(clip,data,left,span,width);
+  const {first,end,x,bytes}=displayPeaks(clip,data,left,span,width);
   if (first>=end) return;
   const mid=height/2, scale=(mid-2)/224;
-  const bytes=data.bytes;
   const gradient=ctx.createLinearGradient(0,0,0,height);
   const [tip,body,core]=index ? ['#ffdfeb','#ff3474','#c61750'] : ['#c5faff','#309dff','#1555df'];
   for (const [point,color] of [[0,tip],[.32,body],[.68,body],[1,tip]]) gradient.addColorStop(point,color);
