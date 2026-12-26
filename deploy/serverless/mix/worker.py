@@ -1,0 +1,249 @@
+"""Dedicated render Lambda. No model runtime, inference, provider key or source writes."""
+
+from __future__ import annotations
+import json, os, shutil, tempfile, time, uuid
+from decimal import Decimal
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import boto3
+from botocore.config import Config
+from dj_collection_set_builder.section_mix import compile_sections
+from dj_collection_set_builder.render_timing import render_coordinates
+from dj_collection_set_builder.section_hls import render_hls
+from dj_collection_set_builder.ingest import sha256_file
+from dj_collection_set_builder.render import RenderError
+
+TERMINAL = {"complete", "failed", "cancelled", "expired"}
+
+
+def handler(event, context):
+    options = Config(
+        connect_timeout=3,
+        read_timeout=15,
+        retries={"mode": "standard", "total_max_attempts": 5},
+    )
+    table = boto3.resource("dynamodb", region_name="us-east-2", config=options).Table(
+        os.environ["RESONANT_STATE_TABLE"]
+    )
+    s3 = boto3.client("s3", region_name="us-east-2", config=options)
+    bucket = os.environ["RESONANT_MEDIA_BUCKET"]
+    key = {"pk": "MIX#" + str(event.get("jobId")), "sk": "META"}
+
+    def read():
+        return table.get_item(Key=key, ConsistentRead=True).get("Item")
+
+    job = read()
+    if (
+        not job
+        or job["status"] != "dispatching"
+        or job["releaseId"] != event.get("releaseId")
+        or job["releaseId"] != os.environ["RESONANT_RELEASE_ID"]
+        or job["deadline"] <= time.time()
+    ):
+        return {"ignored": True}
+    attempt = str(uuid.uuid4())
+    prefix = f"mixes/{job['owner']}/{job['id']}/{attempt}/"
+    try:
+        table.update_item(
+            Key=key,
+            UpdateExpression="SET #s=:running, attempt=:attempt, prefix=:prefix",
+            ConditionExpression="#s=:pending AND deadline>:now",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={
+                ":running": "preparing",
+                ":pending": "dispatching",
+                ":attempt": attempt,
+                ":prefix": prefix,
+                ":now": int(time.time()),
+            },
+        )
+    except table.meta.client.exceptions.ConditionalCheckFailedException:
+        return {"ignored": True}
+
+    def update(**values):
+        names = {f"#v{i}": k for i, k in enumerate(values)}
+        vals = {
+            f":v{i}": json.loads(json.dumps(v), parse_float=Decimal)
+            for i, v in enumerate(values.values())
+        }
+        table.update_item(
+            Key=key,
+            UpdateExpression="SET "
+            + ", ".join(f"#v{i}=:v{i}" for i in range(len(values))),
+            ConditionExpression="attempt=:attempt AND #s IN (:a,:b,:c)",
+            ExpressionAttributeNames={**names, "#s": "status"},
+            ExpressionAttributeValues={
+                **vals,
+                ":attempt": attempt,
+                ":a": "preparing",
+                ":b": "playable",
+                ":c": "verifying",
+            },
+        )
+
+    last_check = 0
+
+    def cancelled():
+        nonlocal last_check
+        if context.get_remaining_time_in_millis() < 20000:
+            raise RenderError("Mix render deadline reached.")
+        if time.monotonic() - last_check < 1:
+            return False
+        last_check = time.monotonic()
+        current = read()
+        return (
+            not current
+            or current.get("attempt") != attempt
+            or current["status"] in TERMINAL
+            or current["deadline"] <= time.time()
+        )
+
+    work = Path(tempfile.mkdtemp(prefix="resonant-mix-"))
+    phase = "compiling"
+    try:
+        evidence = json.loads(Path("/opt/resonant/evidence.json").read_text())
+        bank = json.loads(Path("/opt/resonant/sections.json").read_text())["tracks"]
+        catalog = {t["id"]: t for t in evidence["tracks"]}
+        rows = [
+            render_coordinates(dict(catalog[key], sections=bank[key]))
+            for key in job["trackIds"]
+        ]
+        try:
+            compiled = compile_sections(rows)
+        except ValueError as error:
+            raise RenderError(
+                "Cannot fit safe transitions of at least eight bars for these tracks. Try a different order."
+            ) from error
+        update(
+            duration_s=compiled["duration_s"],
+            warnings=compiled["warnings"],
+            plan=compiled["plan"],
+            recipe_key=compiled["key"],
+        )
+        source = work / "sources"
+        source.mkdir()
+        out = work / "render"
+        if (
+            sum(t["bytes"] for t in rows)
+            + compiled["duration_s"] * 70000
+            + 100 * 1024**2
+            > shutil.disk_usage(work).free
+        ):
+            raise RenderError("Insufficient temporary storage for this playlist.")
+
+        def fetch(t):
+            if cancelled():
+                raise RenderError("Mix cancelled.")
+            # Content-addressed keys are immutable by release policy; pin the S3
+            # version from HEAD, then hash bytes against the frozen analysis.
+            head = s3.head_object(Bucket=bucket, Key=t["object_key"])
+            if head["ContentLength"] != t["bytes"] or not head.get("VersionId"):
+                raise RenderError("Source version or size mismatch.")
+            dest = source / f"{t['sha256']}.mp3"
+            s3.download_file(
+                bucket,
+                t["object_key"],
+                str(dest),
+                ExtraArgs={"VersionId": head["VersionId"]},
+            )
+            if sha256_file(dest) != t["sha256"]:
+                raise RenderError("Source checksum mismatch.")
+            return {"sha256": t["sha256"], "s3_version_id": head["VersionId"]}
+
+        phase = "fetching sources"
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            versions = list(pool.map(fetch, rows))
+
+        def publish(e):
+            nonlocal phase
+            phase = "publishing " + e["event"]
+            if cancelled():
+                raise RenderError("Mix cancelled.")
+            if e["event"] == "verifying":
+                update(status="verifying")
+                return
+            if e["event"] not in ["segments", "complete"]:
+                return
+            for name in e["files"]:
+                kind = (
+                    "audio/mp4"
+                    if name.endswith((".mp4", ".m4s", ".m4a"))
+                    else "application/json"
+                )
+                s3.upload_file(
+                    str(out / name),
+                    bucket,
+                    prefix + name,
+                    ExtraArgs={
+                        "ContentType": kind,
+                        "CacheControl": "private,max-age=31536000,immutable",
+                        "ServerSideEncryption": "AES256",
+                    },
+                )
+            if cancelled():
+                raise RenderError("Mix cancelled.")
+            s3.put_object(
+                Bucket=bucket,
+                Key=prefix + "index.m3u8",
+                Body=e["manifest"].encode(),
+                ContentType="application/vnd.apple.mpegurl",
+                CacheControl="private,no-store",
+                ServerSideEncryption="AES256",
+            )
+            if e["event"] == "segments":
+                update(status="playable", available_s=e["available_s"])
+            else:
+                update(
+                    status="complete",
+                    available_s=e["result"]["duration_s"],
+                    duration_s=e["result"]["duration_s"],
+                    verification=e["result"],
+                    source_versions=versions,
+                )
+                table.put_item(
+                    Item={
+                        "pk": "MIXCACHE#" + job["owner"] + "#" + job["requestHash"],
+                        "sk": "META",
+                        "jobId": job["id"],
+                        "ttl": job["ttl"],
+                    }
+                )
+
+        phase = "rendering"
+        render_hls(
+            source,
+            compiled,
+            out,
+            progress=publish,
+            cancelled=cancelled,
+            deadline_s=max(
+                1, min(780, context.get_remaining_time_in_millis() / 1000 - 30)
+            ),
+        )
+        return {"complete": True}
+    except Exception as error:
+        # Keep operational evidence private; never expose storage paths to users.
+        print(
+            json.dumps(
+                {
+                    "event": "mix_failed",
+                    "jobId": job["id"],
+                    "phase": phase,
+                    "errorType": type(error).__name__,
+                    "detail": str(error)[:1500],
+                }
+            ),
+            flush=True,
+        )
+        message = (
+            str(error)[:1500]
+            if isinstance(error, RenderError)
+            else "Mix preparation failed. Retry or contact the owner."
+        )
+        try:
+            update(status="failed", error=message)
+        except table.meta.client.exceptions.ConditionalCheckFailedException:
+            pass
+        return {"failed": True}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

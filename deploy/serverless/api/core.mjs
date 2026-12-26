@@ -152,9 +152,9 @@ export function createHandler({db,objects,dispatch,secrets,config,now=()=>Math.f
     if(!plan?.segments?.every(s=>members.has(s.track_id))||!plan.transitions)fail(409,'Mix timing unavailable.');
     return response(200,{
      duration:plan.estimated_duration_s,
-     segments:plan.segments.map(({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,gain_db})=>
-       ({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,gain_db})),
-     transitions:plan.transitions.map(({style,duration_bars,handoff_fade_s})=>({style,duration_bars,handoff_fade_s}))
+     segments:plan.segments.map(({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db})=>
+       ({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db})),
+     transitions:plan.transitions.map(({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s})=>({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s}))
     });
    }
    if(path==='/api/events'&&method==='POST')return response(200,await recordEvents(db,owner,sha(raw),body,now()));

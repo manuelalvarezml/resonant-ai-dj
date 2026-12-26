@@ -1,17 +1,39 @@
 import {escapeHTML as esc, formatTime} from './model.js';
 import {decodeSpectrum} from './recorded-spectrum.js';
 import {serverlessTransport} from './serverless.js';
-import {deckFrame, transitions} from './mix-timeline.js';
+import {deckFrame, transitions, sectionSpans} from './mix-timeline.js';
 
 const colors = ['#a4e4c1','#ffb887'];
 const pct = value => (value * 100).toFixed(3) + '%';
 const db = value => value <= .0001 ? '−∞' : (20 * Math.log10(value)).toFixed(1).replace('-','−');
 
+const banks = new WeakMap();
+async function loadSections(clips) {
+  const transport = serverlessTransport();
+  const path = transport?.manifest?.sectionsUrl;
+  if (!/^\/library\/sections\/[a-f0-9]{64}\.json$/.test(path)) return;
+  try {
+    if (!banks.has(transport)) banks.set(transport, transport.fetchJSON(path));
+    const bank = await banks.get(transport);
+    if (bank.model !== 'harmonix-all') return;
+    for (const clip of clips) {
+      clip.sections = sectionSpans(clip,bank.tracks[clip.track.fileHash ?? clip.track.id]);
+    }
+  } catch { banks.delete(transport); } // A missing bank must never block playback.
+}
+
+function joinLabel(join) {
+  if (join.fade) return 'Handoff';
+  if (join.automation?.style === 'section_free_v1') return join.automation.duration_bars+' bars · unsynced';
+  return join.automation ? join.automation.duration_bars+' bars · synced' : 'EQ blend';
+}
+
 function deckHTML(letter, color) {
   return `<section class="mv-deck" style="--deck:${color}" aria-label="Deck ${letter}">
     <header><b>${letter}</b><div><strong></strong><span></span></div><em></em></header>
     <div class="mv-wave" aria-hidden="true"><canvas width="1200" height="120"></canvas><i></i></div>
-    <div class="mv-times"><span></span><span></span></div>
+    <div class="mv-sections" role="group" aria-label="Estimated sections" hidden></div>
+    <div class="mv-times"><span></span><b></b><span></span></div>
     <div class="mv-controls">
       <div class="mv-tempo">Tempo<strong></strong>BPM</div>
       ${['Low','Mid','High'].map(label => `<div class="mv-eq">${label}<i></i><span></span></div>`).join('')}
@@ -49,10 +71,18 @@ function deckView(root) {
   const $ = selector => root.querySelector(selector);
   const wave = $('.mv-wave'), canvas = $('canvas'), volume = $('.mv-vol');
   const bands = [...root.querySelectorAll('.mv-eq')];
-  let active, controller;
+  const rail = $('.mv-sections'), sectionName = $('.mv-times b');
+  let active, controller, spans;
   function update({clip, state, level, bands:values, position}) {
     if (clip !== active) {
       active = clip;
+      spans = clip.sections ?? [];
+      delete rail.dataset.active;
+      rail.hidden = !spans.length;
+      rail.innerHTML = spans.map(({left,right,label}) => {
+        const range = formatTime(left*(clip.end-clip.start))+' – '+formatTime(right*(clip.end-clip.start));
+        return `<span data-label="${esc(label)}" title="${esc(label)} · ${range}" style="left:${pct(left)};width:${pct(right-left)}"><b>${esc(label)}</b></span>`;
+      }).join('');
       controller?.abort();
       controller = new AbortController();
       canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);
@@ -64,6 +94,14 @@ function deckView(root) {
       $('.mv-times span:last-child').textContent = formatTime(clip.end-clip.start);
       volume.title = 'Channel trim '+clip.gain.toFixed(1)+' dB';
     }
+    const section = spans.findIndex(s => position >= s.left && (position < s.right || position === 1 && s.right === 1));
+    sectionName.textContent = section < 0 ? '' : spans[section].label+' · '+(section+1)+'/'+spans.length;
+    if (rail.dataset.active !== String(section)) {
+      rail.querySelector('.active')?.classList.remove('active');
+      rail.children[section]?.classList.add('active');
+      rail.dataset.active = String(section);
+    }
+    rail.style.setProperty('--pos',pct(position));
     $('em').textContent = state;
     wave.style.setProperty('--pos',pct(position));
     $('.mv-times span').textContent = formatTime(position*(clip.end-clip.start));
@@ -81,14 +119,15 @@ export function mountVisualization(root, clips, {player, id, job}) {
   const joins = transitions(clips), duration = clips.at(-1).end;
   root.innerHTML = `<div class="mv" aria-live="off">
     <div class="mv-bar"><span></span><select aria-label="Jump to transition">
-      ${joins.map((j,i)=>`<option value="${i}">${i+1} → ${i+2} · ${formatTime(j.start)} · ${j.fade?'Handoff':'EQ blend'}</option>`).join('')}
+      ${joins.map((j,i)=>`<option value="${i}">${i+1} → ${i+2} · ${formatTime(j.start)} · ${joinLabel(j)}</option>`).join('')}
     </select></div>
     <div class="mv-ruler">
       ${clips.map(c=>`<i style="background:${colors[c.index%2]};top:${c.index%2*50}%;left:${pct(c.start/duration)};width:${pct((c.end-c.start)/duration)}"></i>`).join('')}
       <input type="range" min="0" max="${duration}" step=".01" value="0" aria-label="Mix position">
     </div>
+    <div class="mv-phase" hidden></div>
     <div class="mv-pair">${deckHTML('A',colors[0])}${deckHTML('B',colors[1])}</div>
-    <p>EQ shows applied gain. Mid and high move together above 180 Hz. Volume shows the fade before channel trim.</p>
+    <p>${clips.some(c=>c.sections?.length)?'Sections are All-In-One estimates. ':''}EQ shows applied gain. Mid and high move together above 180 Hz. Volume shows the fade before channel trim.</p>
   </div>`;
   const decks = [...root.querySelectorAll('.mv-deck')].map(deckView);
   const seek = root.querySelector('input'), select = root.querySelector('select');
@@ -104,7 +143,17 @@ export function mountVisualization(root, clips, {player, id, job}) {
     seek.setAttribute('aria-valuetext',formatTime(frame.time)+' of '+formatTime(duration));
     label.textContent = formatTime(frame.time)+' / '+formatTime(duration);
     prompt.textContent = frame.time >= frame.join.start && frame.time < frame.join.end ?
-      (frame.join.fade ? 'Handoff ' : 'EQ blend ')+(frame.index+1)+' → '+(frame.index+2) : 'Transitions';
+      (joinLabel(frame.join)+' ')+(frame.index+1)+' → '+(frame.index+2) : 'Transitions';
+    const phase = root.querySelector('.mv-phase'), a = frame.join.automation;
+    phase.hidden = !a;
+    if (a) {
+      const elapsed = frame.time-frame.join.start;
+      const action = elapsed < 0 ? 'Next transition' : elapsed < a.swap_s-a.ramp_s ? 'Incoming bass cut' :
+        elapsed < a.swap_s+a.ramp_s ? 'Bass swap' : elapsed < a.hold_s ? 'Outgoing held' : 'Outgoing fade';
+      const bars = a.duration_bars;
+      phase.textContent = action+' · '+(a.style === 'section_eq_v1' ?
+        bars/2+' bars in / '+bars*3/8+' hold / '+bars/8+' fade' : bars+' bars without beat sync');
+    }
     select.value = '';
     frame.decks.forEach((deck,i) => decks[i].update(deck));
   }
@@ -162,6 +211,7 @@ export function mixTabs(root, {job, player, load, overview, trackId='mix:'+job.i
     panels[1].textContent = 'Loading decks…';
     try {
       const clips = await load();
+      if (clips && !closed) await loadSections(clips);
       if (closed) return;
       if (!clips) throw Error();
       view = mountVisualization(panels[1],clips,{player,id:trackId,job});

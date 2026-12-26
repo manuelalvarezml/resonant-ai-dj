@@ -821,3 +821,10 @@ For future deployments, use the active deployment receipt and preserve the
 mix-enabled production baseline. The repository example alone does not include
 the production renderer. See the private output/decks-release-20261226 directory
 for version checks, rollback pointers, screenshots and browser measurements.
+
+## 2026-12-26 — Section-aware decks
+
+Both deck timelines clip All-In-One sections to the rendered source cues. The
+active label, phase, bass exchange and faders follow the media clock through
+seeks and deck changes. Legacy plans retain their actual automation. The private
+section bank is optional at playback and never baked into public assets.

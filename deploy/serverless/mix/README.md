@@ -1,0 +1,40 @@
+# Section-aware generated mixes
+
+This directory supplies the hosted renderer overlay. Use the existing pinned
+Resonant audio image with its FFmpeg build, dependencies, evidence and base
+render modules. Keep all analysis, release artifacts and account data private.
+
+1. Run `python export_sections.py BATCH_DIR EVIDENCE_JSON SECTIONS_JSON` against the
+   finished batch. It verifies checksums and exact membership for 187 sources
+   including reused results. Keep the bank in protected storage under
+   `/library/sections/<sha256>.json` and set `sectionsUrl` in the private manifest.
+2. Package those same bytes as `/opt/resonant/sections.json`. Replace
+   `/opt/resonant/worker.py` and add the three `section_*.py` files plus
+   `render_timing.py` under `/opt/resonant/src/dj_collection_set_builder/`.
+   Preserve the pinned media evidence, source version and checksum gates.
+3. Pair the worker with the hosted mix API, including the new cache namespace
+   in `mixes.mjs` and the allowlisted timeline projection in `core.mjs`.
+   Build the visualization against the same hosted player baseline. Retain
+   previous aliases and both old pointer versions for rollback. Check a newly
+   generated mix and a legacy mix with a signed test session.
+
+All-In-One estimates section boundaries. Beat This supplies beats and downbeats.
+The compiler measures long spans, keeps track order and sets a shared tempo
+within 7% of each original tempo in compatible runs. At section starts snapped
+to observed downbeats, it checks four-beat bar support and corresponding beat
+errors across the entire overlap. The 95th percentile must be within 60 ms and
+the maximum within 125 ms. Candidate scores account for trimming, label density,
+key compatibility and drift. Loudness trim targets −16 LUFS before mastering.
+
+Try 32 bars first, then 16, then 8. A synchronized transition opens the incoming
+mids and highs over 40 ms, exchanges bass at halfway with 120 ms ramps, holds
+the outgoing channel until seven eighths, then fades over the last eighth.
+If timing cannot be trusted, use an explicitly unsynced EQ overlap of 16 or 8
+bars measured at the slower deck tempo. Both the planner and the graph reject
+anything below eight bars. A track too short to fit both neighbors fails
+explicitly. Existing audio and its original timing remain unchanged.
+
+The visualization uses the measured source BPM and output sample counts to map
+each cut back to the source. Old plans keep their original formulas. Cues,
+automation and private section labels require authenticated access. The app can
+still play if the section bank is temporarily unavailable.

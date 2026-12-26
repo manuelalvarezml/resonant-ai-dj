@@ -1,5 +1,10 @@
 # Staged web-player build
 
+## 2026-12-26 — Section-aware mixes
+
+[Renderer and deck contract](../../deploy/serverless/mix/README.md) covers the
+private All-In-One bank, 32/16/8-bar priority, sample counts and legacy playback.
+
 ## 2026-12-24 — DJ mix visualization
 
 The web DJ mixes view has synchronized decks, transition seeking and read-only
