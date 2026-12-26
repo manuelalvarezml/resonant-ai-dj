@@ -106,3 +106,21 @@ export function sectionSpans(clip, sections) {
     return right > left && typeof label === 'string' ? [{left, right, label}] : [];
   });
 }
+
+// Both lanes use the render clock. Keep measured beat offsets (including
+// drift) instead of synthesizing a perfectly aligned grid from nominal BPM.
+export function beatMarkers({track, start, end, cue, rate}) {
+  const rhythm = track.features?.algorithms?.find(a=>a.algorithm_id==='rhythm')?.values;
+  const bars = new Set(rhythm?.downbeats_s ?? []);
+  return (rhythm?.beats_s ?? [...bars]).flatMap(source => {
+    const time = start + (source-cue)/rate;
+    return time >= start && time < end ? [{time, bar:bars.has(source)}] : [];
+  });
+}
+
+export function laneWindow(clip, time, span) {
+  const left = time-span/2;
+  const right = time+span/2;
+  const x = seconds => (seconds-left)/span;
+  return {left, right, x, from:Math.max(left,clip.start), to:Math.min(right,clip.end)};
+}

@@ -1,3 +1,4 @@
+import {mixFlow,mountPlaylistMixes} from './playlist-mixes.js';
 import {artworkThumbnail,artworkDetails,startArtwork} from './artwork.js';
 import {serverlessTransport} from './serverless.js';
 import {accountStorage,purgeLegacyHostedCaches} from './account-storage.js';
@@ -321,12 +322,20 @@ async function renderAppStatus(){
   }catch(error){if(view==='status')$('#library-state').textContent=error.message;}
 }
 function playlistIQForm(){location.hash='playlistiq';view='playlistiq';renderLibrary();}
+const flow=mixFlow({
+  navigate:()=>{location.hash='mixes';},
+  refresh:()=>{if(view==='mixes')renderLibrary();},
+  report:message=>notice(message,true)
+});
+const startPlaylistMix=flow.start;
 function renderMixes(){
+  $('.track-scroll').scrollTop=0;
   $('.library-toolbar').hidden=true;$('#add-files').hidden=true;
   $('#view-title').textContent=$('#breadcrumb-current').textContent='DJ mixes';
   $('#eyebrow').textContent='MAKE IT FLOW';$('#view-description').textContent='';
   $('.track-scroll').setAttribute('aria-label','DJ mixes');
   $('#track-table').innerHTML='';$('#result-count').textContent='';
+  if(config.serverless){disposeWebMix=mountPlaylistMixes($('#library-state'),{player,tracks,pending:flow.pending,focusId:flow.focusId});return;}
   if(config.edition==='web'){void mountWebMix($('#library-state'),{player,tracks}).then(dispose=>{if(view==='mixes')disposeWebMix=dispose;else dispose?.();});return;}
   mountMixes($('#library-state'),{mainAudio:player.audio,pauseMain:()=>{if(player.wantPlay)player.toggle();}});
 }
@@ -339,7 +348,7 @@ function renderPlaylistIQ(){
   const pool=uniqueAudioTracks(tracks.filter(t=>t.kind==='local'||config.edition==='web'));
   const candidates=pool.filter(t=>t.features?.genres?.length);
   const total=pool.length;
-  mountPlaylistIQ($('#library-state'),{candidates,total,localJob,notice,webEdition:config.edition==='web',onHistory:()=>void showPromptHistory(),onStats:()=>openDialog('Your listening habits',statsHTML(profile.projected(),tracks)),onRecordPrompt:row=>profile?.recordPrompt(row),onPlay:(id,matches,run)=>playPlaylistMatch(player,tracks,matches,id,{source:'playlistiq',requestId:run?.userRequestId??null}),onSave:(text,matches,run)=>{
+  mountPlaylistIQ($('#library-state'),{candidates,total,localJob,notice,webEdition:config.edition==='web',onMix:config.serverless?(title,matches)=>startPlaylistMix(matches.map(m=>m.track.track_id),title):undefined,onHistory:()=>void showPromptHistory(),onStats:()=>openDialog('Your listening habits',statsHTML(profile.projected(),tracks)),onRecordPrompt:row=>profile?.recordPrompt(row),onPlay:(id,matches,run)=>playPlaylistMatch(player,tracks,matches,id,{source:'playlistiq',requestId:run?.userRequestId??null}),onSave:(text,matches,run)=>{
     if(prefs.playlists.length>=100){notice('Playlist limit reached.',true);return;}
     const p={id:crypto.randomUUID(),name:text.trim().slice(0,80)||'PlaylistIQ',...(run?.userRequestId?{requestId:run.userRequestId}:{}),trackIds:matches.map(m=>m.track.track_id).filter(id=>find(id))};
     prefs.playlists.push(p);save();location.hash='playlist/'+p.id;view='playlist/'+p.id;renderLibrary();
@@ -525,7 +534,7 @@ async function boot() {
     if(!view)view=config.mode==='local'&&!tracks.some(t=>t.kind==='local')?'demo':'library';
     if(!['demo','library','favorites','playlists','analysis','playlistiq','mixes','status'].includes(view)&&!prefs.playlists.some(p=>view===`playlist/${p.id}`))view='library';
     if(config.mode!=='local'&&view==='demo')view='library';
-    shell();player=new Player($('#audio'),(track,options)=>track.kind==='mix'?resolveMixPlayback(track):library.resolvePlayback(track,options));player.repeat=prefs.repeat;player.shuffle=prefs.shuffle;player.audio.volume=prefs.volume;
+    shell();player=new Player($('#audio'),(track,options)=>track.kind==='mix'?resolveMixPlayback(track,options):library.resolvePlayback(track,options));player.repeat=prefs.repeat;player.shuffle=prefs.shuffle;player.audio.volume=prefs.volume;
     renderLibrary();renderPlayer();queueVisibility(!document.body.classList.contains('queue-hidden'));
     const stopArtwork=startArtwork({library,getTracks:()=>tracks,enabled:!config.serverless||Boolean(config.artwork),delivery:config.artwork});
     window.addEventListener('pagehide',stopArtwork,{once:true});
@@ -553,7 +562,10 @@ async function boot() {
     if('mediaSession' in navigator)for(const [name,handler] of Object.entries({play:()=>{if(!player.wantPlay)player.toggle();},pause:()=>{if(player.wantPlay)player.toggle();},nexttrack:()=>player.next(),previoustrack:()=>player.previous(),seekto:event=>player.seek(event.seekTime),seekbackward:event=>player.seek(player.audio.currentTime-(event.seekOffset??10)),seekforward:event=>player.seek(player.audio.currentTime+(event.seekOffset??10))}))try{navigator.mediaSession.setActionHandler(name,handler);}catch{}
     if(config.edition==='web'){
       bindPlaybackLifecycle(player);mountMobilePlayer(player,{nativeAudio:isIOSWebKit()||new URLSearchParams(location.search).get('spectrum')==='recorded',closeQueue:()=>queueVisibility(false)});
-      profile=new UserProfile({...(config.serverless?{storage:accountStorage(localStorage,serverlessTransport().user.id),importLegacy:false}:{}),preferences:prefs,onError:message=>notice(message,true),onChange:next=>{const changed=JSON.stringify([prefs.favorites,prefs.playlists])!==JSON.stringify([next.favorites,next.playlists]);prefs={...prefs,favorites:next.favorites,playlists:next.playlists};try{localStorage.setItem(storageKey(),JSON.stringify(prefs));}catch{}if(changed){renderNavigation();if(!['playlistiq','mixes'].includes(view))renderLibrary();renderPlayer();}}});
+      profile=new UserProfile({...(config.serverless?{storage:accountStorage(localStorage,serverlessTransport().user.id),importLegacy:false}:{}),preferences:prefs,onError:message=>notice(message,true),onRecovered:message=>{
+        const node=$('#notice');
+        if(node?.textContent===message)node.hidden=true;
+      },onChange:next=>{const changed=JSON.stringify([prefs.favorites,prefs.playlists])!==JSON.stringify([next.favorites,next.playlists]);prefs={...prefs,favorites:next.favorites,playlists:next.playlists};try{localStorage.setItem(storageKey(),JSON.stringify(prefs));}catch{}if(changed){renderNavigation();if(!['playlistiq','mixes'].includes(view))renderLibrary();renderPlayer();}}});
       attachListeningStats(player,profile);if(config.serverless)telemetry=attachProductEvents(serverlessTransport());void profile.init().catch(e=>notice(e.message,true));
     }
     else window.addEventListener('pagehide',()=>player.clear());

@@ -846,3 +846,15 @@ available on other devices. The player keeps the pending cue until the range
 exists or a new manual seek supersedes it. A signed test stream replayed as
 an open EVENT started at the selected 297.524 s cue. Physical devices and
 subjective listening remain unverified.
+
+## 2026-12-26 — Bottom player and DJ mix navigation
+
+The owner asked for a single fixed bottom player, direct navigation from PlaylistIQ, persistent mix progress, scrolling blue and pink decks, immediate playback from Transitions and no title underline. The latest search and its ten selected tracks were saved. The runtime reported success with no API exceptions in the surrounding window. The failing browser request cannot be identified from those records.
+
+- Profile synchronization retries transient writes with the same operation IDs and retries refresh reads even with an empty outbox. A refresh failure has its own notice. Recovery dismisses that notice without clearing unrelated messages. No search is resubmitted.
+- The web player keeps submission state outside the view. The server owns rendering and the mounted list owns status polling. The most recently requested mix appears first, including a cached result. The PlaylistIQ draft survives navigation.
+- Visible decks draw 10 Hz spectrum envelopes around the audio clock. Ticks use measured source beats transformed by cue and stretch. Readouts mirror the renderer. A shared playhead and a stable button menu replace the former sub-tabs and native select. The desktop workspace reserves 88 pixels for transport. Mobile retains its existing sheet.
+
+Verification on the task branch included 242 web and API tests, 16 operations tests, both player builds and 53 tests against the release snapshot. Muted Chrome preview exercised all nine joins of a section-aware mix and a legacy handoff, menu dismissal, direct playback, paused and active jumps, moving lanes, EQ and fades. The preview included 320 and 390 pixel viewports. A separate injected result and interrupted profile requests covered leaving the submission view and returning without duplicate work. Physical phones and listening quality remain untested.
+
+The hosted candidate applies the change to the previously verified player snapshot, which already includes the deployed section-aware controls and streaming bundle. It keeps the existing library, private access, mix service, planner and analysis unchanged.

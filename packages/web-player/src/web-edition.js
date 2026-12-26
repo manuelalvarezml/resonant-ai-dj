@@ -1,5 +1,6 @@
+import {resolveCreatedMix} from './playlist-mixes.js';
 import {mountGeneratedMixes} from './generated-mixes.js';
-import {mixTabs} from './mix-visualization.js';
+import {mountDecks} from './mix-visualization.js';
 import {serverlessTransport} from './serverless.js';
 import {escapeHTML as esc,formatTime} from './model.js';
 export const guideHTML=()=>`<div class="web-guide"><article><h2>Inside Resonant</h2><p>A shared music collection, ready to explore. Every included track has completed the current audio analysis pipeline.</p></article><article><h2>How to use</h2><p>Browse, filter and play the library. In PlaylistIQ, describe a moment or a mood, then play the matches or save a playlist.</p></article><article><h2>What works today</h2><p>Music playback, audio features, prompt-based playlists and one DJ mix example. Everyone explores the same library; your saved playlists and favorites stay in this browser.</p></article><article><h2>What’s next</h2><p>Better mood matching, smoother playlist flow and more DJ mix controls.</p></article></div>`;
@@ -11,7 +12,8 @@ async function mixRequest(path) {
  if(!response.ok)throw Error('Mix unavailable.');
  return response.json();
 }
-export async function resolveMixPlayback(track){
+export async function resolveMixPlayback(track,options={}){
+ if(track.mixId && serverlessTransport())return resolveCreatedMix(track,options);
  if(track.mixId){
   const data=await mixRequest('/api/mixes/'+encodeURIComponent(track.mixId)+'/playback');
   const url=new URL(data.downloadUrl,location.origin);
@@ -40,16 +42,16 @@ export async function mountWebMix(root,{player,tracks=[]}){
  root.innerHTML=`<section class="mix-workspace mv-workspace"><h2>${esc(m.title)}</h2><button class="button primary mix-main-play" type="button">Play mix <span>${formatTime(m.duration_s)}</span></button><div data-panels></div></section>`;
  const overview=`<ol class="mix-tracks numbered-editorial">${mixTrackDetails.map(t=>`<li><div><strong>${esc(t.title)}</strong><span>${esc(t.artist)}</span></div></li>`).join('')}</ol><div class="mix-transitions"><h2>Transitions</h2><ol class="numbered-editorial">${m.transitions.map(t=>`<li><button class="transition-link" type="button" data-transition="${Number(t.start_s)}">${formatTime(t.start_s)}</button></li>`).join('')}</ol><p>Each blend lasts about 30 seconds.</p><p class="mix-message" role="status"></p></div>`;
  // Fixed public example only, from examples/mvp-three-track-plan-v2.json.
- const tabs=mixTabs(root.querySelector('[data-panels]'),{
-  job:{id:track.id,title:m.title,status:'complete'},trackId:track.id,player,overview,
+ const decks=mountDecks(root.querySelector('[data-panels]'),{
+  job:{id:track.id,title:m.title,status:'complete'},trackId:track.id,player,overview,playAt:seconds=>play(seconds),
   load:()=>mixTrackDetails.map((detail,index)=>({
    index,track:detail,start:m.transitions[index-1]?.start_s??0,end:m.transitions[index]?.end_s??m.duration_s,
    tempo:133,gain:[-5,-4.9,0][index]
   }))
  });
  const play=async position=>{try{if(player.current?.id!==track.id){player.queue=[track];player.index=0;player.listeningContext={source:'mix'};await player.load(position);}else{player.seek(position);if(!player.wantPlay)await player.toggle();}}catch(e){root.querySelector('.mix-message').textContent=e.message;}};
- root.querySelector('.mix-main-play').onclick=()=>void play(tabs.position());
+ root.querySelector('.mix-main-play').onclick=()=>void play(decks.position());
  for(const button of root.querySelectorAll('[data-transition]'))button.onclick=()=>void play(Number(button.dataset.transition));
  // Navigation does not interrupt a mix: the main player owns its lifetime.
- return ()=>tabs.dispose();
+ return ()=>decks.dispose();
 }

@@ -6,7 +6,7 @@ Analyze Tracks runs the selected 11-stage pipeline, retaining both mood estimato
 
 ## Available now
 
-- DJ mixes includes a Visualization tab with deck timelines, tempo, three EQ readouts and volume fades. The playhead follows the shared player. The house blend links mids and highs above 180 Hz. Verified on resonant.lat with a generated three-track mix.
+- DJ mixes opens directly on two scrolling decks. Detected beats, section estimates, EQ, volume and tempo follow the shared playback clock. Choose a transition to start listening there. Mids and highs share the same gain above 180 Hz.
 - Hosted accounts use email/username and password, with private playlists, PlaylistIQ results and listening stats over the shared music/analysis library. The owner can inspect bounded product analytics. Google sign-in and linking are implemented but require the owner’s Google web client configuration. Spectrum animation defaults to full motion; Account settings can follow the device Reduce Motion preference.
 - Browser-saved audio, library search and sorting, favorites, playlists, queue, playback and live visualizations. Title, artist and album use embedded tags when available, with filename and Unknown artist fallbacks. Existing MP3s are refreshed on load with bounded ID3 reads; other formats use tags captured by analysis. App status shows metadata coverage for the loaded library.
 - Three interface options. Option 3 gives Your Library a larger visualization and a narrower song list; it otherwise follows Option 2. The compact Analysis player banner is shared by every other tab. Analysis puts playback, search and sort controls in its heading row; App status fills the available width with an asymmetric dashboard.
@@ -70,7 +70,7 @@ Analyze Tracks runs the selected 11-stage pipeline, retaining both mood estimato
 
 ## Known limits
 
-- The private web release supports hosted library playback, PlaylistIQ and an existing rendered mix. Automatic playlist-to-mix compilation and on-demand cloud mix rendering remain planned; audio analysis stays local.
+- On the private web player, DJ mixes render on the server. Browse other views while a mix renders. Return to DJ mixes for playback and download within seven days.
 - The historical 37-track MAEST run had 33 results and four RAM-limit failures. These are historical experiment counts, not the current browser library’s status. Existing acoustic stages retain a 4096 MiB worker limit; the separately monitored MuQ worker uses 6000 MiB, one worker at a time.
 - The fresh genre-export crash was fixed; prior temporary results discarded by that crash require a retry. Invalid worker output is now reported as a failed stage instead of aborting the whole track.
 - Model estimates and preference scores are not calibrated certainty. Strict vocal/energy requirements and negative genre constraints may return no matches. Playlist order is not a validated DJ mix order.
@@ -78,10 +78,10 @@ Analyze Tracks runs the selected 11-stage pipeline, retaining both mood estimato
 
 ## Next steps
 
-- Prioritize creating DJ mixes from selected playlists, with playback before rendering finishes. The plan is ready; automatic mix creation and on-demand online rendering still need implementation and listening/device checks.
+- Check transition playback, bottom player placement and resuming in-progress mixes on physical phones.
 - Finish reviewing the loaded library’s analysis and retry incomplete tracks; use the Analysis table to inspect exceptions.
 - Review the twenty-prompt PlaylistIQ lab on a fixed analyzed library, including picnic, birthday dancing, breakup mood and recipient clarification. Export your listening verdicts. Software checks do not replace musical-quality acceptance.
-- Private web playback and PlaylistIQ are live. Extend that release with tested mix generation, while preserving the current library and listening experience.
+- Check real listening quality across different tempos and genres.
 - Keep MAEST top-six genre matching as the working policy. Revisiting the rule is a low-priority Later task, not a launch blocker.
 - Compare both retained mood estimators on listening prompts. Music2Emo selection does not prove listening superiority. FIGMA remains a future challenger. YAML versus JSON, diversity and personalization remain separate follow-ups.
 - Later, compare BPM and genre plus the strongest three or five description matches against the current full ranking. This is a planned listening experiment; no ranking policy has changed.
