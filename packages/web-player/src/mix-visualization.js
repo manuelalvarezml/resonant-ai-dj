@@ -1,5 +1,5 @@
 import {escapeHTML as esc, formatTime} from './model.js';
-import {decodeSpectrum} from './recorded-spectrum.js';
+import {loadPeaks, peakStrip} from './mix-waveform.js';
 import {serverlessTransport} from './serverless.js';
 import {deckFrame, transitions, sectionSpans, beatMarkers, laneWindow} from './mix-timeline.js';
 
@@ -41,33 +41,13 @@ function deckHTML(letter, color) {
   </section>`;
 }
 
-// Reduce each cached source spectrum once. Only the small visible interval
-// is painted on each frame, without loading a second audio stream.
-async function envelope(clip, signal) {
-  const hash = clip.track.fileHash;
-  if (!/^[a-f0-9]{64}$/.test(hash)) return;
-  const url = serverlessTransport() ? '/library/spectra/v1/'+hash+'.json' : '/api/web/spectrum/'+hash;
-  try {
-    const response = await fetch(url, {signal, credentials:'same-origin'});
-    if (!response.ok) return;
-    const spectrum = decodeSpectrum(await response.json());
-    if (signal.aborted || spectrum.sourceHash !== hash) return;
-    const peaks = new Float32Array(spectrum.frames);
-    for (let i=0; i<peaks.length; i++) {
-      let energy = 0;
-      for (let bin=0; bin<96; bin++) energy += (spectrum.bytes[i*96+bin]/255)**2;
-      peaks[i] = Math.min(1, energy/38);
-    }
-    return {peaks, fps:spectrum.fps};
-  } catch { /* Beat markers and playback remain available. */ }
-}
-
 function waveLane(node, index) {
   const canvas = node.querySelector('canvas'), ctx = canvas.getContext('2d');
+  const drawStrip = peakStrip(index);
   const hint = node.querySelector('span');
   let clip, beats, data, controller, time, span;
   function paint() {
-    const w = canvas.width, h = canvas.height, half = h/2;
+    const w = canvas.width, h = canvas.height;
     const {from,to,x} = laneWindow(clip,time,span);
     ctx.clearRect(0,0,w,h);
     const message = from>=to ? (time<clip.start ? 'Cued in '+formatTime(Math.ceil(clip.start-time)) : 'Ended') :
@@ -77,23 +57,18 @@ function waveLane(node, index) {
     ctx.fillStyle = colors[index]+'18';
     ctx.fillRect(x(from)*w,0,(to-from)*w/span,h);
     if (data) {
-      const {peaks,fps} = data;
-      const first = Math.max(0,Math.floor((clip.cue+(from-clip.start)*clip.rate)*fps));
-      const last = Math.min(peaks.length,Math.ceil((clip.cue+(to-clip.start)*clip.rate)*fps));
-      ctx.fillStyle = colors[index];
-      for (let i=first; i<last; i++) {
-        const start = clip.start+(i/fps-clip.cue)/clip.rate;
-        const end = Math.min(to,start+1/(fps*clip.rate));
-        const left = Math.max(from,start), width = (end-left)*w/span;
-        const height = peaks[i]*(half-7);
-        ctx.fillRect(x(left)*w,half-height,Math.max(0,width-1.6),height*2);
-      }
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x(from)*w,0,(to-from)*w/span,h);
+      ctx.clip();
+      drawStrip(ctx,clip,data,time,span);
+      ctx.restore();
     }
     for (const beat of beats) {
       if (beat.time < from) continue;
       if (beat.time >= to) break;
       const pos = Math.round(x(beat.time)*w);
-      ctx.fillStyle = beat.bar ? '#ffffffa0' : '#ffffff45';
+      ctx.fillStyle = beat.bar ? '#ffffffa8' : '#ffffff66';
       ctx.fillRect(pos,0,beat.bar ? 3 : 1,h);
       ctx.fillStyle = '#fff';
       ctx.fillRect(pos-1,0,beat.bar ? 6 : 3,beat.bar ? 12 : 6);
@@ -109,15 +84,21 @@ function waveLane(node, index) {
       controller?.abort();
       controller=new AbortController();
       const {signal}=controller;
-      envelope(clip,signal).then(result=>{
+      loadPeaks(clip.track.fileHash,!!serverlessTransport(),signal).then(result=>{
         if (signal.aborted) return;
         data=result??null;
+        if (data) beats=beatMarkers(clip,data.gridOffset);
         paint();
       });
     }
     paint();
   }
-  return {update,dispose:()=>controller?.abort()};
+  function resize() {
+    const density = Math.min(2,window.devicePixelRatio||1);
+    canvas.width=Math.min(3840,Math.max(1,Math.round(canvas.clientWidth*density)));
+    canvas.height=Math.max(1,Math.round(canvas.clientHeight*density));
+  }
+  return {update,resize,dispose:()=>controller?.abort()};
 }
 
 function deckView(root) {
@@ -217,10 +198,15 @@ function transitionMenu(root, joins, playAt) {
 export function mountVisualization(root, clips, {player, id, job, playAt}) {
   const joins = transitions(clips), duration = clips.at(-1).end;
   root.innerHTML = `<div class="mv" aria-live="off">
-    <div class="mv-bar"><span></span><div class="mv-menu custom-sort">
+    <div class="mv-bar"><span></span><div class="mv-tools">
+      <div class="mv-zoom" role="group" aria-label="Waveform zoom">
+        <button type="button" aria-label="Zoom out" title="Zoom out">−</button>
+        <output aria-label="Visible time"></output>
+        <button type="button" aria-label="Zoom in" title="Zoom in">+</button>
+      </div><div class="mv-menu custom-sort">
       <button type="button" class="sort-trigger" aria-expanded="false">Transitions</button>
       <div class="sort-options" role="group" aria-label="Play from transition" hidden></div>
-    </div></div>
+    </div></div></div>
     <div class="mv-ruler">
       ${clips.map(c=>`<i style="background:${colors[c.index%2]};top:${c.index%2*50}%;left:${pct(c.start/duration)};width:${pct((c.end-c.start)/duration)}"></i>`).join('')}
       <input type="range" min="0" max="${duration}" step=".01" value="0" aria-label="Mix position">
@@ -231,17 +217,27 @@ export function mountVisualization(root, clips, {player, id, job, playAt}) {
       <i class="mv-playhead"></i>
     </div>
     <div class="mv-pair">${deckHTML('A',colors[0])}${deckHTML('B',colors[1])}</div>
-    <p>${clips.some(c=>c.sections?.length)?'Sections are All-In-One estimates. ':''}Waveforms use the recorded spectrum. Tall ticks mark downbeats. EQ shows applied gain. Mid and high move together above 180 Hz. Volume shows the fade before channel trim.</p>
+    <p>${clips.some(c=>c.sections?.length)?'Sections are All-In-One estimates. ':''}Waveforms show source peaks before EQ and fades. Tall ticks mark detected downbeats. EQ shows applied gain. Mid and high move together above 180 Hz. Volume shows the fade before channel trim.</p>
   </div>`;
   const decks = [...root.querySelectorAll('.mv-deck')].map(deckView);
   const seek = root.querySelector('input');
   const menu = transitionMenu(root.querySelector('.mv-menu'),joins,playAt);
   const stack = root.querySelector('.mv-stack');
   const lanes = [...stack.querySelectorAll('.mv-wave')].map(waveLane);
-  let span = 10, raf, lastPaint = -Infinity;
-  const resize = new ResizeObserver(([entry])=>{
-    span = entry.contentRect.width < 540 ? 6 : 10;
+  let span = 6, raf, lastPaint = -Infinity, userZoom = false;
+  const [out,windowLabel,into]=root.querySelector('.mv-zoom').children;
+  function zoom(seconds) {
+    span=Math.max(1.5,Math.min(12,seconds));
+    windowLabel.value=span+' s';
+    out.disabled=span===12;
+    into.disabled=span===1.5;
     draw();
+  }
+  out.onclick=()=>{userZoom=true;zoom(span*2);};
+  into.onclick=()=>{userZoom=true;zoom(span/2);};
+  const resize = new ResizeObserver(([entry])=>{
+    lanes.forEach(lane=>lane.resize());
+    zoom(userZoom ? span : entry.contentRect.width<540 ? 3 : 6);
   });
   resize.observe(stack);
   const label = root.querySelector('.mv-bar span');
