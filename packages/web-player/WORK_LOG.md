@@ -858,3 +858,11 @@ The owner asked for a single fixed bottom player, direct navigation from Playlis
 Verification on the task branch included 242 web and API tests, 16 operations tests, both player builds and 53 tests against the release snapshot. Muted Chrome preview exercised all nine joins of a section-aware mix and a legacy handoff, menu dismissal, direct playback, paused and active jumps, moving lanes, EQ and fades. The preview included 320 and 390 pixel viewports. A separate injected result and interrupted profile requests covered leaving the submission view and returning without duplicate work. Physical phones and listening quality remain untested.
 
 The hosted candidate applies the change to the previously verified player snapshot, which already includes the deployed section-aware controls and streaming bundle. It keeps the existing library, private access, mix service, planner and analysis unchanged.
+
+## 2026-12-26 — Full-width DJ mixes
+
+The owner requested wider waveforms in place of the left spectrum and both decks, EQ and volume faders visible without scrolling. The hosted mix list and individual mix view now use the full pane. Short screens use a compact header and smaller waveforms. On phones, each deck shows tempo next to its state and keeps all four meters together. Selecting Play, Resume or a transition on a partially visible mix reveals that mixer. Progress updates leave the scroll position alone.
+
+Preview checks used existing private generated mixes in muted Chrome. At 1512 × 826 the waveforms measured 1456 pixels wide and the lower edge of the decks was 86 pixels above the player. At all 16 tested sizes, from 320 × 667 to 1512 × 826, the first mix showed both waveforms, both decks, six EQ bands and two faders with zero initial scrolling or horizontal overflow. Also checked returning from Library, selecting a lower mix and opening an individual mix. Physical phone behavior remains unverified.
+
+For regression testing, open DJ mixes at the top, jump into a blend and check the deck bounds against both the visible scroll pane and the player. Check that a later mix reveals both decks on play. Return to Library and confirm its spectrum is visible. The player and API suites passed 242 tests, the operations suite passed 16, and the release snapshot passed 53 tests. Both player builds and syntax checks passed.

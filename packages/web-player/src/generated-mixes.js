@@ -41,7 +41,20 @@ function mixRow(node, {player, tracks, request, refresh, report}) {
       finally { button.disabled = false; }
     };
   }
+  // A second mix can be partially visible below the first. Bring its entire
+  // mixer into view on an explicit play or jump, never on a progress update.
+  function revealMixer() {
+    const pane = node.closest('.track-scroll');
+    const pair = $('.mv-pair');
+    if (!pane) return;
+    const bounds = pane.getBoundingClientRect();
+    if (!pair || node.getBoundingClientRect().top < bounds.top ||
+        pair.getBoundingClientRect().bottom > bounds.bottom) {
+      node.scrollIntoView({block:'start'});
+    }
+  }
   function playAt(start) {
+    revealMixer();
     if (current() && !['error','ended'].includes(player.status)) {
       player.seek(start);
       if (!player.wantPlay) return player.toggle();
@@ -53,7 +66,10 @@ function mixRow(node, {player, tracks, request, refresh, report}) {
     return player.setQueue([track],0,{source:'mix'},start);
   }
   action(play, () => {
-    if (current() && player.status!=='ended') return player.toggle();
+    if (current() && player.status!=='ended') {
+      if (!player.wantPlay) revealMixer();
+      return player.toggle();
+    }
     return playAt(current() ? 0 : decks?.position() ?? 0);
   });
   action(cancel, async () => {
@@ -72,7 +88,7 @@ function mixRow(node, {player, tracks, request, refresh, report}) {
   player.addEventListener('change', sync);
   function update(next) {
     job = next;
-    $('h3').textContent = job.title;
+    $('h3').textContent = $('h3').title = job.title;
     $('[role=status]').textContent = (labels[job.status] ?? job.status) +
       (job.available_s ? ' · '+formatTime(job.available_s)+(job.status==='complete'?'':' available') : '') +
       (job.error ? ' · '+job.error : '');
@@ -102,7 +118,9 @@ export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, 
   const rows = new Map();
   let closed = false, timer, revision = 0;
   root.innerHTML = `<section class="mix-workspace mv-workspace">
-    ${mixId ? '' : '<h2>Your mixes</h2>'}<p class="muted">Mixes stay available for seven days. Download completed mixes to keep them.</p>
+    <div class="mv-heading"><h2>${mixId ? 'Your mix' : 'Your mixes'}</h2>
+      <p class="muted">Download within seven days to keep your mixes.</p>
+    </div>
     ${pending ? `<article class="created-mix"><h3>${esc(pending.title)}</h3><p role="status">Submitting your mix…</p></article>` : ''}
     <p data-empty role="status">Preparing your mix…</p><div data-list></div><p data-mix-error role="alert"></p></section>`;
   const list = root.querySelector('[data-list]'), empty = root.querySelector('[data-empty]');
