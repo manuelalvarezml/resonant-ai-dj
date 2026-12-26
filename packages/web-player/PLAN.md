@@ -4,7 +4,7 @@
 
 The web DJ mixes view has synchronized decks, transition seeking and read-only
 EQ, volume and tempo. See [verification and release scope](WORK_LOG.md#2026-12-24--dj-mix-visualization).
-Local web checks passed. Hosted rollout and physical phone testing are pending.
+Live on resonant.lat since December 26. [Hosted checks](WORK_LOG.md#2026-12-26--hosted-deck-verification) passed in Chrome. Physical phone testing remains pending.
 
 ## 2026-12-15 — Find tracks after a suspended tab
 

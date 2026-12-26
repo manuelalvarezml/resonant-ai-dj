@@ -795,3 +795,29 @@ verified start at cue, seek, pause, resume, tab changes and deck reassignment.
 No real playback, physical device or hosted acceptance. Repeat with
 node --test tests/playlist-mix-visualization.test.mjs tests/player.test.mjs
 in packages/web-player and review #mixes in a local web preview.
+
+## 2026-12-26 — Hosted deck verification
+
+Deployed the Visualization tab to [DJ mixes](https://resonant.lat/index.html#mixes).
+The release uses the existing hosted mix service and submission format.
+It preserves the live catalog, password recovery, ordering and render policy.
+API 15 adds the private timeline response to API 14. PlaylistIQ 13 and mix
+worker 5 remain unchanged. The deployed player starts with app ID 8dee2871.
+
+All 58 prior player files matched production. The release passed 47 player and
+27 API tests. The staged API rejected anonymous access and returned only
+the expected timing fields for the test account. Verified 63 immutable files
+and checked 15 live CDN responses against their expected hashes after publication.
+
+One new 5:22 test-account mix exercised an eight-bar EQ blend and a short
+handoff. Muted Chrome played the actual generated audio on the mix page.
+Seeking and pausing showed bass transfer near 1:23, linked mids and highs
+and both decks at 130.4 BPM. At 3:58 the outgoing and incoming fades
+exchanged sides, with the third track at 98.4 BPM. Opening the visualization
+from history retained the playhead and resumed playback. Desktop and
+390/320 px layouts passed. Physical phone and listening quality remain untested.
+
+For future deployments, use the active deployment receipt and preserve the
+mix-enabled production baseline. The repository example alone does not include
+the production renderer. See the private output/decks-release-20261226 directory
+for version checks, rollback pointers, screenshots and browser measurements.
