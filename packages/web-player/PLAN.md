@@ -1,5 +1,9 @@
 # Staged web-player build
 
+## 2026-12-26 — Full-width DJ mixes
+
+The mix list and single mix view use the full pane for both waveforms and keep the two decks side by side. The Library keeps its spectrum. See the [layout checks](WORK_LOG.md#2026-12-26--full-width-dj-mixes).
+
 ## 2026-12-26 — Bottom player and DJ mix navigation
 
 DJ mixes opens on synchronized decks. The server keeps rendering across tab changes. The desktop player stays at the bottom. Profile retries distinguish a failed refresh from a pending write. See [verification and scope](WORK_LOG.md#2026-12-26--bottom-player-and-dj-mix-navigation).

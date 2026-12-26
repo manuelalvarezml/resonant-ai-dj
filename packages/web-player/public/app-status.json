@@ -5,7 +5,7 @@
     {
       "title": "Available now",
       "items": [
-        "DJ mixes opens directly on two scrolling decks. Detected beats, section estimates, EQ, volume and tempo follow the shared playback clock. Choose a transition to start listening there. Mids and highs share the same gain above 180 Hz.",
+        "DJ mixes shows two full-width scrolling waveforms above side-by-side decks. Detected beats, section estimates, EQ, volume and tempo follow the shared playback clock. Choose a transition to start listening there. Mids and highs share the same gain above 180 Hz.",
         "Hosted accounts use email/username and password, with private playlists, PlaylistIQ results and listening stats over the shared music/analysis library. The owner can inspect bounded product analytics. Google sign-in and linking are implemented but require the owner’s Google web client configuration. Spectrum animation defaults to full motion; Account settings can follow the device Reduce Motion preference.",
         "Browser-saved audio, library search and sorting, favorites, playlists, queue, playback and live visualizations. Title, artist and album use embedded tags when available, with filename and Unknown artist fallbacks. Existing MP3s are refreshed on load with bounded ID3 reads; other formats use tags captured by analysis. App status shows metadata coverage for the loaded library.",
         "Three interface options. Option 3 gives Your Library a larger visualization and a narrower song list; it otherwise follows Option 2. The compact Analysis player banner is shared by every other tab. Analysis puts playback, search and sort controls in its heading row; App status fills the available width with an asymmetric dashboard.",
