@@ -99,3 +99,33 @@ test('a mix preview cue is applied at metadata load and the next queue starts at
   await p.setQueue([track('other')]);
   assert.equal(audio.currentTime,0);
 });
+
+test('growing mix honors a transition preview once its range arrives, exactly once',async()=>{
+  const {p,audio}=fixture();
+  audio.duration=Infinity;
+  audio.seekable={length:0};
+  const mix={...track('mix:one'),mixId:'one',duration:1800};
+  await p.setQueue([mix],0,null,297.5);
+  assert.equal(p.pendingSeek,297.5);
+  audio.seekable={length:1,end:()=>200};
+  audio.dispatchEvent(new Event('progress'));
+  assert.equal(audio.currentTime,0);
+  audio.seekable={length:1,end:()=>600};
+  audio.dispatchEvent(new Event('canplay'));
+  assert.equal(audio.currentTime,297.5);
+  assert.equal(p.pendingSeek,null);
+  audio.currentTime=320;
+  audio.dispatchEvent(new Event('progress'));
+  assert.equal(audio.currentTime,320);
+});
+
+test('a newer manual seek supersedes the preview while the HLS range grows',async()=>{
+  const {p,audio}=fixture();
+  audio.duration=Infinity;
+  audio.seekable={length:1,end:()=>30};
+  await p.setQueue([{...track('mix:one'),mixId:'one'}],0,null,60);
+  p.seek(20);
+  audio.seekable={length:1,end:()=>90};
+  audio.dispatchEvent(new Event('progress'));
+  assert.equal(audio.currentTime,20);
+});

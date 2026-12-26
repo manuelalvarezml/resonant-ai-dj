@@ -1,0 +1,41 @@
+import {mixHlsConfig} from './mix-playback.js';
+import {serverlessTransport} from './serverless.js';
+import {mountGeneratedMixes} from './generated-mixes.js';
+async function request(path,body){
+ const cloud=serverlessTransport();
+ const options=body?{method:'POST',headers:{'Content-Type':'application/json',...(cloud?{'X-Resonant-CSRF':cloud.csrf}:{'X-Resonant-Local':'1'})},body:JSON.stringify(body)}:{};
+ if(cloud)return cloud.fetchJSON(path,options);
+ const r=await fetch(path,{...options,cache:'no-store'});const data=await r.json();if(!r.ok)throw Error(data.error||'Mix service unavailable.');return data;
+}
+export async function createPlaylistMix(trackIds,title){
+ if(trackIds.length<2||trackIds.length>10||new Set(trackIds).size!==trackIds.length)throw Error('Choose 2–10 different tracks. Mixes keep your playlist order.');
+ const cloud=serverlessTransport(),key='resonant:mix-submit:'+ (cloud?.user?.id??'local');
+ const fingerprint=JSON.stringify(trackIds);let saved;try{saved=JSON.parse(sessionStorage.getItem(key));}catch{}
+ const idempotencyKey=saved?.fingerprint===fingerprint&&saved.until>Date.now()?saved.idempotencyKey:crypto.randomUUID();
+ sessionStorage.setItem(key,JSON.stringify({fingerprint,idempotencyKey,until:Date.now()+900000}));
+ const job=await request('/api/mixes',{trackIds,title:title.slice(0,100),idempotencyKey,releaseId:cloud?.manifest.releaseId??'local'});
+ sessionStorage.removeItem(key);return job;
+}
+export async function resolveCreatedMix(track,{position=0}={}){
+ const p=await request('/api/mixes/'+encodeURIComponent(track.mixId)+'/playback');
+ const hls=new URL(p.manifestUrl,location.origin);if(hls.origin!==location.origin||hls.pathname!=='/api/mixes/'+track.mixId+'/manifest')throw Error('Invalid mix playback address.');
+ let release=()=>{};
+ return {url:hls.href,expiresAt:p.expiresAt,attach:async (audio,{signal}={})=>{
+  signal?.throwIfAborted();
+  if(p.downloadUrl){audio.src=p.downloadUrl;audio.load();return;}
+  // Some native HLS implementations play an EVENT from zero with no
+  // seekable ranges. Prefer the bundled media-source player when supported.
+  const native=audio.canPlayType('application/vnd.apple.mpegurl');
+  if(native && !globalThis.MediaSource){audio.src=hls.href;audio.load();return;}
+  const {default:Hls}=await import('./vendor/hls.mjs');signal?.throwIfAborted();
+  if(Hls.isSupported()){
+   const engine=new Hls(mixHlsConfig(position));
+   release=()=>engine.destroy();signal?.addEventListener('abort',release,{once:true});engine.attachMedia(audio);engine.loadSource(hls.href);
+   await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{release();reject(Error('Mix playback timed out.'));},15000);engine.on(Hls.Events.MANIFEST_PARSED,()=>{clearTimeout(timer);resolve();});engine.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal){clearTimeout(timer);audio.dispatchEvent(new Event('error'));reject(Error('The mix stream could not load.'));}});});
+  }else if(native){audio.src=hls.href;audio.load();}
+  else throw Error('This browser can play the mix once rendering completes.');
+ },release:()=>release()};
+}
+export function mountPlaylistMixes(root, options){
+ return mountGeneratedMixes(root, {...options, request});
+}

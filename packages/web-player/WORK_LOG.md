@@ -828,3 +828,21 @@ Both deck timelines clip All-In-One sections to the rendered source cues. The
 active label, phase, bass exchange and faders follow the media clock through
 seeks and deck changes. Legacy plans retain their actual automation. The private
 section bank is optional at playback and never baked into public assets.
+
+## 2026-12-26 — Generated mix verification and progressive seeking
+
+PR #8 shipped with API 16 and renderer 6. The protected bank contained 2,751
+All-In-One spans for all 187 library IDs. A planner and graph sweep over 34,782
+ordered pairs found no overlap below eight bars. The full hosted ten-track test
+render took 145 seconds and produced 39:15 of AAC with a −3 dBTP measured peak.
+All nine 32-bar transitions followed the observed grids at about 130 BPM.
+Muted Chrome verified cues on both decks, bass exchange, hold, outgoing fade,
+and the old mix at desktop and mobile viewport widths.
+
+In Chrome the native growing HLS stream reported infinite duration and no
+seekable ranges, then ignored a preview cue. The hosted overlay now prefers
+the bundled HLS player when MediaSource is available. Native playback remains
+available on other devices. The player keeps the pending cue until the range
+exists or a new manual seek supersedes it. A signed test stream replayed as
+an open EVENT started at the selected 297.524 s cue. Physical devices and
+subjective listening remain unverified.

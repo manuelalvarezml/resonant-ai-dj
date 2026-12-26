@@ -10,9 +10,23 @@ export class Player extends EventTarget {
     audio.addEventListener('seeked',()=>{this.seeking=false;this.emit();});
     audio.addEventListener('waiting',()=>{if(this.wantPlay){this.status='buffering';this.emit();}});
     audio.addEventListener('timeupdate',()=>{if(this.renewals && this.status==='playing' && audio.currentTime>(this.renewedAt??Infinity)+1)this.renewals=0;this.emit('progress');});
-    audio.addEventListener('durationchange',()=>this.emit('progress'));
+    // A growing HLS mix may have infinite duration and no ranges yet at
+    // loadedmetadata. Apply the user's preview once its range is available.
+    const seekPreview=()=>{
+      const target=this.pendingSeek;
+      if(target==null || !this.current?.mixId || audio.readyState<1) return;
+      const ranges=audio.seekable;
+      if(!ranges?.length || target>ranges.end(ranges.length-1)) return;
+      this.pendingSeek=null;
+      if(Math.abs(audio.currentTime-target)>.05) audio.currentTime=target;
+    };
+    for(const event of ['progress','canplay','playing']) audio.addEventListener(event,seekPreview);
+    audio.addEventListener('durationchange',()=>{seekPreview();this.emit('progress');});
     audio.addEventListener('loadedmetadata',()=>{
-      if(this.pendingSeek != null && Number.isFinite(audio.duration)) { audio.currentTime=Math.min(this.pendingSeek,Math.max(0,audio.duration-0.05)); this.pendingSeek=null; }
+      if(this.pendingSeek != null && Number.isFinite(audio.duration)) {
+        audio.currentTime=Math.min(this.pendingSeek,Math.max(0,audio.duration-0.05));
+        this.pendingSeek=null;
+      } else seekPreview();
       this.emit('progress');
     });
     audio.addEventListener('ended',()=>{this.emit('trackended');this.next(true);});
@@ -37,7 +51,8 @@ export class Player extends EventTarget {
     try {
       const session=await this.resolver(this.current,{position,signal:this.controller.signal});
       if(epoch!==this.epoch){session.release();return;}
-      this.session=session;this.audio.src=session.url;this.audio.load();
+      this.session=session;if(session.attach)await session.attach(this.audio,{signal:this.controller.signal});else{this.audio.src=session.url;this.audio.load();}
+      if(epoch!==this.epoch){session.release();return;}
       if(this.wantPlay) await this.attemptPlay(epoch); else {this.status='paused';this.emit();}
     } catch(error) { if(epoch===this.epoch && error.name!=='AbortError') this.fail(error.message); }
   }
@@ -73,9 +88,10 @@ export class Player extends EventTarget {
   previous(restart=true) {if(restart&&this.audio.currentTime>3) return this.seek(0); if(this.index>0){this.index--;return this.load(0);} this.seek(0);}
   seek(seconds) {
     if(!this.current || !Number.isFinite(seconds)) return;
-    const target=Math.max(0,Math.min(seconds,Number.isFinite(this.audio.duration)?this.audio.duration:seconds));
+    const available=this.current.mixId&&this.audio.seekable?.length?this.audio.seekable.end(this.audio.seekable.length-1):Infinity;
+    const target=Math.max(0,Math.min(seconds,available,Number.isFinite(this.audio.duration)?this.audio.duration:seconds));
     if(this.session?.expiresAt && this.session.expiresAt<=Date.now()+5000) return this.load(target,false,this.wantPlay,true);
-    if(this.audio.readyState>0){this.audio.currentTime=target;this.seeking=!!this.audio.seeking;this.emit();}else this.pendingSeek=target;
+    if(this.audio.readyState>0){this.pendingSeek=null;this.audio.currentTime=target;this.seeking=!!this.audio.seeking;this.emit();}else this.pendingSeek=target;
     this.emit('progress');
   }
   enqueue(track,next=false) {
