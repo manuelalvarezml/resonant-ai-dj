@@ -44,3 +44,15 @@
 .mv p{margin-top:12px;font:13px/1.45 Arial,sans-serif}
 @container (max-width:690px){.mv-pair{grid-template-columns:minmax(0,1fr);gap:10px}.mv-deck{padding:12px}.mv-wave{height:44px}.mv-deck header{margin-bottom:9px}.mv-times{margin:3px 0 8px}}
 @container (max-width:310px){.mv-eq i{width:32px}.mv-controls{font-size:10px}.mv-deck header{gap:6px}.mv-deck header strong{font-size:15px}}
+
+.mv .mv-bar select{flex-basis:245px;min-width:0}
+.mv-phase{margin:-6px 0 14px;color:var(--text);font-size:12px}
+.mv-sections{position:relative;height:22px;background:#191919;overflow:hidden}
+.mv-sections span{position:absolute;inset-block:0;border-right:1px solid #111;container-type:inline-size;background:color-mix(in srgb,var(--deck) 31%,#151515);color:white;text-align:center;line-height:22px}
+.mv-sections span:is([data-label="intro"],[data-label="inst"],[data-label="outro"],[data-label="break"]){background:color-mix(in srgb,var(--deck) 15%,#151515)}
+.mv-sections span[data-label="chorus"]{background:color-mix(in srgb,var(--deck) 48%,#151515)}
+.mv-sections span.active{background:var(--deck);color:#121212}
+.mv-sections:after{content:'';position:absolute;inset:0 auto 0 var(--pos);border-right:2px solid white;pointer-events:none}
+.mv-times b,.mv-sections b{text-transform:capitalize;font-size:11px}
+.mv-times b{color:var(--deck)}
+@container (max-width:49px){.mv-sections b{display:none}}

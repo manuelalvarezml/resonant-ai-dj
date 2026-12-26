@@ -24,9 +24,9 @@ export function mixTimeline(plan, tracks) {
       const grid = rhythm?.downbeats_s ?? [];
       const bpm = rhythm?.bpm;
       const aligned = s.start_s == null;
-      const sourceBpm = aligned && longSpan ? renderBpm(bpm, grid) : bpm;
+      const sourceBpm = s.source_bpm ?? (aligned && longSpan ? renderBpm(bpm, grid) : bpm);
       const tempo = s.target_bpm ?? sourceBpm;
-      const rate = aligned ? tempo / sourceBpm : 1;
+      const rate = aligned || s.source_bpm != null ? tempo / sourceBpm : 1;
       const cue = aligned ? grid[s.start_downbeat_index] : s.start_s;
       const out = aligned ? grid[s.end_downbeat_index] : s.end_s;
       const duration = sample((out - cue) / rate);
@@ -37,7 +37,15 @@ export function mixTimeline(plan, tracks) {
       clips.push(clip);
       start = end;
       if (!next) continue;
-      if (next.style === 'house_eq_v1') {
+      if (['section_eq_v1','section_free_v1'].includes(next.style)) {
+        const {overlap_s,swap_s,hold_s,ramp_s,attack_s} = next;
+        if (![8,16,32].includes(next.duration_bars) || ![overlap_s,swap_s,hold_s,ramp_s,attack_s].every(Number.isFinite) ||
+            !(ramp_s > 0 && ramp_s <= swap_s && swap_s <= hold_s && hold_s < overlap_s &&
+              swap_s+ramp_s < overlap_s && attack_s > 0 && attack_s <= swap_s &&
+              overlap_s < duration && end-overlap_s > (clips[index-1]?.end ?? 0))) return null;
+        clip.automation = next;
+        start -= sample(overlap_s);
+      } else if (next.style === 'house_eq_v1') {
         const overlap = sample((out - grid[s.end_downbeat_index - next.duration_bars]) / rate);
         if (!(overlap > 0 && overlap < duration)) return null;
         start -= overlap;
@@ -56,7 +64,7 @@ export function transitions(clips) {
   return clips.slice(1).map((right, i) => {
     const left = clips[i];
     const fade = Math.min(left.fade ?? 0, (left.end-left.start)/2, (right.end-right.start)/2);
-    return {start:right.start-fade, end:left.end+fade, fade};
+    return {start:right.start-fade, end:left.end+fade, fade, automation:left.automation};
   });
 }
 
@@ -70,8 +78,15 @@ export function deckFrame(clips, joins, time) {
   const midpoint = join.start + half;
   const decks = [clips[i], clips[i+1]].map((clip, side) => {
     const distance = side ? t-midpoint : midpoint-t;
-    const level = t >= clip.end ? 0 : clamp((join.fade ? 0 : 1) + distance/half);
-    const low = join.fade ? 1 : clamp(distance / Math.min(half/4, 3));
+    let level = t >= clip.end ? 0 : clamp((join.fade ? 0 : 1) + distance/half);
+    let low = join.fade ? 1 : clamp(distance / Math.min(half/4, 3));
+    if (join.automation) {
+      const {swap_s,hold_s,ramp_s,attack_s} = join.automation;
+      const elapsed = t-join.start;
+      level = side ? clamp(elapsed/attack_s) : clamp((join.end-t)/(join.end-join.start-hold_s));
+      if (t >= clip.end) level = 0;
+      low = clamp((side ? elapsed-swap_s : swap_s-elapsed)/ramp_s);
+    }
     const upper = join.fade ? 1 : level;
     const position = clamp((t-clip.start)/(clip.end-clip.start));
     return {clip, position, level, bands:[low, upper, upper],
@@ -80,4 +95,14 @@ export function deckFrame(clips, joins, time) {
   });
   if (i % 2) decks.reverse();
   return {decks, join, index:i, time:t};
+}
+
+
+// Convert the analysis clock to normalized positions on the rendered excerpt.
+export function sectionSpans(clip, sections) {
+  const span = (clip.end-clip.start)*clip.rate;
+  return (sections ?? []).flatMap(({start,end,label}) => {
+    const left = clamp((start-clip.cue)/span), right = clamp((end-clip.cue)/span);
+    return right > left && typeof label === 'string' ? [{left, right, label}] : [];
+  });
 }
