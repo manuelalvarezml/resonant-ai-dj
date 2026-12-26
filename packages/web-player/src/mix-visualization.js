@@ -1,9 +1,9 @@
 import {escapeHTML as esc, formatTime} from './model.js';
 import {decodeSpectrum} from './recorded-spectrum.js';
 import {serverlessTransport} from './serverless.js';
-import {deckFrame, transitions, sectionSpans} from './mix-timeline.js';
+import {deckFrame, transitions, sectionSpans, beatMarkers, laneWindow} from './mix-timeline.js';
 
-const colors = ['#a4e4c1','#ffb887'];
+const colors = ['#328aff','#ff326a'];
 const pct = value => (value * 100).toFixed(3) + '%';
 const db = value => value <= .0001 ? '−∞' : (20 * Math.log10(value)).toFixed(1).replace('-','−');
 
@@ -31,7 +31,6 @@ function joinLabel(join) {
 function deckHTML(letter, color) {
   return `<section class="mv-deck" style="--deck:${color}" aria-label="Deck ${letter}">
     <header><b>${letter}</b><div><strong></strong><span></span></div><em></em></header>
-    <div class="mv-wave" aria-hidden="true"><canvas width="1200" height="120"></canvas><i></i></div>
     <div class="mv-sections" role="group" aria-label="Estimated sections" hidden></div>
     <div class="mv-times"><span></span><b></b><span></span></div>
     <div class="mv-controls">
@@ -42,9 +41,9 @@ function deckHTML(letter, color) {
   </section>`;
 }
 
-// A compact envelope of the existing 10 Hz display spectrum for this excerpt.
-// Scope each request to a deck so a late response cannot repaint another track.
-async function drawWave(canvas, clip, signal) {
+// Reduce each cached source spectrum once. Only the small visible interval
+// is painted on each frame, without loading a second audio stream.
+async function envelope(clip, signal) {
   const hash = clip.track.fileHash;
   if (!/^[a-f0-9]{64}$/.test(hash)) return;
   const url = serverlessTransport() ? '/library/spectra/v1/'+hash+'.json' : '/api/web/spectrum/'+hash;
@@ -53,26 +52,80 @@ async function drawWave(canvas, clip, signal) {
     if (!response.ok) return;
     const spectrum = decodeSpectrum(await response.json());
     if (signal.aborted || spectrum.sourceHash !== hash) return;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = colors[clip.index%2];
-    const count = canvas.width / 4;
-    for (let x=0; x<count; x++) {
-      const seconds = clip.cue + (x+.5)/count * (clip.end-clip.start) * clip.rate;
-      const frame = Math.max(0, Math.min(spectrum.frames-1, Math.round(seconds*spectrum.fps)-1));
+    const peaks = new Float32Array(spectrum.frames);
+    for (let i=0; i<peaks.length; i++) {
       let energy = 0;
-      for (let bin=0; bin<96; bin++) energy += (spectrum.bytes[frame*96+bin]/255)**2;
-      const h = Math.min(59, 155 * energy / 96);
-      ctx.fillRect(4*x, 60-h, 3, 2*h);
+      for (let bin=0; bin<96; bin++) energy += (spectrum.bytes[i*96+bin]/255)**2;
+      peaks[i] = Math.min(1, energy/38);
     }
-  } catch { /* The timing rail and cue markers remain usable without a spectrum. */ }
+    return {peaks, fps:spectrum.fps};
+  } catch { /* Beat markers and playback remain available. */ }
+}
+
+function waveLane(node, index) {
+  const canvas = node.querySelector('canvas'), ctx = canvas.getContext('2d');
+  const hint = node.querySelector('span');
+  let clip, beats, data, controller, time, span;
+  function paint() {
+    const w = canvas.width, h = canvas.height, half = h/2;
+    const {from,to,x} = laneWindow(clip,time,span);
+    ctx.clearRect(0,0,w,h);
+    const message = from>=to ? (time<clip.start ? 'Cued in '+formatTime(Math.ceil(clip.start-time)) : 'Ended') :
+      data === undefined ? 'Loading waveform…' : data ? '' : 'Waveform unavailable';
+    if (hint.textContent !== message) hint.textContent = message;
+    if (from>=to) return;
+    ctx.fillStyle = colors[index]+'18';
+    ctx.fillRect(x(from)*w,0,(to-from)*w/span,h);
+    if (data) {
+      const {peaks,fps} = data;
+      const first = Math.max(0,Math.floor((clip.cue+(from-clip.start)*clip.rate)*fps));
+      const last = Math.min(peaks.length,Math.ceil((clip.cue+(to-clip.start)*clip.rate)*fps));
+      ctx.fillStyle = colors[index];
+      for (let i=first; i<last; i++) {
+        const start = clip.start+(i/fps-clip.cue)/clip.rate;
+        const end = Math.min(to,start+1/(fps*clip.rate));
+        const left = Math.max(from,start), width = (end-left)*w/span;
+        const height = peaks[i]*(half-7);
+        ctx.fillRect(x(left)*w,half-height,Math.max(0,width-1.6),height*2);
+      }
+    }
+    for (const beat of beats) {
+      if (beat.time < from) continue;
+      if (beat.time >= to) break;
+      const pos = Math.round(x(beat.time)*w);
+      ctx.fillStyle = beat.bar ? '#ffffffa0' : '#ffffff45';
+      ctx.fillRect(pos,0,beat.bar ? 3 : 1,h);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(pos-1,0,beat.bar ? 6 : 3,beat.bar ? 12 : 6);
+    }
+  }
+  function update(next, seconds, windowSeconds) {
+    time=seconds;
+    span=windowSeconds;
+    if (next!==clip) {
+      clip=next;
+      beats=beatMarkers(clip);
+      data=undefined;
+      controller?.abort();
+      controller=new AbortController();
+      const {signal}=controller;
+      envelope(clip,signal).then(result=>{
+        if (signal.aborted) return;
+        data=result??null;
+        paint();
+      });
+    }
+    paint();
+  }
+  return {update,dispose:()=>controller?.abort()};
 }
 
 function deckView(root) {
   const $ = selector => root.querySelector(selector);
-  const wave = $('.mv-wave'), canvas = $('canvas'), volume = $('.mv-vol');
+  const volume = $('.mv-vol');
   const bands = [...root.querySelectorAll('.mv-eq')];
   const rail = $('.mv-sections'), sectionName = $('.mv-times b');
-  let active, controller, spans;
+  let active, spans;
   function update({clip, state, level, bands:values, position}) {
     if (clip !== active) {
       active = clip;
@@ -83,10 +136,6 @@ function deckView(root) {
         const range = formatTime(left*(clip.end-clip.start))+' – '+formatTime(right*(clip.end-clip.start));
         return `<span data-label="${esc(label)}" title="${esc(label)} · ${range}" style="left:${pct(left)};width:${pct(right-left)}"><b>${esc(label)}</b></span>`;
       }).join('');
-      controller?.abort();
-      controller = new AbortController();
-      canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);
-      void drawWave(canvas,clip,controller.signal);
       $('header strong').textContent = clip.track.title;
       $('header strong').title = clip.track.title;
       $('header span').textContent = clip.track.artist;
@@ -103,7 +152,6 @@ function deckView(root) {
     }
     rail.style.setProperty('--pos',pct(position));
     $('em').textContent = state;
-    wave.style.setProperty('--pos',pct(position));
     $('.mv-times span').textContent = formatTime(position*(clip.end-clip.start));
     bands.forEach((node,i) => {
       node.style.setProperty('--angle',values[i]*270+'deg');
@@ -112,68 +160,147 @@ function deckView(root) {
     volume.style.setProperty('--level',pct(level));
     volume.lastElementChild.textContent = db(level)+' dB';
   }
-  return {update, dispose:()=>controller?.abort()};
+  return {update};
 }
 
-export function mountVisualization(root, clips, {player, id, job}) {
+// Keep the focused menu independent of transport repaints and status polls.
+function transitionMenu(root, joins, playAt) {
+  const trigger = root.querySelector('.sort-trigger'), menu = root.querySelector('.sort-options');
+  const buttons = joins.map((join,i)=>{
+    const button = document.createElement('button');
+    button.type='button';
+    button.textContent = formatTime(join.start)+' · '+(i+1)+' → '+(i+2)+' · '+joinLabel(join);
+    button.onclick = () => {
+      close();
+      trigger.focus({preventScroll:true});
+      void playAt(join.start);
+    };
+    menu.append(button);
+    return button;
+  });
+  function close() {
+    menu.hidden=true;
+    trigger.setAttribute('aria-expanded','false');
+  }
+  function open() {
+    menu.hidden=false;
+    trigger.setAttribute('aria-expanded','true');
+    menu.scrollIntoView({block:'nearest'});
+  }
+  trigger.onclick = () => menu.hidden ? open() : close();
+  root.onkeydown = event => {
+    if (event.key==='Escape') {
+      close();
+      trigger.focus({preventScroll:true});
+      return;
+    }
+    if (!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    open();
+    const options=buttons.filter(b=>!b.disabled);
+    const i=options.indexOf(document.activeElement);
+    const next = event.key==='Home' ? 0 : event.key==='End' ? options.length-1 :
+      event.key==='ArrowDown' ? (i+1)%options.length : i<=0 ? options.length-1 : i-1;
+    options[next]?.focus();
+  };
+  const outside = event => { if (!menu.hidden && !root.contains(event.target)) close(); };
+  const controller = new AbortController();
+  for (const type of ['pointerdown','focusin','click']) {
+    document.addEventListener(type,outside,{signal:controller.signal});
+  }
+  return {
+    update(limit) { buttons.forEach((b,i)=>{b.disabled=joins[i].start>limit;}); },
+    dispose() { controller.abort(); }
+  };
+}
+
+export function mountVisualization(root, clips, {player, id, job, playAt}) {
   const joins = transitions(clips), duration = clips.at(-1).end;
   root.innerHTML = `<div class="mv" aria-live="off">
-    <div class="mv-bar"><span></span><select aria-label="Jump to transition">
-      ${joins.map((j,i)=>`<option value="${i}">${i+1} → ${i+2} · ${formatTime(j.start)} · ${joinLabel(j)}</option>`).join('')}
-    </select></div>
+    <div class="mv-bar"><span></span><div class="mv-menu custom-sort">
+      <button type="button" class="sort-trigger" aria-expanded="false">Transitions</button>
+      <div class="sort-options" role="group" aria-label="Play from transition" hidden></div>
+    </div></div>
     <div class="mv-ruler">
       ${clips.map(c=>`<i style="background:${colors[c.index%2]};top:${c.index%2*50}%;left:${pct(c.start/duration)};width:${pct((c.end-c.start)/duration)}"></i>`).join('')}
       <input type="range" min="0" max="${duration}" step=".01" value="0" aria-label="Mix position">
     </div>
     <div class="mv-phase" hidden></div>
+    <div class="mv-stack" aria-label="Beat alignment" role="img">
+      ${colors.map((color,i)=>`<div class="mv-wave" style="--deck:${color}"><canvas width="1800" height="120"></canvas><b>${i?'B':'A'}</b><span></span></div>`).join('')}
+      <i class="mv-playhead"></i>
+    </div>
     <div class="mv-pair">${deckHTML('A',colors[0])}${deckHTML('B',colors[1])}</div>
-    <p>${clips.some(c=>c.sections?.length)?'Sections are All-In-One estimates. ':''}EQ shows applied gain. Mid and high move together above 180 Hz. Volume shows the fade before channel trim.</p>
+    <p>${clips.some(c=>c.sections?.length)?'Sections are All-In-One estimates. ':''}Waveforms use the recorded spectrum. Tall ticks mark downbeats. EQ shows applied gain. Mid and high move together above 180 Hz. Volume shows the fade before channel trim.</p>
   </div>`;
   const decks = [...root.querySelectorAll('.mv-deck')].map(deckView);
-  const seek = root.querySelector('input'), select = root.querySelector('select');
+  const seek = root.querySelector('input');
+  const menu = transitionMenu(root.querySelector('.mv-menu'),joins,playAt);
+  const stack = root.querySelector('.mv-stack');
+  const lanes = [...stack.querySelectorAll('.mv-wave')].map(waveLane);
+  let span = 10, raf, lastPaint = -Infinity;
+  const resize = new ResizeObserver(([entry])=>{
+    span = entry.contentRect.width < 540 ? 6 : 10;
+    draw();
+  });
+  resize.observe(stack);
   const label = root.querySelector('.mv-bar span');
   const current = () => player.current?.id === id;
   let preview = 0, hidden = false;
   const limit = () => job.status === 'complete' ? duration : Math.min(duration,job.available_s||0);
+  function animate(now) {
+    raf=null;
+    if (hidden || document.hidden || !current() || player.audio.paused) return;
+    const time = player.audio.currentTime;
+    if (now-lastPaint>=1000/30-1) {
+      if (time>=nextJoin || time<lastTime) draw();
+      else paint(time);
+      lastPaint=now;
+    }
+    if (!raf) raf=requestAnimationFrame(animate);
+  }
+  let lastTime, nextJoin, pair;
+  function paint(time) {
+    pair.forEach((deck,i)=>lanes[i].update(deck.clip,time,span));
+    lastTime=time;
+  }
   function draw() {
-    if (hidden) return;
+    if (hidden || document.hidden) return;
     const time = current() ? (player.audio.readyState ? player.audio.currentTime : player.pendingSeek ?? 0) : preview;
     const frame = deckFrame(clips, joins, time);
     seek.value = frame.time;
     seek.setAttribute('aria-valuetext',formatTime(frame.time)+' of '+formatTime(duration));
     label.textContent = formatTime(frame.time)+' / '+formatTime(duration);
-    prompt.textContent = frame.time >= frame.join.start && frame.time < frame.join.end ?
-      (joinLabel(frame.join)+' ')+(frame.index+1)+' → '+(frame.index+2) : 'Transitions';
+    pair=frame.decks;
+    nextJoin=frame.index<joins.length-1 ? frame.join.end : Infinity;
+    paint(frame.time);
+    if (current() && !player.audio.paused && !raf) raf=requestAnimationFrame(animate);
     const phase = root.querySelector('.mv-phase'), a = frame.join.automation;
     phase.hidden = !a;
     if (a) {
       const elapsed = frame.time-frame.join.start;
-      const action = elapsed < 0 ? 'Next transition' : elapsed < a.swap_s-a.ramp_s ? 'Incoming bass cut' :
+      const action = frame.time>=frame.join.end ? 'Transition complete' : elapsed < 0 ? 'Next transition' : elapsed < a.swap_s-a.ramp_s ? 'Incoming bass cut' :
         elapsed < a.swap_s+a.ramp_s ? 'Bass swap' : elapsed < a.hold_s ? 'Outgoing held' : 'Outgoing fade';
       const bars = a.duration_bars;
       phase.textContent = action+' · '+(a.style === 'section_eq_v1' ?
         bars/2+' bars in / '+bars*3/8+' hold / '+bars/8+' fade' : bars+' bars without beat sync');
     }
-    select.value = '';
     frame.decks.forEach((deck,i) => decks[i].update(deck));
   }
-  const prompt = new Option('Transitions','',true,true);
-  prompt.disabled = true;
-  select.prepend(prompt);
   function jump(seconds) {
     const target = Math.min(limit(), seconds);
     if (current()) player.seek(target);
     else preview = target;
     draw();
   }
-  select.onchange = () => jump(joins[Number(select.value)].start);
   seek.oninput = () => jump(seek.valueAsNumber);
   function update(next) {
     job = next;
-    joins.forEach((j,i) => { select.options[i+1].disabled = j.start > limit(); });
+    menu.update(limit());
     draw();
   }
   update(job);
+  document.addEventListener('visibilitychange',draw);
   player.addEventListener('change',draw);
   player.addEventListener('progress',draw);
   return {
@@ -182,59 +309,53 @@ export function mountVisualization(root, clips, {player, id, job}) {
     dispose() {
       player.removeEventListener('change',draw);
       player.removeEventListener('progress',draw);
-      decks.forEach(d=>d.dispose());
+      document.removeEventListener('visibilitychange',draw);
+      cancelAnimationFrame(raf);
+      menu.dispose();
+      resize.disconnect();
+      lanes.forEach(lane=>lane.dispose());
     }
   };
 }
 
-// A tab switch only changes presentation. Playback belongs to the shared player.
-export function mixTabs(root, {job, player, load, overview, trackId='mix:'+job.id}) {
-  const uid = 'decks-'+encodeURIComponent(job.id);
-  root.innerHTML = `<div class="mv-tabs" role="tablist" aria-label="${esc(job.title)}">
-    ${['Overview','Visualization'].map((label,i)=>`<button type="button" role="tab" id="${uid}-t${i}" aria-controls="${uid}-p${i}">${label}</button>`).join('')}
-    </div><div role="tabpanel" id="${uid}-p0" aria-labelledby="${uid}-t0">${overview}</div>
-    <div role="tabpanel" id="${uid}-p1" aria-labelledby="${uid}-t1"></div>`;
-  const tabs = [...root.querySelectorAll('[role=tab]')], panels = [...root.querySelectorAll('[role=tabpanel]')];
-  let view, loading = false, closed = false;
-  async function activate(index) {
-    tabs.forEach((tab,i)=>{
-      tab.tabIndex = i===index ? 0 : -1;
-      tab.setAttribute('aria-selected',String(i===index));
-      panels[i].hidden = i!==index;
-    });
-    view?.visible(index===1);
-    if (index===1) requestAnimationFrame(() => {
-      if (!closed && !panels[1].hidden) panels[1].scrollIntoView({block:'nearest'});
-    });
-    if (index!==1 || view || loading) return;
-    loading = true;
-    panels[1].textContent = 'Loading decks…';
+// Load history rows as they approach the viewport. Hidden rows have no
+// animation loops, and navigation leaves the shared player running.
+export function mountDecks(root, {job, player, load, overview, playAt, trackId='mix:'+job.id}) {
+  root.innerHTML = `<div data-visual></div><div class="mv-details">${overview}</div>`;
+  const panel = root.querySelector('[data-visual]');
+  panel.textContent='Loading decks…';
+  let view, loading=false, closed=false, visible=false;
+  async function activate() {
+    if (loading || view || closed) return;
+    loading=true;
+    panel.textContent='Loading decks…';
     try {
-      const clips = await load();
-      if (clips && !closed) await loadSections(clips);
-      if (closed) return;
+      const clips=await load();
       if (!clips) throw Error();
-      view = mountVisualization(panels[1],clips,{player,id:trackId,job});
-      view.visible(!panels[1].hidden);
-      if (!panels[1].hidden) panels[1].scrollIntoView({block:'nearest'});
+      if (!closed) await loadSections(clips);
+      if (closed) return;
+      view=mountVisualization(panel,clips,{player,id:trackId,job,playAt});
+      view.visible(visible);
     } catch {
-      if (!closed) panels[1].textContent = 'Timing unavailable for this mix. Playback is still available.';
-    } finally { loading = false; }
+      if (!closed) {
+        panel.textContent='Timing unavailable. Playback is still available. ';
+        const retry=document.createElement('button');
+        retry.className='button secondary';
+        retry.textContent='Retry';
+        retry.onclick=activate;
+        panel.append(retry);
+      }
+    } finally { loading=false; }
   }
-  tabs.forEach((tab,i)=>{
-    tab.onclick = () => activate(i);
-    tab.onkeydown = event => {
-      if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
-      event.preventDefault();
-      const next = event.key==='Home' ? 0 : event.key==='End' ? 1 : 1-i;
-      tabs[next].focus();
-      activate(next);
-    };
+  const observer=new IntersectionObserver(([entry])=>{
+    visible=entry.isIntersecting;
+    view?.visible(visible);
+    if (visible) void activate();
   });
-  activate(0);
+  observer.observe(root);
   return {
     update(next) { job=next; view?.update(job); },
-    position:()=>panels[1].hidden ? 0 : view?.position() ?? 0,
-    dispose() { closed=true; view?.dispose(); }
+    position:()=>view?.position() ?? 0,
+    dispose() { closed=true; observer.disconnect(); view?.dispose(); }
   };
 }

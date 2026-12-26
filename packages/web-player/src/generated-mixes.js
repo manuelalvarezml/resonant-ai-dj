@@ -1,6 +1,6 @@
 import {escapeHTML as esc, formatTime} from './model.js';
 import {mixTimeline} from './mix-timeline.js';
-import {mixTabs} from './mix-visualization.js';
+import {mountDecks} from './mix-visualization.js';
 
 const terminal = new Set(['complete','failed','cancelled','expired']);
 const labels = {
@@ -18,7 +18,7 @@ function overview(job) {
 }
 
 function mixRow(node, {player, tracks, request, refresh, report}) {
-  let tabs, job, closed = false;
+  let decks, job, closed = false;
   const $ = selector => node.querySelector(selector);
   node.className = 'created-mix';
   node.innerHTML = `<h3></h3><p role="status"></p><div class="mix-actions">
@@ -41,13 +41,20 @@ function mixRow(node, {player, tracks, request, refresh, report}) {
       finally { button.disabled = false; }
     };
   }
-  action(play, async () => {
-    if (current() && player.status!=='ended') return player.toggle();
+  function playAt(start) {
+    if (current() && !['error','ended'].includes(player.status)) {
+      player.seek(start);
+      if (!player.wantPlay) return player.toggle();
+      return;
+    }
     const track = {id:'mix:'+job.id, mixId:job.id, kind:'mix', sourceVersion:job.id,
       title:job.title, artist:'Resonant · DJ mix', duration:job.duration_s??job.available_s,
       status:'ready', color:0};
-    const start = current() ? 0 : tabs?.position() ?? 0;
-    await player.setQueue([track],0,{source:'mix'},start);
+    return player.setQueue([track],0,{source:'mix'},start);
+  }
+  action(play, () => {
+    if (current() && player.status!=='ended') return player.toggle();
+    return playAt(current() ? 0 : decks?.position() ?? 0);
   });
   action(cancel, async () => {
     await request('/api/mixes/'+job.id+'/cancel',{});
@@ -75,27 +82,28 @@ function mixRow(node, {player, tracks, request, refresh, report}) {
     play.dataset.mixPlay = download.dataset.mixDownload = cancel.dataset.mixCancel = job.id;
     sync();
     if (play.hidden) {
-      tabs?.dispose();
-      tabs = null;
+      decks?.dispose();
+      decks = null;
       $('[data-panels]').replaceChildren();
-    } else if (!tabs) {
-      tabs = mixTabs($('[data-panels]'), {job, player, overview:overview(job),
+    } else if (!decks) {
+      decks = mountDecks($('[data-panels]'), {job, player, playAt, overview:overview(job),
         load:async () => mixTimeline(await request('/api/mixes/'+job.id+'?view=timeline'),tracks)});
-    } else tabs.update(job);
+    } else decks.update(job);
   }
   return {update, dispose() {
     closed = true;
     player.removeEventListener('change',sync);
-    tabs?.dispose();
+    decks?.dispose();
     node.remove();
   }};
 }
 
-export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, initial}) {
+export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, initial, pending, focusId}) {
   const rows = new Map();
   let closed = false, timer, revision = 0;
   root.innerHTML = `<section class="mix-workspace mv-workspace">
     ${mixId ? '' : '<h2>Your mixes</h2>'}<p class="muted">Mixes stay available for seven days. Download completed mixes to keep them.</p>
+    ${pending ? `<article class="created-mix"><h3>${esc(pending.title)}</h3><p role="status">Submitting your mix…</p></article>` : ''}
     <p data-empty role="status">Preparing your mix…</p><div data-list></div><p data-mix-error role="alert"></p></section>`;
   const list = root.querySelector('[data-list]'), empty = root.querySelector('[data-empty]');
   const error = root.querySelector('[data-mix-error]');
@@ -107,14 +115,17 @@ export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, 
       mixes ??= mixId ? [await request('/api/mixes/'+encodeURIComponent(mixId))] :
         (await request('/api/mixes')).mixes;
       if (closed || version!==revision) return;
+      // A repeated selection can return a cached mix from earlier in the list.
+      const focus = mixes.findIndex(j=>j.id===focusId);
+      if (focus>0) mixes = [mixes[focus],...mixes.slice(0,focus),...mixes.slice(focus+1)];
       report('');
-      empty.hidden = mixes.length>0;
+      empty.hidden = !!pending || mixes.length>0;
       empty.textContent = 'Create a mix from PlaylistIQ results or a saved playlist.';
       for (const [id,row] of rows) if (!mixes.some(j=>j.id===id)) {
         row.dispose();
         rows.delete(id);
       }
-      // Preserve focused controls, loaded spectra and the chosen tab across status polls.
+      // Preserve focused controls, loaded spectra and open menus across status polls.
       mixes.forEach((job,index) => {
         if (!rows.has(job.id)) {
           const node = document.createElement('article');

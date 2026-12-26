@@ -1,10 +1,12 @@
 import {profileTargets,mutateProfileItem,preferencesFromItems} from './profile-model.js';
 import {serverlessTransport} from './serverless.js';
 const opPrefix='resonant:owner:pending:',cacheKey='resonant:owner:cache',migrationKey='resonant:owner:imported-v1';
+const retryable = e => ['TypeError','NetworkError','TimeoutError'].includes(e.name) ||
+ [408,429,500,502,503,504].includes(e.status);
 const clone=x=>JSON.parse(JSON.stringify(x));
 export class UserProfile{
- constructor({storage=globalThis.localStorage,request=globalThis.fetch.bind(globalThis),onChange=()=>{},onError=()=>{},preferences={favorites:[],playlists:[]},importLegacy=true}={}){
-  Object.assign(this,{storage,request,onChange,onError,importLegacy});this.previous=clone(preferences);this.items=[];this.syncing=null;this.timer=null;try{this.items=JSON.parse(storage.getItem(cacheKey)??'[]');this.lastAt=Math.max(0,...this.pending().map(op=>op.at));}catch{}
+ constructor({storage=globalThis.localStorage,request=globalThis.fetch.bind(globalThis),onChange=()=>{},onError=()=>{},onRecovered=()=>{},preferences={favorites:[],playlists:[]},importLegacy=true}={}){
+  Object.assign(this,{storage,request,onChange,onError,onRecovered,importLegacy});this.previous=clone(preferences);this.items=[];this.syncing=null;this.timer=null;try{this.items=JSON.parse(storage.getItem(cacheKey)??'[]');this.lastAt=Math.max(0,...this.pending().map(op=>op.at));}catch{}
  }
  pending(){const rows=[];for(let i=0;i<this.storage.length;i++){const key=this.storage.key(i);if(key?.startsWith(opPrefix)){const value=this.storage.getItem(key);if(value)rows.push(JSON.parse(value));}}return rows.sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));}
  projected(){const rows=new Map(this.items.map(r=>[r.key,r]));for(const op of this.pending())for(const key of profileTargets(op))if(key.startsWith('state#'))rows.set(key,mutateProfileItem(rows.get(key),op,key));return [...rows.values()];}
@@ -25,7 +27,7 @@ export class UserProfile{
  }
  async api(query='',operations){
   const cloud=serverlessTransport();if(cloud){if(operations&&!cloud.csrf)await cloud.session();const send=()=>cloud.fetchJSON('/api/profile'+query,operations?{method:'POST',headers:{'Content-Type':'application/json','X-Resonant-CSRF':cloud.csrf},body:JSON.stringify({operations})}:{});try{return await send();}catch(error){if(error.status!==403)throw error;await cloud.session();return send();}}
-  const response=await this.request('/api/profile'+query,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000),...(operations?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operations})}:{})});const data=await response.json();if(!response.ok)throw Error(data.error??'Your saves could not sync.');return data;
+  const response=await this.request('/api/profile'+query,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000),...(operations?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operations})}:{})});const data=await response.json();if(!response.ok)throw Object.assign(Error(data.error??'Your saves could not sync.'),{status:response.status});return data;
  }
  async init(){
   if(this.importLegacy&&!this.storage.getItem(migrationKey)){
@@ -42,13 +44,66 @@ export class UserProfile{
   }
   await this.sync();
  }
+ // A connection can disappear after the service commits. Retry only profile
+ // requests, keeping each operation ID and payload identical across attempts.
+ async send(query, operations){
+  for(let attempt=0;;attempt++){
+   try{return await this.api(query,operations);}
+   catch(error){
+    if(!retryable(error)||attempt>=2)throw error;
+    await new Promise(resolve=>setTimeout(resolve,attempt===0?400:1400));
+   }
+  }
+ }
  async sync(){
   if(this.syncing)return this.syncing;
-  let success=false;this.syncing=(async()=>{try{
-   for(let pass=0;pass<100;pass++){const pending=this.pending();if(!pending.length)break;const batch=[];for(const op of pending.slice(0,20)){if(new TextEncoder().encode(JSON.stringify({operations:[...batch,op]})).length>60000)break;batch.push(op);}if(!batch.length)throw Error('A saved change is too large to sync.');const result=await this.api('',batch);for(const id of result.saved??[])this.storage.removeItem(opPrefix+id);}
-   let cursor='',items=[];do{const page=await this.api('?kind=state'+(cursor?'&cursor='+encodeURIComponent(cursor):''));items.push(...page.items);cursor=page.cursor;}while(cursor);
-   this.items=items;this.storage.setItem(cacheKey,JSON.stringify(items));this.previous=clone(this.preferences(this.previous));this.onChange(clone(this.previous));success=true;this.failures=0;
-  }catch(error){this.onError('Changes are kept on this device; sync is pending. '+error.message);}finally{this.syncing=null;if(this.pending().length){clearTimeout(this.timer);const delay=success?1200:Math.min(300000,15000*2**Math.min(this.failures=(this.failures??0)+1,5));this.timer=setTimeout(()=>void this.sync(),delay);}}})();return this.syncing;
+  clearTimeout(this.timer);
+  let retry=false, success=false;
+  this.syncing=Promise.resolve().then(async()=>{
+   for(let pass=0;pass<100;pass++){
+    const pending=this.pending();
+    if(!pending.length)break;
+    const batch=[];
+    for(const op of pending.slice(0,20)){
+     if(new TextEncoder().encode(JSON.stringify({operations:[...batch,op]})).length>60000)break;
+     batch.push(op);
+    }
+    if(!batch.length)throw Error('A saved change is too large to sync.');
+    const result=await this.send('',batch);
+    for(const id of result.saved??[])this.storage.removeItem(opPrefix+id);
+    if(!result.saved?.length)throw Error('The server did not confirm your changes.');
+   }
+   let cursor='',items=[];
+   do{
+    const page=await this.send('?kind=state'+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+    items.push(...page.items);
+    cursor=page.cursor;
+   }while(cursor);
+   this.items=items;
+   this.storage.setItem(cacheKey,JSON.stringify(items));
+   this.previous=clone(this.preferences(this.previous));
+   this.onChange(clone(this.previous));
+   success=true;
+   this.failures=0;
+   if(this.lastError)this.onRecovered?.(this.lastError);
+   this.lastError=null;
+  }).catch(error=>{
+   retry=retryable(error);
+   const message=retry ? (this.pending().length ?
+    'Changes are saved on this device. Retrying account sync…' :
+    'Couldn’t refresh your account. Retrying…') : error.message;
+   if(this.lastError!==message)this.onError(message);
+   this.lastError=message;
+  }).finally(()=>{
+   this.syncing=null;
+   if(retry||this.pending().length){
+    clearTimeout(this.timer);
+    const delay=success?1200:Math.min(300000,15000*2**Math.min(this.failures??0,5));
+    this.failures=(this.failures??0)+1;
+    this.timer=setTimeout(()=>void this.sync(),delay);
+   }
+  });
+  return this.syncing;
  }
  async prompts(cursor=''){return this.api('?kind=prompt'+(cursor?'&cursor='+encodeURIComponent(cursor):''));}
  recordPrompt(row){this.enqueue({type:'prompt',...row});}

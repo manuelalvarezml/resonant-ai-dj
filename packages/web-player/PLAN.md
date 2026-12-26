@@ -1,5 +1,9 @@
 # Staged web-player build
 
+## 2026-12-26 — Bottom player and DJ mix navigation
+
+DJ mixes opens on synchronized decks. The server keeps rendering across tab changes. The desktop player stays at the bottom. Profile retries distinguish a failed refresh from a pending write. See [verification and scope](WORK_LOG.md#2026-12-26--bottom-player-and-dj-mix-navigation).
+
 ## 2026-12-26 — Section-aware mixes
 
 [Renderer and deck contract](../../deploy/serverless/mix/README.md) covers the

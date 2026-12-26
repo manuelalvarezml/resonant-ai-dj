@@ -27,8 +27,9 @@ export async function resolveCreatedMix(track,{position=0}={}){
   // seekable ranges. Prefer the bundled media-source player when supported.
   const native=audio.canPlayType('application/vnd.apple.mpegurl');
   if(native && !globalThis.MediaSource){audio.src=hls.href;audio.load();return;}
-  const {default:Hls}=await import('./vendor/hls.mjs');signal?.throwIfAborted();
-  if(Hls.isSupported()){
+  const Hls=await import('./vendor/hls.mjs').then(module=>module.default).catch(()=>null);
+  signal?.throwIfAborted();
+  if(Hls?.isSupported()){
    const engine=new Hls(mixHlsConfig(position));
    release=()=>engine.destroy();signal?.addEventListener('abort',release,{once:true});engine.attachMedia(audio);engine.loadSource(hls.href);
    await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{release();reject(Error('Mix playback timed out.'));},15000);engine.on(Hls.Events.MANIFEST_PARSED,()=>{clearTimeout(timer);resolve();});engine.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal){clearTimeout(timer);audio.dispatchEvent(new Event('error'));reject(Error('The mix stream could not load.'));}});});
@@ -38,4 +39,25 @@ export async function resolveCreatedMix(track,{position=0}={}){
 }
 export function mountPlaylistMixes(root, options){
  return mountGeneratedMixes(root, {...options, request});
+}
+
+// The submission belongs to the session. Views can be disposed and mounted
+// again while the POST is pending or the server is rendering.
+export function mixFlow({create=createPlaylistMix, navigate, refresh, report}){
+ let pending=null, focusId=null;
+ return {
+  get focusId(){return focusId;},
+  get pending(){return pending;},
+  async start(ids,title){
+   if(pending){navigate();return;}
+   pending={title};
+   navigate();
+   try{
+    const job=await create(ids,title);
+    focusId=job.id;
+   }
+   catch(error){report(error.message);}
+   finally{pending=null;refresh();}
+  }
+ };
 }
