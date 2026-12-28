@@ -8,16 +8,43 @@ const path = require('node:path');
   try {
     const page = await browser.newPage({viewport:{width:390,height:844}});
     const requests = [];
-    let enabled = false;
+    let enabled=false,provider=false,collision=true,blocked=false;
+    const failures=[];
+    page.on('pageerror',e=>failures.push(e.message));
     await page.route('**/*', route => {
       const request = route.request();
       const url = new URL(request.url());
+      if(url.hostname==='accounts.google.com'){
+        if(blocked)return route.abort();
+        return route.fulfill({contentType:'application/javascript',body:`
+         let opts;
+         window.google={accounts:{id:{
+          initialize(o){opts=o;if(o.auto_select||!o.nonce)throw Error('Invalid Google configuration');},
+          renderButton(target,o){
+           const button=document.createElement('button');
+           button.textContent='Continue with Google';
+           button.style.width=o.width+'px';
+           button.onclick=()=>opts.callback({credential:'fixture'});
+           target.append(button);
+          }
+         }}};
+        `});
+      }
+      if(url.pathname==='/api/session/google'){
+        assert.deepEqual(request.postDataJSON(),{credential:'fixture'});
+        if(collision)return route.fulfill({status:409,json:{code:'existing_account',email:'listener@example.org',error:'Sign in with your password first.'}});
+        return route.fulfill({json:{user:{}}});
+      }
+      if(url.pathname==='/api/session/signup'){
+        assert.deepEqual(Object.keys(request.postDataJSON()).sort(),['email','password']);
+        return route.fulfill({json:{user:{}}});
+      }
       if (url.pathname.startsWith('/login/')) {
         return route.fulfill({path:path.join(__dirname, '..', url.pathname)});
       }
       if (url.pathname === '/index.html') return route.fulfill({body:'Library'});
       requests.push(url.pathname);
-      if (url.pathname === '/api/auth/config') return route.fulfill({json:{passwordRecovery:enabled}});
+      if (url.pathname === '/api/auth/config') return route.fulfill({json:{passwordRecovery:enabled,googleClientId:provider?"fixture":null,nonce:"nonce"}});
       if (request.method()==='POST' && request.postDataJSON().action) return route.fulfill({json:{}});
       if (url.pathname === '/api/session/login' && request.postDataJSON().password !== 'fixture-correct') {
         return route.fulfill({status:401,json:{error:'Invalid credentials'}});
@@ -26,7 +53,6 @@ const path = require('node:path');
       return route.fulfill({json:{csrf:'fixture'}});
     });
     await page.goto('https://resonant.test/login/index.html',{waitUntil:'networkidle'});
-    await page.click('#show-login');
     await page.click('#login button');
     await page.fill('#identifier','listener');
     await page.click('#login button');
@@ -57,6 +83,31 @@ const path = require('node:path');
     await page.click('#reset button');
     await page.getByText(/Password updated/).waitFor();
     assert(await page.isVisible('#login'));
+    provider=true;
+    await page.setViewportSize({width:320,height:667});
+    const login='https://resonant.test/login/index.html';
+    await page.goto(login);
+    await page.waitForSelector('#google button');
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.click('#show-signup');
+    await page.fill('#email','new@example.org');
+    await page.click('#google button');
+    await page.getByText('Sign in with your password first.').waitFor();
+    assert.equal(await page.inputValue('#identifier'),'listener@example.org');
+    collision=false;
+    await page.click('#google button');
+    await page.waitForURL('https://resonant.test/index.html');
+    await page.goto(login);
+    await page.click('#show-signup');
+    await page.fill('#email','new@example.org');
+    await page.fill('#new-password','long-test-password');
+    await page.click('#signup button');
+    await page.waitForURL('https://resonant.test/index.html');
+    blocked=true;
+    await page.goto(login);
+    await page.getByText(/Google couldn’t load/).waitFor();
+    assert(await page.isVisible('#login'));
+    assert.deepEqual(failures,[]);
   } finally {
     await browser.close();
   }

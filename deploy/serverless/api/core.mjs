@@ -1,4 +1,4 @@
-import {recordEvents,adminAnalytics} from './analytics.mjs';
+import {recordEvents,adminAnalytics,countAccess} from './analytics.mjs';
 import {createProfileStore} from './profile.mjs';
 import {createHash,randomBytes,createSign,timingSafeEqual} from 'node:crypto';
 import {mailReady,requestReset,resetPassword} from './recovery.mjs';
@@ -23,7 +23,7 @@ export function playlistRequest(body,member){
  const answers=body.clarifications??[];if(!Array.isArray(answers)||answers.length>3||answers.some(a=>!a||Object.keys(a).some(k=>!['question','answer'].includes(k))||typeof a.question!=='string'||!a.question.trim()||a.question.length>500||typeof a.answer!=='string'||!a.answer.trim()||a.answer.length>1000))fail(400,'Invalid clarification.');
  return{prompt:body.prompt,tracks,clarifications:answers,estimator_profile:profile};
 }
-export function createHandler({db,objects,dispatch,secrets,config,now=()=>Math.floor(Date.now()/1000)}){
+export function createHandler({db,objects,dispatch,secrets,config,googleKeys,now=()=>Math.floor(Date.now()/1000)}){
  const members=new Map(config.tracks.map(t=>[t.id,t]));
  const allowedOrigins=new Set([config.origin,...(config.additionalOrigins??[])]);
  const accounts=createAccounts(db,now);
@@ -38,9 +38,9 @@ export function createHandler({db,objects,dispatch,secrets,config,now=()=>Math.f
   const auth=await db.get('AUTH#CONFIG'),nonce=cookieValue(event,headers,'__Host-resonant_nonce');
   if(!auth?.googleClientId)fail(503,'Google sign-in is not configured yet. Use email and password.');
   if(!nonce||nonce.length!==43||typeof body.credential!=='string'||body.credential.length>10000)fail(401,'Restart Google sign-in.');
-  const saved=await db.get('NONCE#'+sha(nonce));if(!saved||saved.ttl<=now())fail(401,'Restart Google sign-in.');
-  const g=await verifyGoogle(body.credential,auth.googleClientId,nonce);
-  try{await db.update({pk:saved.pk,sk:'META'},'SET used = :yes','attribute_not_exists(used)',{}, {':yes':true});}catch(e){if(db.conditional(e))fail(401,'Restart Google sign-in.');throw e;}
+  const saved=await db.get('NONCE#'+sha(nonce));if(!saved||saved.used||saved.ttl<=now())fail(401,'Restart Google sign-in.');
+  const g=await verifyGoogle(body.credential,auth.googleClientId,nonce,googleKeys);
+  try{await db.update({pk:saved.pk,sk:'META'},'SET #used = :yes','attribute_not_exists(#used) AND #ttl > :now',{'#used':'used','#ttl':'ttl'}, {':yes':true,':now':now()});}catch(e){if(db.conditional(e))fail(401,'Restart Google sign-in.');throw e;}
   return g;
  }
  async function expire(job){
@@ -106,15 +106,31 @@ export function createHandler({db,objects,dispatch,secrets,config,now=()=>Math.f
      await resetPassword({db,now,token:body.token,password:body.password});
      return response(200,{changed:true});
     }
-    let user;
-    if(path.endsWith('/signup'))user=await accounts.register({email:body.email,username:body.username,password:body.password});
-    else if(path.endsWith('/google')){
-     const g=await googleIdentity(event,headers,body);
-     user=await accounts.lookup('google',g.sub);
-     if(!user){if(await accounts.lookup('email',g.email.toLowerCase()))fail(409,'An email/password account already uses this email. Sign in with your password.');user=await accounts.register({email:g.email,username:body.username||('dj_'+sha(g.sub).slice(0,10)),googleSub:g.sub});}
-     if(user.disabled)fail(401,'This account is unavailable.');
-    }else user=await accounts.login(body.identifier,body.password);
-    return sessionFor(user,headers.origin,values);
+    const methodName=path.endsWith('/google')?'google':path.endsWith('/signup')?'signup':'password';
+    let outcome='failed',created=methodName==='signup';
+    try{
+     let user;
+     if(methodName==='signup'){
+      user=await accounts.register({email:body.email,username:body.username,password:body.password});
+     }else if(methodName==='google'){
+      const g=await googleIdentity(event,headers,body);
+      user=await accounts.lookup('google',g.sub);
+      if(!user){
+       if(await accounts.lookup('email',g.email.toLowerCase())){
+        outcome='conflict';
+        return response(409,{code:'existing_account',email:g.email,error:'Sign in with your password first. Then open Account to link Google.'});
+       }
+       user=await accounts.register({email:g.email,googleSub:g.sub});
+       created=true;
+      }
+      if(user.disabled)fail(401,'This account is unavailable.');
+     }else user=await accounts.login(body.identifier,body.password);
+     const result=await sessionFor(user,headers.origin,values);
+     outcome=created?'created':'signedIn';
+     return result;
+    }finally{
+     await countAccess(db,methodName,outcome,now());
+    }
    }
    const raw=(event.cookies??[headers.cookie??'']).join(';').split(';').map(x=>x.trim()).find(x=>x.startsWith('__Host-resonant_session='))?.slice('__Host-resonant_session='.length);
    if(!raw||!/^[A-Za-z0-9_-]{43}$/.test(raw))fail(401,'Sign in to continue.');
@@ -133,7 +149,11 @@ export function createHandler({db,objects,dispatch,secrets,config,now=()=>Math.f
     await db.delete(session.pk);return response(200,{signedOut:true},['__Host-resonant_session','CloudFront-Policy','CloudFront-Signature','CloudFront-Key-Pair-Id'].map(n=>cookie(n,'',0)));
    }
    if(path==='/api/session/link-google'&&method==='POST'){
-    const g=await googleIdentity(event,headers,body);if(g.email.toLowerCase()!==user.email)fail(400,'Choose the Google account with the same email as your Resonant account.');
+    // A failed provider challenge must not invalidate a valid app session.
+    let g;
+    try{g=await googleIdentity(event,headers,body);}
+    catch(error){if(error.status===401)fail(400,'Try linking Google again.');throw error;}
+    if(g.email.toLowerCase()!==user.email)fail(400,'Choose the Google account with the same email as your Resonant account.');
     if(user.googleSub===g.sub)return response(200,{linked:true});
     if(user.googleSub)fail(409,'A Google account is already linked.');
     try{await db.transact([{Put:{Item:{pk:identityKey('google',g.sub),sk:'META',userId:user.id},ConditionExpression:'attribute_not_exists(pk)'}},{Update:{Key:{pk:user.pk,sk:'META'},UpdateExpression:'SET googleSub = :sub',ConditionExpression:'googleSub = :empty',ExpressionAttributeValues:{':sub':g.sub,':empty':null}}}]);}catch(e){if(db.conditional(e))fail(409,'This Google account is already linked.');throw e;}

@@ -1,7 +1,36 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="strict-origin-when-cross-origin"><title>Resonant · Sign in</title><link rel="stylesheet" href="/login/style.css"><script type="module" src="/login/login.js"></script></head><body><main><p class="eyebrow">RESONANT</p><h1>Your music workspace.</h1><p>One shared music library. Your own playlists and listening history.</p><nav class="tabs" aria-label="Account access"><button type="button" id="show-login" aria-pressed="true">Sign in</button><button type="button" id="show-signup" aria-pressed="false">Create account</button></nav><form id="login"><label for="identifier">Email or username</label><input id="identifier" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="254"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128"><button>Sign in</button>
-<details id="manual" style="margin-top:16px"><summary>Forgot your password?</summary>
-<p>Check your browser’s saved passwords for resonant.lat. If you still need help, contact Manuel directly. Email resets aren’t available yet. Never share your password.</p></details>
-<button hidden type="button" id="forgot" style="background:white;color:#111;text-decoration:underline">Forgot your password?</button></form>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Resonant · Sign in</title>
+<link rel="stylesheet" href="/login/style.css">
+<script type="module" src="/login/login.js"></script>
+</head>
+<body>
+<main>
+<header><span class="mark" aria-hidden="true">▂▅█▃▆▂</span> RESONANT</header>
+<h1 id="title">Sign in or join</h1>
+<section id="provider" hidden>
+<div id="google" aria-label="Google sign-in"></div>
+<p class="muted">New here? Google creates your account.</p>
+<div class="divider">or use email</div>
+</section>
+<p id="google-note" class="muted" role="status"></p>
+<p id="message" role="status" aria-live="polite"></p>
+<form id="login">
+<label for="identifier">Email or username</label>
+<input id="identifier" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="254">
+<label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128">
+<button>Sign in</button>
+<details id="manual">
+<summary>Forgot your password?</summary>
+<p>Check your browser’s saved passwords for resonant.lat. If you still need help, contact Manuel directly. Email resets aren’t available yet. Never share your password.</p>
+</details>
+<button hidden type="button" id="forgot" class="link">Forgot your password?</button>
+</form>
 <form hidden id="request">
 <label for="recovery-email">Account email</label>
 <input id="recovery-email" name="email" required type="email" autocomplete="email" maxlength="254">
@@ -15,4 +44,26 @@
 <input id="confirmation" type="password" autocomplete="new-password" required minlength="12" maxlength="128">
 <button>Reset password</button>
 </form>
-<form id="signup" hidden><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required maxlength="254"><label for="username">Username</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[a-zA-Z0-9_]{3,24}" required maxlength="24"><small>3–24 letters, numbers or underscores.</small><label for="new-password">Password</label><input id="new-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128"><small>At least 12 characters. Your browser can save it for you.</small><button>Create account</button></form><div id="google" aria-label="Google sign-in"></div><p id="google-note" class="muted"></p><p id="message" role="status" aria-live="polite"></p><details><summary>About this private test</summary><p>The music and analysis are shared. Playlists, PlaylistIQ results and listening history belong to your account. The owner can see usage totals, listening time and app click/navigation events to improve Resonant. Detailed usage events expire after 90 days. We do not record passwords, keystrokes or other browsing activity.</p></details></main></body></html>
+
+<form id="signup" hidden>
+<label for="email">Email</label>
+<input id="email" name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="254">
+<label for="new-password">Password</label>
+<input id="new-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128">
+<small>At least 12 characters. Your browser can save it for you.</small>
+<button>Create account</button>
+</form>
+<nav aria-label="Account access">
+<button type="button" id="show-login" class="link" hidden>Back to sign in</button>
+<button type="button" id="show-signup" class="link">Create account</button>
+</nav>
+<footer>
+<p>Private trial · The owner sees listening totals and how you use Resonant.</p>
+<details><summary>How we use your data</summary>
+<p>Google signs you in or creates an account on your first visit. We store your Google account ID and email for account access. We assign a username automatically.</p>
+<p>The library is shared. Playlists, PlaylistIQ results and listening history belong to your account. The owner can compare signup methods, listening totals, feature use and return visits to improve Resonant. Sign-in attempts are counted by method and outcome. Detailed app clicks and navigation expire after 90 days. We exclude passwords, typed text, Google credentials and browsing elsewhere from analytics.</p>
+</details>
+</footer>
+</main>
+</body>
+</html>

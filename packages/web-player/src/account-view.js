@@ -3,9 +3,77 @@ import {spectrumMotion,setSpectrumMotion} from './spectrum-preference.js';
 import {clearHostedPrivateCaches} from './account-storage.js';
 export async function showAccount({cloud,profile,player,openDialog}){
  const user=cloud?.user;
- openDialog('Your account',`<p>${user?`Signed in as <strong>${esc(user.username)}</strong><br>${esc(user.email)}`:'Local preview'}</p><h3>Spectrum animation</h3><label><select id="spectrum-motion" class="text-input"><option value="full" ${spectrumMotion()==='full'?'selected':''}>Full animation</option><option value="system" ${spectrumMotion()==='system'?'selected':''}>Follow device Reduce Motion</option></select></label><p class="muted">Full animation keeps the music visualization smooth even with Reduce Motion enabled. Other interface motion still follows your device setting.</p><div id="link-google"></div><p id="google-link-message" class="muted"></p><h3>Your data</h3><p>Your playlists, PlaylistIQ results and listening history are private to your account. All testers share the music and its analysis.</p><p class="muted">During this test, the owner sees listening totals, feature use and app navigation/click events. Detailed events expire after 90 days. No passwords, keystrokes, typed prompts or other browsing are included in click tracking.</p>${user?.role==='owner'?'<button class="button secondary" id="open-analytics">Testing analytics</button>':''}${user?'<button class="button secondary" id="sign-out">Sign out</button>':''}<p id="account-message" role="status"></p>`);
- if(user)void(async()=>{try{const c=await cloud.fetchJSON('/api/auth/config');if(!c.googleClientId)return;const render=()=>{if(!document.querySelector('#link-google'))return;google.accounts.id.initialize({client_id:c.googleClientId,nonce:c.nonce,auto_select:false,callback:async({credential})=>{try{await cloud.fetchJSON('/api/session/link-google',{method:'POST',headers:{'Content-Type':'application/json','X-Resonant-CSRF':cloud.csrf},body:JSON.stringify({credential})});document.querySelector('#google-link-message').textContent='Google is linked. You can sign in either way.';}catch(e){document.querySelector('#google-link-message').textContent=e.message;}}});google.accounts.id.renderButton(document.querySelector('#link-google'),{theme:'outline',size:'large',text:'continue_with'});};if(globalThis.google?.accounts)render();else{const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.onload=render;document.head.append(script);}}catch{}})();
+ openDialog('Your account',`<p>${user?`Signed in as <strong>${esc(user.username)}</strong><br>${esc(user.email)}`:'Local preview'}</p><h3>Spectrum animation</h3><label><select id="spectrum-motion" class="text-input"><option value="full" ${spectrumMotion()==='full'?'selected':''}>Full animation</option><option value="system" ${spectrumMotion()==='system'?'selected':''}>Follow device Reduce Motion</option></select></label><p class="muted">Full animation keeps the music visualization smooth even with Reduce Motion enabled. Other interface motion still follows your device setting.</p><div id="link-google"></div><p role="status" id="google-link-message" class="muted"></p><h3>Your data</h3><p>Your playlists, PlaylistIQ results and listening history are private to your account. All testers share the music and its analysis.</p><p class="muted">During this test, the owner sees sign-in counts, signup methods, return visits, listening totals, feature use and app navigation/click events. Detailed events expire after 90 days. No passwords, keystrokes, typed prompts or other browsing are included in click tracking.</p>${user?.role==='owner'?'<button class="button secondary" id="open-analytics">Testing analytics</button>':''}${user?'<button class="button secondary" id="sign-out">Sign out</button>':''}<p id="account-message" role="status"></p>`);
+ if(user&&!location.hostname.endsWith('.cloudfront.net'))googleSettings(cloud);
  document.querySelector('#spectrum-motion').onchange=e=>setSpectrumMotion(e.target.value);
  const logout=document.querySelector('#sign-out');if(logout)logout.onclick=async()=>{logout.disabled=true;try{player.clear();await profile.sync();await cloud.fetchJSON('/api/session/logout',{method:'POST',headers:{'Content-Type':'application/json','X-Resonant-CSRF':cloud.csrf},body:'{}'});clearHostedPrivateCaches(localStorage);sessionStorage.clear();localStorage.setItem('resonant:account-change',crypto.randomUUID());location.replace('/login/index.html');}catch(e){document.querySelector('#account-message').textContent=e.message;logout.disabled=false;}};
- const admin=document.querySelector('#open-analytics');if(admin)admin.onclick=async()=>{admin.disabled=true;try{const data=await cloud.fetchJSON('/api/admin/analytics');openDialog('Testing analytics',`<p>${data.totals.users} accounts · ${(data.totals.seconds/3600).toFixed(2)} hours listened · ${data.totals.prompts} PlaylistIQ requests</p><p class="muted">Event counts cover the latest 1,000 retained events per user (up to 90 days). Listening totals are cumulative.</p>${data.users.map(u=>`<section><h3>${esc(u.username)} ${u.role==='owner'?'· owner':''}</h3><p>${(u.seconds/60).toFixed(1)} minutes · ${u.starts} starts · ${u.qualified} qualified plays · ${u.completed} completions · ${u.skipped} early skips · ${u.playlists} playlists · ${u.prompts} requests</p>${u.truncated?'<p>Event sample limit reached.</p>':''}<details><summary>Feature use (${u.events} events)</summary>${Object.entries(u.eventCounts).map(([key,n])=>`<p>${esc(key)}: ${n}</p>`).join('')||'<p>No events yet.</p>'}</details><details><summary>Recent navigation and clicks</summary><ol>${u.recentPath.map(e=>`<li><small>${esc(new Date(e.at).toLocaleString())} · session ${esc(e.session.slice(0,6))}</small><br>${esc(e.view)} → ${esc(e.action)} (${esc(e.type)})</li>`).join('')||'<li>No events yet.</li>'}</ol></details></section>`).join('')}`);}catch(e){document.querySelector('#account-message').textContent=e.message;admin.disabled=false;}};
+ const admin=document.querySelector('#open-analytics');if(admin)admin.onclick=async()=>{admin.disabled=true;try{const data=await cloud.fetchJSON('/api/admin/analytics');openDialog('Testing analytics',`<p>${data.totals.users} accounts · ${(data.totals.seconds/3600).toFixed(2)} hours listened · ${data.totals.prompts} PlaylistIQ requests</p>${accessReport(data)}<p class="muted">Event counts cover the latest 1,000 retained events per user (up to 90 days). Listening totals are cumulative.</p>${data.users.map(u=>`<section><h3>${esc(u.username)} ${u.role==='owner'?'· owner':''}</h3><p>${(u.seconds/60).toFixed(1)} minutes · ${u.starts} starts · ${u.qualified} qualified plays · ${u.completed} completions · ${u.skipped} early skips · ${u.playlists} playlists · ${u.prompts} requests</p>${u.truncated?'<p>Event sample limit reached.</p>':''}<details><summary>Feature use (${u.events} events)</summary>${Object.entries(u.eventCounts).map(([key,n])=>`<p>${esc(key)}: ${n}</p>`).join('')||'<p>No events yet.</p>'}</details><details><summary>Recent navigation and clicks</summary><ol>${u.recentPath.map(e=>`<li><small>${esc(new Date(e.at).toLocaleString())} · session ${esc(e.session.slice(0,6))}</small><br>${esc(e.view)} → ${esc(e.action)} (${esc(e.type)})</li>`).join('')||'<li>No events yet.</li>'}</ol></details></section>`).join('')}`);}catch(e){document.querySelector('#account-message').textContent=e.message;admin.disabled=false;}};
+}
+
+function accessReport(data){
+ if(!data.access)return '';
+ const {google,signup,password}=data.access;
+ const summary=(name,n)=>{
+  const created=n.created??0,signedIn=n.signedIn??0,conflicts=n.conflict??0;
+  const attempts=created+signedIn+n.failed+conflicts;
+  return `<p><strong>${name}</strong> · ${created+signedIn}/${attempts} successful · ${n.failed} failed${conflicts?' · '+conflicts+' existing accounts':''}</p>`;
+ };
+ return `<h3>Sign-in results</h3>
+ <p class="muted">Today and the previous six UTC days. Counts submitted attempts after rate limits. Dismissed Google prompts aren’t counted.</p>
+ ${summary('Google',google)}${summary('Email signup',signup)}${summary('Password sign-in',password)}
+ <p>New accounts · ${google.created} Google · ${signup.created} email</p>
+ <h3>What listeners do after signup</h3>
+ <p class="muted">Cumulative outcomes by original signup method. Return visits require activity on two or more UTC dates in the last seven days, based on the retained event sample. Owner accounts excluded.</p>
+ ${data.activation.filter(g=>g.listeners).map(g=>`<p><strong>${({google:'Google',email:'Email',unknown:'Earlier accounts'})[g.method]}</strong> · ${g.listeners} listeners<br>${g.played} with a qualified play · ${g.searched} used PlaylistIQ · ${g.saved} have a playlist · ${g.returned} returned</p>`).join('')}`;
+}
+
+function googleSettings(cloud){
+ const target=document.querySelector('#link-google'),message=document.querySelector('#google-link-message');
+ if(cloud.user.googleLinked){
+  message.textContent='Google sign-in is connected.';
+  return;
+ }
+ // Load the third-party script only when a listener chooses to link.
+ const trigger=document.createElement('button');
+ trigger.className='button secondary';
+ trigger.textContent='Link Google';
+ target.append(trigger);
+ trigger.onclick=async()=>{
+  trigger.disabled=true;
+  message.textContent='Choose the Google account that matches your email.';
+  try{
+   const config=await cloud.fetchJSON('/api/auth/config');
+   if(!config.googleClientId)throw Error();
+   if(!globalThis.google?.accounts?.id)await new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='https://accounts.google.com/gsi/client';
+    script.onload=resolve;
+    script.onerror=reject;
+    document.head.append(script);
+   });
+   if(!target.isConnected)return;
+   google.accounts.id.initialize({client_id:config.googleClientId,nonce:config.nonce,auto_select:false,
+    callback:async({credential})=>{
+     if(!target.isConnected||target.inert)return;
+     target.inert=true;
+     try{
+      await cloud.fetchJSON('/api/session/link-google',{method:'POST',headers:{'Content-Type':'application/json','X-Resonant-CSRF':cloud.csrf},body:JSON.stringify({credential})});
+      target.replaceChildren();
+      message.textContent='Google is linked. You can now sign in either way.';
+      cloud.user.googleLinked=true;
+     }catch(error){
+      target.replaceChildren(trigger);
+      trigger.disabled=false;
+      message.textContent=error.message;
+     }finally{target.inert=false;}
+    }
+   });
+   target.replaceChildren();
+   google.accounts.id.renderButton(target,{theme:'outline',size:'large',text:'continue_with'});
+  }catch{
+   target.replaceChildren(trigger);
+   trigger.disabled=false;
+   message.textContent='Google is unavailable. Please try again later.';
+  }
+ };
 }

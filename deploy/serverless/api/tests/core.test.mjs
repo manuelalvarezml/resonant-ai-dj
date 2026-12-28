@@ -13,7 +13,14 @@ class DB{
  async delete(pk){this.rows.delete(pk);}
  async update(Key,update,condition,names,values){
   const row=this.rows.get(Key.pk)??{...Key};
-  if(update.includes('#n')){if((row.count??0)>=values[':limit'])throw conditional();row.count=(row.count??0)+1;row.ttl=values[':ttl'];}
+  if(names?.['#metric']){
+   const metric=names['#metric'];
+   row[metric]=(row[metric]??0)+1;
+   row.ttl=values[':expiry'];
+  }else if(names?.['#used']){
+   if(row.used||!(row.ttl>values[':now']))throw conditional();
+   row.used=true;
+  }else if(update.includes('#n')){if((row.count??0)>=values[':limit'])throw conditional();row.count=(row.count??0)+1;row.ttl=values[':ttl'];}
   else if(update.includes('expires')){if(row.expires<=values[':now'])throw conditional();row.expires=row.ttl=values[':expiry'];}
   else if(values[':queued']){if(row.status!==values[':dispatching'])throw conditional();row.status=values[':queued'];}
   else{if(!['dispatching','queued','running'].includes(row.status)||row.deadline>values[':now'])throw conditional();row.status=values[':s'];}
@@ -21,16 +28,16 @@ class DB{
  }
  async transact(ops){
   for(const op of ops){if(op.Put&&this.rows.has(op.Put.Item.pk))throw conditional();if(op.Update){const u=op.Update,r=this.rows.get(u.Key.pk),v=u.ExpressionAttributeValues;if(v[':limit']&&(r?.count??0)>=v[':limit'])throw conditional();if(v[':id']&&(v[':old']?r?.jobId!==v[':old']:r?.jobId))throw conditional();}}
-  for(const op of ops){if(op.Put)this.rows.set(op.Put.Item.pk,structuredClone(op.Put.Item));else{const u=op.Update,r=this.rows.get(u.Key.pk)??{...u.Key},v=u.ExpressionAttributeValues;if(v[':id'])Object.assign(r,{jobId:v[':id'],deadline:v[':deadline']});else Object.assign(r,{count:(r.count??0)+1,ttl:v[':ttl']});this.rows.set(r.pk,r);}}
+  for(const op of ops){if(op.Put)this.rows.set(op.Put.Item.pk,structuredClone(op.Put.Item));else{const u=op.Update,r=this.rows.get(u.Key.pk)??{...u.Key},v=u.ExpressionAttributeValues;if(v[':sub'])r.googleSub=v[':sub'];else if(v[':id'])Object.assign(r,{jobId:v[':id'],deadline:v[':deadline']});else Object.assign(r,{count:(r.count??0)+1,ttl:v[':ttl']});this.rows.set(r.pk,r);}}
  }
 }
-async function harness({send,additionalOrigins=[]}={}){
+async function harness({send,googleKeys,additionalOrigins=[]}={}){
  const db=new DB(),store=new Map(),events=[],secret={originSecret:'o'.repeat(40),signingKey:key.privateKey};
  for(const name of ['listener','other']){db.rows.set('USER#'+name,{pk:'USER#'+name,sk:'META',id:name,username:name,email:name+'@example.com',role:'listener',passwordHash:await hashPassword('listener-password')});db.rows.set(identityKey('username',name),{userId:name});}
  const config={additionalOrigins,releaseId:'a'.repeat(64),origin:'https://example.cloudfront.net',keyPairId:'KFIXTURE',tracks:[{id:'one',sha256:'b'.repeat(64)}]};
  db.rows.set('CONFIG#ACTIVE',{enabled:true,releaseId:config.releaseId});
  let now=2000000000;
- const handler=createHandler({db,config,secrets:async()=>secret,now:()=>now,dispatch:async e=>{events.push(e);if(send)await send(e);},objects:{async immutableRequest(k,r,digest){if(store.has(k)&&sha(canonical(store.get(k)))!==digest)throw Object.assign(Error('conflict'),{status:409});store.set(k,structuredClone(r));},resultUrl:async k=>'https://state.s3.us-east-2.amazonaws.com/'+k}});
+ const handler=createHandler({db,config,googleKeys,secrets:async()=>secret,now:()=>now,dispatch:async e=>{events.push(e);if(send)await send(e);},objects:{async immutableRequest(k,r,digest){if(store.has(k)&&sha(canonical(store.get(k)))!==digest)throw Object.assign(Error('conflict'),{status:409});store.set(k,structuredClone(r));},resultUrl:async k=>'https://state.s3.us-east-2.amazonaws.com/'+k}});
  const event=(path,method='GET',body,cookie,csrf)=>({rawPath:path,requestContext:{http:{method,sourceIp:'192.0.2.1'}},headers:{'x-resonant-user':'listener','x-resonant-origin':secret.originSecret,origin:config.origin,'content-type':'application/json',...(csrf?{'x-resonant-csrf':csrf}:{})},cookies:cookie?[cookie]:[],body:body?JSON.stringify(body):undefined});
  const login=await handler(event('/api/session/login','POST',{identifier:'listener',password:'listener-password'}));assert.equal(login.statusCode,200);
  const cookie=login.cookies[0].split(';')[0],csrf=JSON.parse(login.body).csrf;
@@ -90,4 +97,60 @@ test('deck timing projects only mix cues and gain for active owner jobs in this 
   h.db.rows.set('MIX#'+id,{...job,...change});
   assert.equal((await request()).statusCode,404);
  }
+});
+
+test('explicit Google signup, single-use nonce, returning subject, and verified linking preserve accounts',async()=>{
+ const {SignJWT,createLocalJWKSet,exportJWK}=await import('jose');
+ const googleKeys=createLocalJWKSet({keys:[await exportJWK(key.publicKey)]});
+ const h=await harness({googleKeys});
+ h.db.rows.set('AUTH#CONFIG',{googleClientId:'fixture'});
+ h.db.rows.set(identityKey('email','listener@example.com'),{userId:'listener'});
+ h.db.rows.get('USER#listener').googleSub=null;
+ async function challenge(sub,email){
+  const response=await h.handler(h.event('/api/auth/config'));
+  const {nonce}=JSON.parse(response.body);
+  const credential=await new SignJWT({nonce,sub,email,email_verified:true})
+   .setProtectedHeader({alg:'RS256'}).setIssuer('https://accounts.google.com')
+   .setAudience('fixture').setIssuedAt().setExpirationTime('5m').sign(key.privateKey);
+  const cookie=response.cookies[0].split(';')[0];
+  return (link=false,csrf=h.csrf)=>h.handler(h.event('/api/session/'+(link?'link-google':'google'),
+   'POST',{credential,role:'owner',username:'ignored!'},cookie+(link?'; '+h.cookie:''),csrf));
+ }
+ const first=await challenge('g1','one@example.com');
+ const result=await first();
+ assert.equal(result.statusCode,200);
+ const user=JSON.parse(result.body).user;
+ assert.match(user.username,/^dj_[a-f0-9]{12}$/);
+ assert.equal(user.googleLinked,true);
+ assert.equal(user.role,'listener');
+ assert.equal((await first()).statusCode,401);
+ const returning=await (await challenge('g1','different@example.com'))();
+ assert.equal(JSON.parse(returning.body).user.id,user.id);
+ const same=()=>challenge('g2','listener@example.com');
+ const conflict=await (await same())();
+ assert.equal(conflict.statusCode,409);
+ assert.equal(JSON.parse(conflict.body).code,'existing_account');
+ assert.equal(await h.db.get(identityKey('google','g2')),undefined);
+ assert.equal((await (await same())(true,'wrong')).statusCode,403);
+ assert.equal((await (await challenge('g3','wrong@example.com'))(true)).statusCode,400);
+ assert.equal((await (await same())(true)).statusCode,200);
+ assert.equal(JSON.parse((await (await same())()).body).user.id,'listener');
+ const expired=await same();
+ h.advance(601);
+ assert.equal((await expired()).statusCode,401);
+ assert.equal((await h.db.get('ACCOUNTS#COUNT')).count,1);
+ const counts=[...h.db.rows.values()].find(row=>row.pk?.startsWith('ACCESS#'));
+ assert.equal(counts.google_created,1);
+ assert.equal(counts.google_signedIn,2);
+ assert.equal(counts.google_conflict,1);
+ assert.doesNotMatch(JSON.stringify(counts),/@|listener|credential/);
+});
+
+test('email signup needs no username and access counter outages do not block sessions',async()=>{
+ const h=await harness();
+ const update=h.db.update.bind(h.db);
+ h.db.update=(key,...rest)=>{if(key.pk.startsWith('ACCESS#'))throw Error('offline');return update(key,...rest);};
+ const result=await h.handler(h.event('/api/session/signup','POST',{email:'x@example.com',password:'a-long-test-password'}));
+ assert.equal(result.statusCode,200);
+ assert.match(JSON.parse(result.body).user.username,/^dj_[a-f0-9]{12}$/);
 });
