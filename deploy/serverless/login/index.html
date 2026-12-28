@@ -12,14 +12,28 @@
 <main>
 <header><span class="mark" aria-hidden="true">▂▅█▃▆▂</span> RESONANT</header>
 <h1 id="title">Sign in or join</h1>
-<section id="provider" hidden>
+<section id="provider">
 <div id="google" aria-label="Google sign-in"></div>
-<p class="muted">New here? Google creates your account.</p>
+
 <div class="divider">or use email</div>
 </section>
 <p id="google-note" class="muted" role="status"></p>
 <p id="message" role="status" aria-live="polite"></p>
-<form id="login">
+<form id="start">
+<label for="address">Email</label>
+<input id="address" type="email" autocomplete="email" name="email" autocapitalize="none" spellcheck="false" required maxlength="254">
+<button id="send-code">Email me a code</button>
+<p class="muted">New here? We’ll create your account when you sign in.</p>
+</form>
+<form id="verify" hidden>
+<p id="destination"></p>
+<label for="code">6-digit code</label>
+<input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" enterkeyhint="go" name="code" pattern="[0-9]{6}" required aria-describedby="expires">
+<small id="expires">Use the latest code within 10 minutes.</small>
+<button>Continue</button>
+<button type="button" class="link" id="resend">Resend code</button>
+</form>
+<form id="login" hidden>
 <label for="identifier">Email or username</label>
 <input id="identifier" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="254">
 <label for="password">Password</label>
@@ -51,17 +65,18 @@
 <label for="new-password">Password</label>
 <input id="new-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128">
 <small>At least 12 characters. Your browser can save it for you.</small>
-<button>Create account</button>
+<button>Verify email</button>
 </form>
 <nav aria-label="Account access">
-<button type="button" id="show-login" class="link" hidden>Back to sign in</button>
-<button type="button" id="show-signup" class="link">Create account</button>
+<button type="button" id="show-start" class="link" hidden>Back to sign in</button>
+<button type="button" id="show-login" class="link">Use a password</button>
+<button type="button" id="show-signup" class="link" hidden>Create an account with a password</button>
 </nav>
 <footer>
 <p>Private trial · The owner sees listening totals and how you use Resonant.</p>
 <details><summary>How we use your data</summary>
-<p>Google signs you in or creates an account on your first visit. We store your Google account ID and email for account access. We assign a username automatically.</p>
-<p>The library is shared. Playlists, PlaylistIQ results and listening history belong to your account. The owner can compare signup methods, listening totals, feature use and return visits to improve Resonant. Sign-in attempts are counted by method and outcome. Detailed app clicks and navigation expire after 90 days. We exclude passwords, typed text, Google credentials and browsing elsewhere from analytics.</p>
+<p>We use your email for account access. Google or an email code can create an account on your first visit. We store your Google account ID and email for account access. We assign a username automatically.</p>
+<p>A 30-minute first-party cookie counts sign-in visits. For new listeners we measure the time to first playback, playlist creation and repeat visits for up to 30 days. The library is shared. Playlists, PlaylistIQ results and listening history belong to your account. The owner can compare signup methods, listening totals, feature use and return visits to improve Resonant. Sign-in attempts are counted by method and outcome. Detailed app clicks and navigation expire after 90 days. We exclude codes, passwords, typed text, Google credentials and browsing elsewhere from analytics.</p>
 </details>
 </footer>
 </main>

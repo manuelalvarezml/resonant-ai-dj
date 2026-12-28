@@ -3,7 +3,7 @@ export function listenedDelta({position,previousPosition,elapsed,playing,seeking
  const delta=position-previousPosition;return playing&&!seeking&&delta>0&&delta<=Math.max(1,elapsed*1.5+.25)?Math.min(delta,elapsed+.25):0;
 }
 export function attachListeningStats(player,profile,{clock=()=>performance.now()}={}){
- let visit=null;
+ let visit=null,reportedSong=false;
  const flush=(finish=false,ended=false)=>{
   if(!visit)return;const qualified=visit.seconds>=Math.min(30,visit.duration/2),completed=ended&&visit.seconds>=visit.duration*.8;
   const delta=Math.max(0,visit.seconds-visit.sent),qual=qualified&&!visit.qualified?1:0;
@@ -14,7 +14,11 @@ export function attachListeningStats(player,profile,{clock=()=>performance.now()
  };
  const sample=()=>{
   const audio=player.audio,t=clock();
-  if(visit){visit.seconds+=listenedDelta({position:audio.currentTime||0,previousPosition:visit.position,elapsed:(t-visit.time)/1000,playing:player.status==='playing'&&!audio.paused,seeking:audio.seeking});visit.position=audio.currentTime||0;visit.time=t;if(visit.seconds-visit.sent>=30)flush();}
+  if(visit){visit.seconds+=listenedDelta({position:audio.currentTime||0,previousPosition:visit.position,elapsed:(t-visit.time)/1000,playing:player.status==='playing'&&!audio.paused,seeking:audio.seeking});visit.position=audio.currentTime||0;visit.time=t;if(!reportedSong&&visit.seconds>0&&!visit.id.startsWith('mix:')&&visit.id!=='mix-house-example'){
+   // Preserve the first positive sample before a fast playlist save.
+   reportedSong=true;
+   flush();
+  }else if(visit.seconds-visit.sent>=30)flush();}
  };
  player.addEventListener('change',()=>{
   if(visit&&(visit.number!==player.listeningVisit||visit.id!==player.current?.id))flush(true);

@@ -66,3 +66,23 @@ Google uses the web client for the exact HTTPS origin, with a popup callback and
 - Run the API tests and deploy/serverless/tests/login.browser.cjs. Signed fixture tokens and a simulated client exercise first use, replay, expiry, conflicts, linking and email fallback. A real consent and return visit require a Google account.
 
 See [Google web setup](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid) and [the basic sign-in exception in Google’s audience guide](https://support.google.com/cloud/answer/15549945).
+
+## 2026-12-28 · Passwordless email and the sign-in funnel
+
+This section supersedes the earlier password signup and measurement descriptions. Google and email codes share the opening screen. Existing password access, username login, recovery and explicit Google linking remain available. A new password signup also requires email verification. Verification signs existing accounts in without changing their password, role, Google subject or original signup method. A new email creates a listener only after successful verification. The ten-account limit remains.
+
+The login endpoint handles request-code and verify-code using the same origin and throttling rules as password access. Package funnel.mjs alongside the other API modules. Use the existing verified SES sender and its current permissions. Send only on a user request. No additional Google permissions or analytics provider are needed.
+
+- The six-digit code expires after ten minutes and allows five wrong guesses. A random HttpOnly browser challenge and a keyed digest bind it to one mailbox and browser. Conditional writes enforce single use, including concurrent verification. Sending a replacement invalidates the previous code. The browser accepts leading zeros, paste and one-time-code autofill.
+- Allow one send per minute, six per UTC hour per normalized mailbox, and 100 per UTC day across this private trial. The existing per-source login throttle also applies. Re-requesting in the same browser during cooldown resumes the outstanding challenge. A successful SES response means accepted for sending. Actual inbox delivery can differ.
+- No codes or passwords enter telemetry or persistent browser storage. The login page discloses first-party measurement. There is no cross-site identifier.
+
+### Reading Account → Testing analytics
+
+The funnel begins when the sign-in page requests configuration. One opaque cookie groups reloads for up to 30 minutes and clears on sign-in. Recovery and account settings configuration requests do not count. Daily counters count a first submission and first successful authentication once per visit. Provider dismissals before the credential callback have no submission. People already signed in bypass this page. Test and owner visits can affect these entry counts.
+
+New listener accounts attributed to these visits start a separate 30-UTC-date cohort. A first song requires positive observed progress in a saved listen operation. Rendered mixes and zero-second starts are excluded. A playlist must be newly saved after the play, including one created from PlaylistIQ. A later deletion leaves that creation milestone intact. A return requires a subsequent player visit after playlist creation and at least 24 hours after signup. An app open or resuming after 30 minutes hidden emits a visit. Separate any-order counts show listeners who take a different path.
+
+Day 1–7 retention uses a return between 24 and 192 hours after signup. The denominator includes only accounts with eight full days of observation. All times use server receipt, so offline synchronization and batching can delay measured playback. The dashboard excludes expired cohorts independently of physical TTL cleanup. Measurement is best effort. Existing accounts keep their original activity history and are never backfilled as new signups.
+
+For verification run the API suite including tests/funnel.test.mjs, the web profile tests and deploy/serverless/tests/login.browser.cjs. The simulated clock covers a midnight boundary, duplicate visits, incorrect step order, retention eligibility and expiry.

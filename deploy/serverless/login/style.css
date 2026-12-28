@@ -26,3 +26,12 @@ small{display:block;margin:-8px 0 20px}
 summary{cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 #manual{margin:16px 0;text-align:center}
 footer p{margin:10px 0}
+#start p{text-align:center;margin:12px 0}
+#code{letter-spacing:.3em;font-size:24px;text-align:center;font-variant-numeric:tabular-nums}
+#destination{overflow-wrap:anywhere;font-size:14px}
+#resend:disabled{cursor:default;text-decoration:none}
+#provider{min-height:84px}
+#google:empty{background:#f4f4f4;border-radius:4px}
+#message[data-progress=true]{color:#555}
+input[readonly]{background:#eee}
+@media(max-width:380px){main{padding:18px}h1{margin:18px 0}}

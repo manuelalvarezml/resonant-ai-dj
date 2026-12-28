@@ -27,17 +27,17 @@ class DB{
   this.rows.set(Key.pk,row);
  }
  async transact(ops){
-  for(const op of ops){if(op.Put&&this.rows.has(op.Put.Item.pk))throw conditional();if(op.Update){const u=op.Update,r=this.rows.get(u.Key.pk),v=u.ExpressionAttributeValues;if(v[':limit']&&(r?.count??0)>=v[':limit'])throw conditional();if(v[':id']&&(v[':old']?r?.jobId!==v[':old']:r?.jobId))throw conditional();}}
-  for(const op of ops){if(op.Put)this.rows.set(op.Put.Item.pk,structuredClone(op.Put.Item));else{const u=op.Update,r=this.rows.get(u.Key.pk)??{...u.Key},v=u.ExpressionAttributeValues;if(v[':sub'])r.googleSub=v[':sub'];else if(v[':id'])Object.assign(r,{jobId:v[':id'],deadline:v[':deadline']});else Object.assign(r,{count:(r.count??0)+1,ttl:v[':ttl']});this.rows.set(r.pk,r);}}
+  for(const op of ops){if(op.Put&&this.rows.has(op.Put.Item.pk))throw conditional();if(op.Update){const u=op.Update,r=this.rows.get(u.Key.pk),v=u.ExpressionAttributeValues;if(v[':binding']&&(!r||r.binding!==v[':binding']||r.ttl<=v[':now']||r.tries>=5||(v[':proof']&&r.proof!==v[':proof'])))throw conditional();if(v[':limit']&&(r?.count??0)>=v[':limit'])throw conditional();if(v[':id']&&(v[':old']?r?.jobId!==v[':old']:r?.jobId))throw conditional();}}
+  for(const op of ops){if(op.Put)this.rows.set(op.Put.Item.pk,structuredClone(op.Put.Item));else{const u=op.Update,r=this.rows.get(u.Key.pk)??{...u.Key},v=u.ExpressionAttributeValues;if(v[':binding'])r.tries=v[':proof']?5:r.tries+1;else if(v[':sub'])r.googleSub=v[':sub'];else if(v[':id'])Object.assign(r,{jobId:v[':id'],deadline:v[':deadline']});else Object.assign(r,{count:(r.count??0)+1,ttl:v[':ttl']});this.rows.set(r.pk,r);}}
  }
 }
-async function harness({send,googleKeys,additionalOrigins=[]}={}){
+async function harness({send,sendCode,googleKeys,additionalOrigins=[]}={}){
  const db=new DB(),store=new Map(),events=[],secret={originSecret:'o'.repeat(40),signingKey:key.privateKey};
  for(const name of ['listener','other']){db.rows.set('USER#'+name,{pk:'USER#'+name,sk:'META',id:name,username:name,email:name+'@example.com',role:'listener',passwordHash:await hashPassword('listener-password')});db.rows.set(identityKey('username',name),{userId:name});}
  const config={additionalOrigins,releaseId:'a'.repeat(64),origin:'https://example.cloudfront.net',keyPairId:'KFIXTURE',tracks:[{id:'one',sha256:'b'.repeat(64)}]};
  db.rows.set('CONFIG#ACTIVE',{enabled:true,releaseId:config.releaseId});
  let now=2000000000;
- const handler=createHandler({db,config,googleKeys,secrets:async()=>secret,now:()=>now,dispatch:async e=>{events.push(e);if(send)await send(e);},objects:{async immutableRequest(k,r,digest){if(store.has(k)&&sha(canonical(store.get(k)))!==digest)throw Object.assign(Error('conflict'),{status:409});store.set(k,structuredClone(r));},resultUrl:async k=>'https://state.s3.us-east-2.amazonaws.com/'+k}});
+ const handler=createHandler({db,config,googleKeys,sendCode,mailAvailable:async()=>!!sendCode,secrets:async()=>secret,now:()=>now,dispatch:async e=>{events.push(e);if(send)await send(e);},objects:{async immutableRequest(k,r,digest){if(store.has(k)&&sha(canonical(store.get(k)))!==digest)throw Object.assign(Error('conflict'),{status:409});store.set(k,structuredClone(r));},resultUrl:async k=>'https://state.s3.us-east-2.amazonaws.com/'+k}});
  const event=(path,method='GET',body,cookie,csrf)=>({rawPath:path,requestContext:{http:{method,sourceIp:'192.0.2.1'}},headers:{'x-resonant-user':'listener','x-resonant-origin':secret.originSecret,origin:config.origin,'content-type':'application/json',...(csrf?{'x-resonant-csrf':csrf}:{})},cookies:cookie?[cookie]:[],body:body?JSON.stringify(body):undefined});
  const login=await handler(event('/api/session/login','POST',{identifier:'listener',password:'listener-password'}));assert.equal(login.statusCode,200);
  const cookie=login.cookies[0].split(';')[0],csrf=JSON.parse(login.body).csrf;
@@ -72,7 +72,26 @@ test('custom domain signs only its own allowed origin and rejects lookalikes',as
  const refresh=h.event('/api/session/refresh','POST',{},h.cookie,h.csrf);refresh.headers.origin='https://resonant.lat';assert.equal((await h.handler(refresh)).statusCode,200);
 });
 
-test('public signup ignores caller-supplied owner role and provider subject',async()=>{const h=await harness();const r=await h.handler(h.event('/api/session/signup','POST',{email:'new@example.com',username:'newtester',password:'new-password-123',role:'owner',googleSub:'forged'}));assert.equal(r.statusCode,200);const user=JSON.parse(r.body).user;assert.equal(user.role,'listener');assert.equal(h.db.rows.get('USER#'+user.id).googleSub,null);});
+async function issue(h,email){
+ const response=await h.handler(h.event('/api/session/login','POST',{action:'request-code',email}));
+ assert.equal(response.statusCode,202);
+ assert.match(response.cookies[0],/^__Host-resonant_code=.+Secure; HttpOnly; SameSite=Lax; Max-Age=600$/);
+ return response.cookies[0].split(';')[0];
+}
+test('public signup requires email proof and ignores caller-supplied owner role and provider subject',async()=>{
+ let code;
+ const h=await harness({sendCode:async(_,n)=>{code=n;}});
+ const signup={email:'new@example.com',username:'newtester',password:'new-password-123',role:'owner',googleSub:'forged',emailVerified:true};
+ assert.equal((await h.handler(h.event('/api/session/signup','POST',signup))).statusCode,400);
+ const cookie=await issue(h,signup.email);
+ const r=await h.handler(h.event('/api/session/signup','POST',{...signup,action:'verify-code',code},cookie));
+ assert.equal(r.statusCode,200);
+ const user=JSON.parse(r.body).user;
+ assert.equal(user.role,'listener');
+ assert.equal(h.db.rows.get('USER#'+user.id).googleSub,null);
+ const login=await h.handler(h.event('/api/session/login','POST',{identifier:signup.email,password:signup.password}));
+ assert.equal(JSON.parse(login.body).user.id,user.id);
+});
 test('legacy sessions and account-mismatched browser tabs cannot read private records',async()=>{const h=await harness();h.db.rows.set('SESSION#'+sha('a'.repeat(43)),{pk:'legacy',csrf:'legacy',expires:2000001000});assert.equal((await h.handler(h.event('/api/profile','GET',null,'__Host-resonant_session='+'a'.repeat(43)))).statusCode,401);const wrong=h.event('/api/profile','GET',null,h.cookie);wrong.headers['x-resonant-user']='other';assert.equal((await h.handler(wrong)).statusCode,401);delete wrong.headers['x-resonant-user'];assert.equal((await h.handler(wrong)).statusCode,401);});
 test('analytics are owner-only and do not expose prompt or playlist contents',async()=>{const h=await harness();assert.equal((await h.handler(h.event('/api/admin/analytics','GET',null,h.cookie))).statusCode,403);h.db.rows.get('USER#listener').role='owner';h.db.profilePage=async(pk,prefix)=>({items:pk==='USERS'?[{id:'listener',username:'listener',role:'owner'}]:prefix==='prompt#'?[{prompt:'DO NOT EXPOSE',trackIds:['one']}]:prefix==='state#'?[{kind:'playlist',name:'DO NOT EXPOSE',trackIds:['one']}]:[],cursor:null});const r=await h.handler(h.event('/api/admin/analytics','GET',null,h.cookie));assert.equal(r.statusCode,200);assert.doesNotMatch(r.body,/DO NOT EXPOSE/);assert.equal(JSON.parse(r.body).totals.prompts,1);});
 test('another session for the same account can recover its own PlaylistIQ job',async()=>{const h=await harness();const r=await h.handler(h.event('/api/playlist','POST',h.request(),h.cookie,h.csrf)),id=JSON.parse(r.body).id;const other=await h.handler(h.event('/api/session/login','POST',{identifier:'listener',password:'listener-password'}));assert.equal((await h.handler(h.event('/api/jobs/'+id,'GET',null,other.cookies[0].split(';')[0]))).statusCode,200);});
@@ -146,13 +165,29 @@ test('explicit Google signup, single-use nonce, returning subject, and verified 
  assert.doesNotMatch(JSON.stringify(counts),/@|listener|credential/);
 });
 
-test('email signup needs no username and access counter outages do not block sessions',async()=>{
- const h=await harness();
+test('passwordless signup needs no username and access counter outages do not block sessions',async()=>{
+ let code;
+ const h=await harness({sendCode:async(_,n)=>{code=n;}});
  const update=h.db.update.bind(h.db);
  h.db.update=(key,...rest)=>{if(key.pk.startsWith('ACCESS#'))throw Error('offline');return update(key,...rest);};
- const result=await h.handler(h.event('/api/session/signup','POST',{email:'x@example.com',password:'a-long-test-password'}));
+ const email='x@example.com',cookie=await issue(h,email);
+ const verify=()=>h.handler(h.event('/api/session/login','POST',{action:'verify-code',email,code},cookie));
+ const result=await verify();
  assert.equal(result.statusCode,200);
- assert.match(JSON.parse(result.body).user.username,/^dj_[a-f0-9]{12}$/);
+ const user=JSON.parse(result.body).user;
+ assert.match(user.username,/^dj_[a-f0-9]{12}$/);
+ assert.equal((await h.db.get('USER#'+user.id)).passwordHash,null);
+ assert.equal((await verify()).statusCode,400);
+});
+test('a verified code reopens an existing account without changing password or role',async()=>{
+ let code;
+ const h=await harness({sendCode:async(_,n)=>{code=n;}});
+ const email='listener@example.com';
+ h.db.rows.set(identityKey('email',email),{userId:'listener'});
+ const before=await h.db.get('USER#listener'),cookie=await issue(h,email);
+ const result=await h.handler(h.event('/api/session/login','POST',{action:'verify-code',email,code,role:'owner'},cookie));
+ assert.equal(JSON.parse(result.body).user.id,'listener');
+ assert.deepEqual(await h.db.get('USER#listener'),before);
 });
 
 test('authenticated mix routes enforce session, CSRF and ownership, and project loop timing only',async()=>{
