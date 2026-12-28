@@ -1,5 +1,12 @@
 # Staged web-player build
 
+## 2026-12-28 — Transition editing
+
+The 0.4.0 editor presents supported techniques beside the prompt. Revisit
+whether to hide the examples by default after testing how suggestions affect
+the language listeners use. Storytelling and track list changes remain future
+work. See [the current scope](WORK_LOG.md#2026-12-28--transition-editing).
+
 ## 2026-12-28 — Deck key and tempo
 
 Both decks show the Library key, original tempo and signed tempo change. See the [display checks](WORK_LOG.md#2026-12-28--deck-key-and-tempo).

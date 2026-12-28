@@ -900,3 +900,31 @@ For release, overlay only mix-timeline.js, mix-visualization.js and mix-visualiz
 The owner requested both key systems, original BPM and percentage adjustment on each deck without scrolling. The player uses the Library key selection, abbreviates major and minor, and uses the source tempo resolved by the mix timeline. Shift is the signed change in playback rate before display rounding. The existing tempo readout remains the mix BPM.
 
 Tests cover both key sources, missing values, positive, negative and zero shifts. Chrome preview compared both decks at all nine transitions against a saved ten-track mix and catalog. Short screen checks prompted tighter spacing. No audio, analysis or worker changes.
+
+## 2026-12-28 — Transition editing
+
+The 0.4.0 player shows **Edit transition** below the decks for a completed
+section mix when the account API marks it editable. Choose the numbered pair
+of tracks, play the transition, then type a request or select an example.
+The section list comes from the whole track, so a cue can start outside the
+current excerpt. Name the occurrence for repeated sections. A section named
+in a loop also sets that deck’s cue. The editor offers loop lengths of 1, 2,
+4 or 8 bars, one to eight extra repeats, loop removal, both cues, an 8, 16 or
+32 bar blend, bass timing and outgoing fade length.
+
+**Apply edit** submits the parent ID, transition number, prompt, release and
+request key. A tab saves a digest and key for retry after a lost acknowledgement.
+The new job gets its own row and playback. **Hear edit** starts four seconds
+before the change and **Previous version** brings the prior mix into view
+while it remains available. Older and unverified mixes stay playable.
+
+Each extra repeat revisits that source interval on a forward-moving deck
+clock. Peaks, beat markers, section seeks and loop highlighting all follow
+these intervals. The displayed bass and fade timing uses the rendered
+automation. Play transition includes any outgoing repeats before entry.
+
+Verification covered 29 playlist tests, 111 JavaScript syntax checks and the
+web build. A synthetic Chrome fixture exercised transition selection, an
+error and retry, revision history, audition, the repeat indicator and layout
+at 1190, 390 and 320 pixels. Those checks used mocked jobs and playback.
+Physical phone behavior and the musical result still need listening review.

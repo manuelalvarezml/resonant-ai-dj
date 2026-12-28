@@ -154,3 +154,50 @@ test('email signup needs no username and access counter outages do not block ses
  assert.equal(result.statusCode,200);
  assert.match(JSON.parse(result.body).user.username,/^dj_[a-f0-9]{12}$/);
 });
+
+test('authenticated mix routes enforce session, CSRF and ownership, and project loop timing only',async()=>{
+ const h=await harness(), id=randomUUID();
+ const job={id,owner:'listener',ttl:2000010000,releaseId:h.config.releaseId,status:'complete',
+  plan:{estimated_duration_s:42,segments:[{track_id:'one',loops:[{start_s:7,length_s:2,repeats:2,secret:'private'}]}],
+   transitions:[]}};
+ h.db.rows.set('MIX#'+id,job);
+ const timeline={...h.event('/api/mixes/'+id,'GET',null,h.cookie),queryStringParameters:{view:'timeline'}};
+ assert.deepEqual(JSON.parse((await h.handler(timeline)).body).segments[0].loops,[{start_s:7,length_s:2,repeats:2}]);
+ assert.equal((await h.handler(h.event('/api/mixes/'+id,'GET',null,h.cookie))).statusCode,200);
+ const edit={parentId:id,transition:1,prompt:'Blend over 8 bars.',releaseId:job.releaseId,idempotencyKey:randomUUID()};
+ assert.equal((await h.handler(h.event('/api/mixes','POST',edit))).statusCode,401);
+ assert.equal((await h.handler(h.event('/api/mixes','POST',edit,h.cookie))).statusCode,403);
+ const foreign=h.event('/api/mixes','POST',edit,h.cookie,h.csrf);
+ foreign.headers.origin='https://wrong.invalid';
+ assert.equal((await h.handler(foreign)).statusCode,403);
+ const manifest=h.event('/api/mixes/'+id+'/manifest','GET',null,h.cookie);
+ delete manifest.headers['x-resonant-user'];
+ job.owner='other';
+ assert.equal((await h.handler(manifest)).statusCode,404);
+ assert.equal((await h.handler(h.event('/api/mixes/'+id,'GET',null,h.cookie))).statusCode,404);
+});
+
+test('edit POST on the existing mix route dispatches one private job with immutable parent membership',async()=>{
+ const db=new DB(), id=randomUUID(), token='z'.repeat(43), events=[];
+ const config={origin:'https://example.invalid',tracks:[{id:'one'},{id:'two'}],mixEnabled:true,mixBuild:'build',releaseId:'release'};
+ db.rows.set('CONFIG#MIX',{enabled:true});
+ db.rows.set('SESSION#'+sha(token),{userId:'listener',expires:2000100000,csrf:'csrf'});
+ db.rows.set('USER#listener',{id:'listener'});
+ db.rows.set('MIX#'+id,{
+  id,owner:'listener',status:'complete',title:'Mix',ttl:2000100000,releaseId:'release',trackIds:['one','two'],
+  prefix:'private',verification:{hashes:{'mix.m4a':'a'.repeat(64)}},
+  plan:{engine:'section-eq-v1',segments:[{track_id:'one'},{track_id:'two'}],transitions:[{}]}
+ });
+ const handler=createHandler({db,config,secrets:async()=>({originSecret:'edge'}),now:()=>2000000000,dispatchMix:async event=>events.push(event)});
+ const reply=await handler({
+  rawPath:'/api/mixes',requestContext:{http:{method:'POST'}},cookies:['__Host-resonant_session='+token],
+  headers:{origin:config.origin,'content-type':'application/json','x-resonant-origin':'edge','x-resonant-user':'listener','x-resonant-csrf':'csrf'},
+  body:JSON.stringify({parentId:id,transition:1,prompt:'shorten the fade',idempotencyKey:randomUUID(),releaseId:'release'})
+ });
+ assert.equal(reply.statusCode,202);
+ assert.doesNotMatch(reply.body,/shorten the fade|private/);
+ const job=JSON.parse(reply.body);
+ assert.deepEqual(events,[{jobId:job.id,releaseId:'release'}]);
+ assert.equal(job.parentId,id);
+ assert.deepEqual(db.rows.get('MIX#'+job.id).trackIds,['one','two']);
+});

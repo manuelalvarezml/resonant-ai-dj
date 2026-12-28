@@ -11,6 +11,48 @@ def fade(direction, start, count):
     return f"afade=t={direction}:ss={start}:ns={count}"
 
 
+def loop_graph(filters, source, segment, size, rate, deck):
+    """Repeat measured phrases after stretching. Preserve the exact beat count.
+
+    Each extra copy borrows 5 ms before the loop IN and crossfades it
+    against the previous tail. The first downbeat stays on the grid.
+    """
+    for n, loop in enumerate(segment.get("loops", [])):
+        prefix = f"lp{deck}_{n}"
+        length = samples(loop["length_s"] / rate)
+        start = samples((loop["start_s"] - segment["start_s"]) / rate)
+        stop = start + length
+        handle = samples(0.005)
+        if start < 0 or stop > size + 1:
+            raise ValueError("Loop exceeds available source handles.")
+        repeats = loop["repeats"]
+        # Original up to OUT, additional copies, then continue past OUT.
+        # With a loop right on the entry cue borrow the handle AFTER
+        # the phrase instead. Overlap cancels the borrowed samples.
+        pre = min(handle, start)
+        post = handle - pre
+        if stop + post > size + 1:
+            raise ValueError("Loop exceeds available source handles.")
+        spans = [(0, stop + post)] + [(start - pre, stop + post)] * (repeats - 1)
+        spans.append((start - pre, size))
+        filters.append(
+            source
+            + f"asplit={len(spans)}"
+            + "".join(f"[{prefix}s{k}]" for k in range(len(spans)))
+        )
+        for k, (a, b) in enumerate(spans):
+            filters.append(
+                f"[{prefix}s{k}]atrim=start_sample={a}:end_sample={b},"
+                f"asetpts=N/SR/TB[{prefix}p{k}]"
+            )
+        source = f"[{prefix}p0]"
+        for k in range(1, len(spans)):
+            filters.append(source + f"[{prefix}p{k}]acrossfade=ns={handle}[{prefix}r{k}]")
+            source = f"[{prefix}r{k}]"
+        size += repeats * length
+    return source, size
+
+
 def compile_graph(source, plan):
     segments, joins = plan["segments"], plan["transitions"]
     if plan["engine"] != VERSION or len(joins) != len(segments) - 1:
@@ -18,12 +60,8 @@ def compile_graph(source, plan):
     for i, join in enumerate(joins):
         slower = min(s["target_bpm"] for s in segments[i : i + 2])
         bars = join["duration_bars"]
-        if bars not in (8, 16, 32) or samples(join["overlap_s"]) < phrase_samples(
-            bars, slower
-        ):
-            raise ValueError(
-                "Rendered overlap would be shorter than the declared phrase"
-            )
+        if bars not in (8, 16, 32) or samples(join["overlap_s"]) < phrase_samples(bars, slower):
+            raise ValueError("Rendered overlap would be shorter than the declared phrase")
     inputs, filters, parts = [], [], []
     for i, s in enumerate(segments):
         path = source / (s["track_id"] + ".mp3")
@@ -58,6 +96,11 @@ def compile_graph(source, plan):
                 "asetnsamples=n=4096:p=0",
             ]
         )
+        signal = f"[{i}:a:0]" + ",".join(chain) + ","
+        if s.get("loops"):
+            # Only the revised pair enters this branch.
+            filters.append(signal + f"anull[base{i}]")
+            signal, size = loop_graph(filters, f"[base{i}]", s, size, rate, i)
         low, channel = [], []
         head = tail = 0
         if i:
@@ -69,17 +112,11 @@ def compile_graph(source, plan):
             exit_cue = joins[i]
             tail = samples(exit_cue["overlap_s"])
             ramp = samples(exit_cue["ramp_s"])
-            low.append(
-                fade("out", size - tail + samples(exit_cue["swap_s"]) - ramp, ramp)
-            )
+            low.append(fade("out", size - tail + samples(exit_cue["swap_s"]) - ramp, ramp))
             hold = samples(exit_cue["hold_s"])
             channel.append(fade("out", size - tail + hold, tail - hold))
         # Run the crossover continuously to avoid phase jumps at the splice.
-        filters.append(
-            f"[{i}:a:0]"
-            + ",".join(chain)
-            + f",acrossover=split=180:order=4th[b{i}][h{i}]"
-        )
+        filters.append(signal + f"acrossover=split=180:order=4th[b{i}][h{i}]")
         filters.append(f"[b{i}]" + ",".join(low) + f"[l{i}]")
         ranges = [
             (0, head, f"in{i}"),

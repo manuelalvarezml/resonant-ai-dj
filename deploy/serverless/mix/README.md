@@ -1,5 +1,27 @@
 # Section-aware generated mixes
 
+## Transition editor · Resonant 0.4.0
+
+See the [vocabulary, limits and verification](../../../docs/TRANSITION_EDITOR.md).
+Install `edit_intent.py` alongside `worker.py` and `transition_plan.py` and
+`transition_render.py` alongside the updated `section_graph.py`. Keep the
+current FFmpeg build, evidence, section bank and decoder calibration. The
+mix role needs read access to the existing bucket's `mixes/*/mix.m4a` and
+GetParameter on the existing OpenAI SecureString. Set
+`RESONANT_OPENAI_PARAMETER` to its name. No plaintext key goes in the image.
+The API overlay updates `aws.mjs`, `core.mjs` and `mixes.mjs`. Keep existing
+origin, account, signing, profile and provider configuration. No new route.
+
+Check an authenticated editable mix and older playback-only mix on the
+staged API. Verify that an invalid edit creates no job. Publish immutable
+assets first. Drain the existing render slot, switch worker and API aliases
+together, publish both player pointers and resume admission. Retain the
+previous aliases, pointer versions and role policy for rollback. Check
+the protected timeline and verification counters on one authorized edit.
+Rollback restores both pointers and aliases. Never resubmit to test recovery.
+
+## Initial section mix delivery
+
 This directory supplies the hosted renderer overlay. Use the existing pinned
 Resonant audio image with its FFmpeg build, dependencies, evidence and base
 render modules. Keep all analysis, release artifacts and account data private.

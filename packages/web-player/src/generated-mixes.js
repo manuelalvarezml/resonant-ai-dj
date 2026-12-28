@@ -17,11 +17,15 @@ function overview(job) {
     ${warnings.length ? `<details><summary>Transition details and listening review</summary><ul>${warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></details>` : '<p>Mix follows the playlist order.</p>'}`;
 }
 
-function mixRow(node, {player, tracks, request, refresh, report}) {
+function mixRow(node, {player, tracks, request, refresh, report, edit, previous}) {
   let decks, job, closed = false;
   const $ = selector => node.querySelector(selector);
   node.className = 'created-mix';
-  node.innerHTML = `<h3></h3><p role="status"></p><div class="mix-actions">
+  node.innerHTML = `<h3 tabindex="-1"></h3><div><p role="status"></p>
+    <div class="mv-revision" hidden>
+      <span></span><button type="button" data-hear-edit>Hear edit</button>
+      <button type="button" data-previous>Previous version</button>
+    </div></div><div class="mix-actions">
     <button class="button primary" data-mix-play>Play mix</button>
     <button class="button secondary" data-mix-download>Download M4A</button>
     <button class="button secondary" data-mix-cancel>Cancel</button>
@@ -76,6 +80,8 @@ function mixRow(node, {player, tracks, request, refresh, report}) {
     await request('/api/mixes/'+job.id+'/cancel',{});
     if (!closed) await refresh();
   });
+  action($('[data-hear-edit]'), () => playAt(Math.max(0,job.editStart_s-4)));
+  action($('[data-previous]'), () => previous(job.parentId));
   action(download, async () => {
     const p = await request('/api/mixes/'+job.id+'/playback');
     if (!p.downloadUrl) throw Error('The download is not complete.');
@@ -89,9 +95,15 @@ function mixRow(node, {player, tracks, request, refresh, report}) {
   function update(next) {
     job = next;
     $('h3').textContent = $('h3').title = job.title;
-    $('[role=status]').textContent = (labels[job.status] ?? job.status) +
+    const status = job.parentId && job.status==='failed' ? 'Edit failed. The previous version is unchanged' :
+      job.parentId && ['dispatching','preparing'].includes(job.status) ? 'Editing transition…' : labels[job.status];
+    $('[role=status]').textContent = (status ?? job.status) +
       (job.available_s ? ' · '+formatTime(job.available_s)+(job.status==='complete'?'':' available') : '') +
+      (job.status==='complete' && job.editable===false ? ' · Playback only. Edits require a verified section mix with over 15 minutes left before expiry.' : '') +
       (job.error ? ' · '+job.error : '');
+    $('.mv-revision').hidden = !job.parentId;
+    $('.mv-revision span').textContent = job.parentId ? ['Transition '+job.transition,job.editSummary].filter(Boolean).join(' · ') : '';
+    $('[data-hear-edit]').hidden = job.status!=='complete' || !Number.isFinite(job.editStart_s);
     play.hidden = !['playable','verifying','complete'].includes(job.status);
     download.hidden = job.status!=='complete';
     cancel.hidden = terminal.has(job.status);
@@ -102,11 +114,14 @@ function mixRow(node, {player, tracks, request, refresh, report}) {
       decks = null;
       $('[data-panels]').replaceChildren();
     } else if (!decks) {
-      decks = mountDecks($('[data-panels]'), {job, player, playAt, overview:overview(job),
+      decks = mountDecks($('[data-panels]'), {job, player, playAt, edit, overview:overview(job),
         load:async () => mixTimeline(await request('/api/mixes/'+job.id+'?view=timeline'),tracks)});
     } else decks.update(job);
   }
-  return {update, dispose() {
+  return {update, node, reveal() {
+    $('h3').focus({preventScroll:true});
+    node.scrollIntoView({block:'start'});
+  }, dispose() {
     closed = true;
     player.removeEventListener('change',sync);
     decks?.dispose();
@@ -114,7 +129,7 @@ function mixRow(node, {player, tracks, request, refresh, report}) {
   }};
 }
 
-export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, initial, pending, focusId}) {
+export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, initial, pending, focusId, submitEdit}) {
   const rows = new Map();
   let closed = false, timer, revision = 0;
   root.innerHTML = `<section class="mix-workspace mv-workspace">
@@ -126,6 +141,19 @@ export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, 
   const list = root.querySelector('[data-list]'), empty = root.querySelector('[data-empty]');
   const error = root.querySelector('[data-mix-error]');
   function report(message) { error.textContent = message; }
+  let history = [];
+  async function show(job) {
+    if (closed) return;
+    if (mixId) { location.hash='mix/'+encodeURIComponent(job.id); return; }
+    focusId=job.id;
+    await refresh([job,...history.filter(row=>row.id!==job.id)]);
+    rows.get(job.id)?.reveal();
+  }
+  const edit = submitEdit && (async input => show(await submitEdit(input)));
+  async function previous(id) {
+    if (rows.has(id)) return rows.get(id).reveal();
+    return show(await request('/api/mixes/'+encodeURIComponent(id)));
+  }
   async function refresh(mixes) {
     clearTimeout(timer);
     const version = ++revision;
@@ -136,6 +164,7 @@ export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, 
       // A repeated selection can return a cached mix from earlier in the list.
       const focus = mixes.findIndex(j=>j.id===focusId);
       if (focus>0) mixes = [mixes[focus],...mixes.slice(0,focus),...mixes.slice(focus+1)];
+      history = mixes;
       report('');
       empty.hidden = !!pending || mixes.length>0;
       empty.textContent = 'Create a mix from PlaylistIQ results or a saved playlist.';
@@ -147,10 +176,11 @@ export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, 
       mixes.forEach((job,index) => {
         if (!rows.has(job.id)) {
           const node = document.createElement('article');
-          list.insertBefore(node,list.children[index]??null);
-          rows.set(job.id,mixRow(node,{player,tracks,request,refresh,report}));
+          rows.set(job.id,mixRow(node,{player,tracks,request,refresh,report,edit,previous}));
         }
-        rows.get(job.id).update(job);
+        const row=rows.get(job.id);
+        if (list.children[index]!==row.node) list.insertBefore(row.node,list.children[index]??null);
+        row.update(job);
       });
       if (mixes.some(j=>!terminal.has(j.status))) timer = setTimeout(refresh,3000);
     } catch (e) {

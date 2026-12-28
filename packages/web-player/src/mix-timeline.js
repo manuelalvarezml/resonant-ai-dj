@@ -9,11 +9,42 @@ function renderBpm(bpm, grid) {
   return Math.abs(measured / bpm - 1) <= .02 ? measured : bpm;
 }
 
+const sample = seconds => Math.round(seconds * 44100) / 44100;
+
+// A repeat inserts an extra visit to the same source interval. The deck
+// clock keeps moving forward, even while its source cursor jumps back.
+function stretchLoopedClip(clip, out, loops) {
+  if (!Array.isArray(loops) || loops.length > 2 || loops.some(loop=>!loop)) return false;
+  const pieces = [];
+  let cursor = clip.cue, time = clip.start, elapsed = 0;
+  function append(cue, duration, repeat=0, repeats=0) {
+    if (duration <= 0) return;
+    const end = time + duration;
+    pieces.push({start:time, end, cue, rate:clip.rate, repeat, repeats});
+    time = end;
+  }
+  for (const {start_s:start,length_s:length,repeats} of loops) {
+    if (!Number.isFinite(start) || !Number.isFinite(length) || length <= 0 ||
+        !Number.isInteger(repeats) || repeats < 1 || repeats > 8 ||
+        start < cursor - 1/44100 || start+length > out + 1/44100) return false;
+    const span = sample(length/clip.rate);
+    const stop = sample((start-clip.cue)/clip.rate)+span;
+    if (span<=0) return false;
+    append(cursor, stop-elapsed);
+    for (let n=1; n<=repeats; n++) append(start, span, n, repeats);
+    elapsed = stop;
+    cursor = start+length;
+  }
+  append(cursor, sample(clip.end-clip.start-elapsed));
+  clip.end = time;
+  clip.pieces = pieces;
+  return true;
+}
+
 export function mixTimeline(plan, tracks) {
   if (!Array.isArray(plan?.segments) || plan.segments.length < 2 || plan.segments.length > 10 ||
       plan.transitions?.length !== plan.segments.length - 1 || !Number.isFinite(plan.duration)) return null;
   const catalog = new Map(tracks.map(t => [t.id, t]));
-  const sample = seconds => Math.round(seconds * 44100) / 44100;
   for (const longSpan of [false, true]) {
     const clips = [];
     let start = 0;
@@ -31,9 +62,10 @@ export function mixTimeline(plan, tracks) {
       const out = aligned ? grid[s.end_downbeat_index] : s.end_s;
       const duration = sample((out - cue) / rate);
       if (!(cue >= 0 && rate > 0 && duration > 0 && Number.isFinite(duration))) return null;
-      const end = start + duration;
       const next = plan.transitions[index];
-      const clip = {track, start, end, cue, rate, gain:s.gain_db, sourceBpm, tempo, index};
+      const clip = {track, start, end:start+duration, cue, out, rate, gain:s.gain_db, sourceBpm, tempo, index};
+      if (s.loops != null && !stretchLoopedClip(clip,out,s.loops)) return null;
+      const end = clip.end;
       clips.push(clip);
       start = end;
       if (!next) continue;
@@ -42,7 +74,7 @@ export function mixTimeline(plan, tracks) {
         if (![8,16,32].includes(next.duration_bars) || ![overlap_s,swap_s,hold_s,ramp_s,attack_s].every(Number.isFinite) ||
             !(ramp_s > 0 && ramp_s <= swap_s && swap_s <= hold_s && hold_s < overlap_s &&
               swap_s+ramp_s < overlap_s && attack_s > 0 && attack_s <= swap_s &&
-              overlap_s < duration && end-overlap_s > (clips[index-1]?.end ?? 0))) return null;
+              overlap_s < end-clip.start && end-overlap_s > (clips[index-1]?.end ?? 0))) return null;
         clip.automation = next;
         start -= sample(overlap_s);
       } else if (next.style === 'house_eq_v1') {
@@ -89,7 +121,9 @@ export function deckFrame(clips, joins, time) {
     }
     const upper = join.fade ? 1 : level;
     const position = clamp((t-clip.start)/(clip.end-clip.start));
+    const loop = clip.pieces?.find(p => p.repeat && t >= p.start && t < p.end);
     return {clip, position, level, bands:[low, upper, upper],
+      loop,
       state:t < clip.start ? 'Cued' : t >= clip.end ? 'Ended' :
         t >= join.start && t < join.end ? (side ? 'In' : 'Out') : 'Solo'};
   });
@@ -100,6 +134,15 @@ export function deckFrame(clips, joins, time) {
 
 // Convert the analysis clock to normalized positions on the rendered excerpt.
 export function sectionSpans(clip, sections) {
+  if (clip.pieces) {
+    const duration = clip.end-clip.start;
+    return clip.pieces.flatMap(piece => {
+      const fraction = x => (piece.start-clip.start+x*(piece.end-piece.start))/duration;
+      return sectionSpans(piece,sections).map(s => ({
+        ...s, left:fraction(s.left), right:fraction(s.right), repeat:piece.repeat
+      }));
+    });
+  }
   const span = (clip.end-clip.start)*clip.rate;
   return (sections ?? []).flatMap(({start,end,label,used}) => {
     if (!Number.isFinite(start) || !Number.isFinite(end) || typeof label !== 'string') return [];
@@ -127,7 +170,8 @@ export function canSeekSection({seekTime}, available) {
 
 // Both lanes use the render clock. Keep measured beat offsets (including
 // drift) instead of synthesizing a perfectly aligned grid from nominal BPM.
-export function beatMarkers({track, start, end, cue, rate}, gridOffset=0) {
+export function beatMarkers({track, start, end, cue, rate, pieces}, gridOffset=0) {
+  if (pieces) return pieces.flatMap(p=>beatMarkers({...p,track},gridOffset));
   const rhythm = track.features?.algorithms?.find(a=>a.algorithm_id==='rhythm')?.values;
   const bars = new Set(rhythm?.downbeats_s ?? []);
   return (rhythm?.beats_s ?? [...bars]).flatMap(source => {

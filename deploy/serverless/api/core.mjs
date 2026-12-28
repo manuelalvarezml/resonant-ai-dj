@@ -1,3 +1,4 @@
+import {createMixJobs} from './mixes.mjs';
 import {recordEvents,adminAnalytics,countAccess} from './analytics.mjs';
 import {createProfileStore} from './profile.mjs';
 import {createHash,randomBytes,createSign,timingSafeEqual} from 'node:crypto';
@@ -23,7 +24,8 @@ export function playlistRequest(body,member){
  const answers=body.clarifications??[];if(!Array.isArray(answers)||answers.length>3||answers.some(a=>!a||Object.keys(a).some(k=>!['question','answer'].includes(k))||typeof a.question!=='string'||!a.question.trim()||a.question.length>500||typeof a.answer!=='string'||!a.answer.trim()||a.answer.length>1000))fail(400,'Invalid clarification.');
  return{prompt:body.prompt,tracks,clarifications:answers,estimator_profile:profile};
 }
-export function createHandler({db,objects,dispatch,secrets,config,googleKeys,now=()=>Math.floor(Date.now()/1000)}){
+export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,googleKeys,now=()=>Math.floor(Date.now()/1000)}){
+ const mixJobs=createMixJobs({db,objects,dispatchMix,config,now});
  const members=new Map(config.tracks.map(t=>[t.id,t]));
  const allowedOrigins=new Set([config.origin,...(config.additionalOrigins??[])]);
  const accounts=createAccounts(db,now);
@@ -137,8 +139,9 @@ export function createHandler({db,objects,dispatch,secrets,config,googleKeys,now
    const session=await db.get('SESSION#'+sha(raw));
    if(!session?.userId||session.expires<=now())fail(401,'Your session has expired. Sign in again.');
    const user=await db.get('USER#'+session.userId);if(!user||user.disabled||(session.authVersion??0)!==(user.authVersion??0))fail(401,'Sign in to continue.');
-   if(!path.startsWith('/api/session')&&!equal(headers['x-resonant-user'],user.id))fail(401,'Account changed. Sign in to continue.');
-   const owner=user.id,profile=createProfileStore(db,new Set(members.keys()),'PROFILE#'+owner);
+   const mixManifest=method==='GET'&&/^\/api\/mixes\/[a-f0-9-]{36}\/manifest$/.test(path);
+   if(!mixManifest&&!path.startsWith('/api/session')&&!equal(headers['x-resonant-user'],user.id))fail(401,'Account changed. Sign in to continue.');
+   const owner=user.id,profileMembers=new Set(members.keys()),profile=createProfileStore(db,profileMembers,'PROFILE#'+owner);
    if(method==='POST'&&!equal(headers['x-resonant-csrf'],session.csrf))fail(403,'Refresh the page before retrying.');
    if(method==='GET'&&path==='/api/session')return response(200,{csrf:session.csrf,expiresAt:session.expires*1000,user:publicUser(user)});
    if(method==='POST'&&path==='/api/session/refresh'){
@@ -172,15 +175,28 @@ export function createHandler({db,objects,dispatch,secrets,config,googleKeys,now
     if(!plan?.segments?.every(s=>members.has(s.track_id))||!plan.transitions)fail(409,'Mix timing unavailable.');
     return response(200,{
      duration:plan.estimated_duration_s,
-     segments:plan.segments.map(({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db})=>
-       ({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db})),
+     segments:plan.segments.map(({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db,loops})=>
+       ({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db,
+         loops:loops?.map(({start_s,length_s,repeats})=>({start_s,length_s,repeats}))})),
      transitions:plan.transitions.map(({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s})=>({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s}))
     });
+   }
+   if(path==='/api/mixes'&&method==='POST')return response(202,await mixJobs.submit(body,owner));
+   if(path==='/api/mixes'&&method==='GET')return response(200,await mixJobs.list(owner));
+   const mixMatch=path?.match(/^\/api\/mixes\/([a-f0-9-]{36})(?:\/(cancel|playback|manifest))?$/);
+   if(mixMatch){const [,id,action]=mixMatch;
+    if(method==='GET'&&!action)return response(200,await mixJobs.status(id,owner));
+    if(method==='POST'&&action==='cancel')return response(200,await mixJobs.cancel(id,owner));
+    if(method==='GET'&&action==='playback')return response(200,await mixJobs.playback(id,owner,values));
+    if(method==='GET'&&action==='manifest')return {statusCode:200,headers:{'content-type':'application/vnd.apple.mpegurl','cache-control':'private,no-store','x-content-type-options':'nosniff'},body:await mixJobs.manifest(id,owner,values)};
    }
    if(path==='/api/events'&&method==='POST')return response(200,await recordEvents(db,owner,sha(raw),body,now()));
    if(path==='/api/admin/analytics'&&method==='GET'){if(user.role!=='owner')fail(403,'Owner access required.');return response(200,await adminAnalytics(db,now()));}
    if(path==='/api/profile'&&method==='GET')return response(200,await profile.list(event.queryStringParameters?.kind??'state',event.queryStringParameters?.cursor??''));
-   if(path==='/api/profile'&&method==='POST')return response(200,await profile.apply(body.operations));
+   if(path==='/api/profile'&&method==='POST'){
+    for(const op of (Array.isArray(body.operations)?body.operations:[])){if(op.type==='listen'&&/^mix:[a-f0-9-]{36}$/.test(op.trackId??'')){const j=await db.get('MIX#'+op.trackId.slice(4));if(j?.owner===owner)profileMembers.add(op.trackId);}}
+    return response(200,await profile.apply(body.operations));
+   }
    if(method==='POST'&&path==='/api/playlist')return response(202,await submit(body,owner));
    const match=path?.match(/^\/api\/jobs\/([a-f0-9-]+)$/);
    if(method==='GET'&&match&&uuid.test(match[1])){

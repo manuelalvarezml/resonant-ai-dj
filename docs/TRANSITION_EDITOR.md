@@ -1,0 +1,134 @@
+# Resonant 0.4.0 · Edit a transition
+
+Open **DJ mixes**, expand **Edit transition** under the decks of a completed
+section mix and select the pair. **Play transition** starts with four seconds
+of context. Choose an example to fill the prompt, or write your own. You can
+combine techniques for the same pair. **Apply edit** creates a separate version.
+Use **Hear edit** to audition it and **Previous version** to compare. Edit
+either version again to branch or continue. Download each M4A within seven days.
+
+## Vocabulary
+
+| Technique | Example | Exact behavior |
+|---|---|---|
+| Loop | “On the incoming deck, loop two bars starting at bar 5. Repeat twice.” | Repeat 1, 2, 4 or 8 bars, with 1 to 8 **additional** passes. Both decks are available. |
+| Loop from a section | “Loop bars 3 and 4 of the last outgoing chorus once.” | Move that deck's cue to bar 3 of that chorus and repeat the two bars once. |
+| Remove loop | “Remove the loop.” | Restore continuous source playback and keep the current cues. |
+| Outgoing cue | “Start the blend at bar 5 of the last verse on the outgoing track.” | Set the outgoing source position where the blend begins. The exit follows the blend length. |
+| Incoming cue | “Start the incoming track at its second chorus.” | Choose the first bar heard on the incoming track. |
+| Blend length | “Blend over 16 bars.” | Choose 8, 16 or 32 bars. Resizing resets the envelope to that length's defaults before applying explicit bass or fade instructions. |
+| Bass exchange | “Swap the bass after 4 bars.” | Move the low-band swap at 180 Hz. The 120 ms ramps stay in place. |
+| Outgoing fade | “Fade out over the last 2 bars.” | Hold the outgoing level until the final two bars, then fade it out. |
+
+Bars and section occurrences start at one. Choose first, last or an ordinal
+when a label repeats. The ordered labels in the editor include material cut
+from the original mix. With no section name, loop positions count from the
+selected deck's original blend cue. A new loop replaces the one on this
+transition. A track can have separate loops at its entry and exit.
+
+Extra passes extend the mix. Outgoing repeats delay entry of the next deck.
+Incoming repeats delay the subsequent handoff. The overlap retains its stated
+length. Move or remove a loop if it would fall outside a resized phrase. A
+bass exchange must follow the entry fade and finish by the start of the
+outgoing fade. The rhythm and section markers are estimates.
+
+The first release supports verified section mixes from the current library
+with more than 15 minutes left before expiry. Earlier recordings remain
+playable. An edit uses the same admission limits as creation, including the
+single render slot, 10 jobs per day and 100 per month across the service.
+A rejected interpretation after admission still uses a slot in that allowance.
+A cached identical request returns the existing result.
+
+## How the prompt reaches the engine
+
+The [API](../deploy/serverless/api/mixes.mjs) takes a parent ID, transition
+number, prompt, release and idempotency key through the existing mix route.
+It verifies ownership and eligibility. It refuses client-supplied track lists,
+plans and paths for edits. Each accepted request gets its own job. The
+[worker](../deploy/serverless/mix/worker.py) claims it once, rechecks the
+parent and resolves the pair from the stored plan. Reconnecting after a
+lost response reuses the request key. A failed or uncertain model call is
+never automatically replayed.
+
+[The interpreter](../deploy/serverless/mix/edit_intent.py) recognizes complete
+example commands locally. For other language it supplies one strict function,
+`edit_transition`, to the model. Its schema lists the techniques and permits
+combinations, ambiguity and unsupported decisions. Only the prompt, transition
+ordinal, section labels and current controls are sent. Audio and account
+details stay out of the request. The prompt is stored on the private job
+under the usual expiry. The model request sets `store` to false. The client
+receives a summary of the validated changes.
+
+A direct function fits one worker and one versioned vocabulary. It avoids
+running a separate MCP service or making a discovery request for every edit.
+Reconsider an MCP adapter if other clients need to discover and invoke these
+same tools. Keep validation and audio execution inside Resonant.
+
+## What gets rendered
+
+1. [Compile the change](../src/dj_collection_set_builder/transition_plan.py)
+   on a copy of the plan. Preserve membership, order, tempos and other joins.
+   Use the measured beat and downbeat evidence for cues and loops. Recheck
+   phase drift on moved or resized synchronized blends. Unsynced blends stay
+   labeled as such and count blend bars on the slower clock. Enforce source
+   bounds, a second of solo space between joins and the one-hour limit.
+2. Locate common solo audio on both clocks. The splice covers the union of
+   old and new affected source intervals plus 16 AAC frames per side for
+   guard audio, rounded outwards to packet boundaries. A moved cue can reveal
+   or remove solo material. Only the newly required interval is synthesized.
+   Each join keeps its own signed sub-frame duration residual. Re-editing
+   replaces that residual. The ideal deck display can differ from encoded
+   time by the initial AAC frame and up to 11.61 ms per edited join.
+3. Fetch the verified parent M4A and exactly two version-pinned MP3s. Hash
+   the files. [The filter graph](../src/dj_collection_set_builder/section_graph.py)
+   stretches and trims those two excerpts and inserts sample-counted repeats
+   with 5 ms crossfades. It applies the normal EQ, fader and limiter chain.
+   Short decoded handles from the parent bridge the splice. The new AAC
+   encoder's priming and context packets are discarded.
+4. [The splicer](../src/dj_collection_set_builder/transition_render.py) copies
+   every earlier and later AAC payload without decoding it for rendering.
+   It normalizes historical limiter timestamp jitter, writes contiguous
+   fragmented MP4 runs and remuxes with stream copy to a fast-start M4A.
+   Input and output file I/O and packet verification scale with set size.
+   Audio processing scales with the changed window. No edit path invokes the
+   full set renderer, including on failure.
+5. Verify packet lengths and payloads with a digest over the expected sequence
+   and a separate pass on the finished file. Check sample duration, both
+   source hashes and the −1 dBTP gate over the patch and decoded seams.
+   Publish under a new signed owner prefix only after verification.
+   Original renders keep progressive HLS. Revisions play directly from their
+   independent M4A when complete, even after their parent expires.
+
+## Verification
+
+Run `python3 -m unittest discover -s ops` for compiler, model and operations
+checks. Run `python -m pytest tests/test_transition_render.py` in the engine
+environment with FFmpeg and FFprobe. The integration test generates distinct
+tones, detects actual repeats and release by frequency, compares independent
+packet hashes before and after each cut and re-edits neighboring joins.
+The player and API cases run in the repository checks workflow.
+
+A local FFmpeg 8.0.1 rehearsal used ten synthetic tone sources on a 39:15
+timeline. Rendering the baseline took 44.96 s. Repeating the first two
+incoming bars once at transition 5 took 2.13 s. It reused 98,854 packets,
+replaced 2,577 with 2,736 and added 159 frames (3.69 s). Five successive
+edits on a shorter synthetic mix also passed. The browser fixture covered
+1190, 390 and 320 pixel layouts. These tests establish mechanics and
+packet preservation. Listening on real transitions and physical phone
+acceptance remain open.
+
+## Further work
+
+- Investigate residual beat and downbeat errors against listening annotations.
+  Compare automatic entry and early exit choices with DJ-selected excerpts.
+  Some existing mixes already use trimmed section cues. Test how often a
+  shorter passage improves the whole set.
+- Expand beyond the current EQ and fader recipe. Give each new technique a
+  deterministic implementation and measurable constraints. Compare feasible
+  techniques on phrase fit, drift, energy and vocal clashes, then validate
+  the ranking with blind A/B listening before enabling automatic selection.
+- The editor exposes the vocabulary in this version. Test a blank prompt
+  with optional help against visible suggestions. The owner leans toward
+  hiding examples to reduce priming and preserve creative language.
+- Defer storytelling, set-wide revisions, track swaps, additions and removals.
+  They need separate intent, validation and dependency tracking across joins.

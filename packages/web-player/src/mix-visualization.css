@@ -218,3 +218,43 @@
 @media(max-width:380px){
   .mv-zoom output{position:absolute;clip-path:inset(50%);width:1px;overflow:hidden}
 }
+
+/* A disclosure keeps both decks in view until a transition is selected. */
+.mv [data-editor]{grid-column:1/-1;min-width:0}
+.mv [data-editor]:empty{display:none}
+.mv-editor{margin-top:12px;border-block:1px solid var(--line);font:15px/1.35 Arial,sans-serif}
+.mv-editor summary{display:flex;align-items:center;gap:14px;min-height:46px;cursor:pointer;list-style:none}
+.mv-editor summary::-webkit-details-marker{display:none}
+.mv-editor summary:after{content:'+';margin-left:auto;font:22px/1 'Geist Mono',monospace}
+.mv-editor[open] summary:after{content:'−'}
+.mv-editor summary:hover strong,.mv-revision button:hover{text-decoration:underline;text-underline-offset:3px}
+.mv-editor summary strong{font-size:17px;letter-spacing:-.025em}
+.mv-editor summary span,.mv-edit-actions span,.mv-edit-context{color:var(--muted);font-size:13px}
+.mv-workspace .mv-editor form{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-bottom:16px}
+.mv-edit-target,.mv-edit-actions,.mv-revision,.mv-techniques{display:flex;align-items:center;gap:8px}
+.mv-edit-target select,.mv-editor textarea{display:block;border:1px solid #686864;color:var(--text);background:var(--surface);font-size:16px;min-width:0}
+.mv-edit-target select{height:44px;padding:0 10px;text-overflow:ellipsis}
+.mv-edit-context{line-height:1.55}
+.mv-edit-context b{margin-right:7px}
+.mv-edit-a{color:#74b1ff}
+.mv-edit-b{color:#ff7198}
+.mv-techniques{flex-wrap:wrap;gap:6px}
+.mv-techniques button{font-size:13px;line-height:1.2;min-height:34px;padding:4px 9px;background:var(--raised);border:1px solid var(--line)}
+.mv-techniques button:hover:enabled{border-color:var(--text)}
+.mv-editor textarea{width:100%;padding:12px;line-height:1.4;resize:vertical;min-height:72px}
+.mv-editor textarea::placeholder{color:var(--muted)}
+.mv-edit-actions{justify-content:space-between}
+.mv-editor .button{flex-shrink:0;font-size:15px}
+.mv-editor [role=status]:empty{display:none}
+.mv-revision{font-size:14px;flex-wrap:wrap;column-gap:15px;row-gap:0}
+.mv-revision button{padding:6px 0;font-weight:700}
+.mv-revision [data-hear-edit]{color:#a5ccff}
+@container (max-width:520px){
+  .mv-editor summary span{display:none}
+  .mv-edit-target{display:grid;grid-template-columns:minmax(0,1fr) auto}
+  .mv-edit-target select{width:100%}
+  .mv-editor .button{font-size:14px;padding-inline:10px}
+  .mv-techniques button{min-height:38px}
+  .mv-edit-actions{flex-wrap:wrap}
+  .mv-edit-actions .button{width:100%}
+}

@@ -1,4 +1,4 @@
-"""Dedicated render Lambda. No model runtime, inference, provider key or source writes."""
+"""Render new sets or revise one owned transition without modifying the parent."""
 
 from __future__ import annotations
 import json, os, shutil, tempfile, time, uuid
@@ -10,6 +10,9 @@ from botocore.config import Config
 from dj_collection_set_builder.section_mix import compile_sections
 from dj_collection_set_builder.render_timing import render_coordinates
 from dj_collection_set_builder.section_hls import render_hls
+from dj_collection_set_builder.transition_plan import revise
+from dj_collection_set_builder.transition_render import render_edit
+from edit_intent import translate
 from dj_collection_set_builder.ingest import sha256_file
 from dj_collection_set_builder.render import RenderError
 
@@ -68,8 +71,7 @@ def handler(event, context):
         }
         table.update_item(
             Key=key,
-            UpdateExpression="SET "
-            + ", ".join(f"#v{i}=:v{i}" for i in range(len(values))),
+            UpdateExpression="SET " + ", ".join(f"#v{i}=:v{i}" for i in range(len(values))),
             ConditionExpression="attempt=:attempt AND #s IN (:a,:b,:c)",
             ExpressionAttributeNames={**names, "#s": "status"},
             ExpressionAttributeValues={
@@ -108,12 +110,59 @@ def handler(event, context):
             render_coordinates(dict(catalog[key], sections=bank[key]))
             for key in job["trackIds"]
         ]
-        try:
-            compiled = compile_sections(rows)
-        except ValueError as error:
-            raise RenderError(
-                "Cannot fit safe transitions of at least eight bars for these tracks. Try a different order."
-            ) from error
+        editing = "parentId" in job
+        if editing:
+            parent = table.get_item(
+                Key={"pk": "MIX#" + job["parentId"], "sk": "META"},
+                ConsistentRead=True,
+            ).get("Item")
+            if (
+                not parent
+                or parent["owner"] != job["owner"]
+                or parent["id"] != job["parentId"]
+                or parent["releaseId"] != job["releaseId"]
+                or parent["ttl"] <= time.time()
+                or parent["status"] != "complete"
+                or parent["trackIds"] != job["trackIds"]
+                or parent["prefix"]
+                != f"mixes/{job['owner']}/{parent['id']}/{parent['attempt']}/"
+            ):
+                raise RenderError("The original mix is unavailable.")
+
+            # Restore integer counts without rounding fractional cue positions.
+            def numeric(value):
+                return int(value) if value == int(value) else float(value)
+
+            plan = json.loads(json.dumps(parent["plan"], default=numeric))
+            transition = int(job["transition"])
+            expected = parent["verification"]["hashes"]["mix.m4a"]
+            if cancelled():
+                raise RenderError("Mix cancelled.")
+            phase = "interpreting edit"
+            try:
+                edit = translate(job["prompt"], transition, plan, rows)
+                compiled = revise(plan, rows, transition, edit)
+            except ValueError as error:
+                raise RenderError(str(error)) from error
+            compiled["duration_s"] = compiled["plan"]["estimated_duration_s"]
+            compiled["warnings"] = list(parent.get("warnings", []))
+            if plan["transitions"][transition - 1]["style"] == "section_free_v1":
+                # Preserve the unsynced warning even after changing blend length.
+                compiled["warnings"] = [
+                    f"Transition {transition} uses a {compiled['plan']['transitions'][transition - 1]['duration_bars']}-bar EQ blend without beat sync."
+                    if w.startswith(f"Transition {transition} ")
+                    else w
+                    for w in compiled["warnings"]
+                ]
+            rows = rows[transition - 1 : transition + 1]
+            update(edit=edit, editStart_s=compiled["editStart_s"])
+        else:
+            try:
+                compiled = compile_sections(rows)
+            except ValueError as error:
+                raise RenderError(
+                    "Cannot fit safe transitions of at least eight bars for these tracks. Try a different order."
+                ) from error
         update(
             duration_s=compiled["duration_s"],
             warnings=compiled["warnings"],
@@ -125,7 +174,7 @@ def handler(event, context):
         out = work / "render"
         if (
             sum(t["bytes"] for t in rows)
-            + compiled["duration_s"] * 70000
+            + (3600 * 160000 if editing else compiled["duration_s"] * 70000)
             + 100 * 1024**2
             > shutil.disk_usage(work).free
         ):
@@ -151,8 +200,24 @@ def handler(event, context):
             return {"sha256": t["sha256"], "s3_version_id": head["VersionId"]}
 
         phase = "fetching sources"
+
+        def fetch_parent():
+            path = work / "parent.m4a"
+            s3.download_file(bucket, parent["prefix"] + "mix.m4a", str(path))
+            if sha256_file(path) != expected:
+                raise RenderError("The original mix could not be verified.")
+            return path
+
         with ThreadPoolExecutor(max_workers=3) as pool:
+            if editing:
+                prior = pool.submit(fetch_parent)
             versions = list(pool.map(fetch, rows))
+            if editing:
+                recording = prior.result()
+                saved = parent["source_versions"]
+                if versions != saved[transition - 1 : transition + 1]:
+                    raise RenderError("Source versions changed since this mix was created.")
+                versions = saved
 
         def publish(e):
             nonlocal phase
@@ -182,14 +247,15 @@ def handler(event, context):
                 )
             if cancelled():
                 raise RenderError("Mix cancelled.")
-            s3.put_object(
-                Bucket=bucket,
-                Key=prefix + "index.m3u8",
-                Body=e["manifest"].encode(),
-                ContentType="application/vnd.apple.mpegurl",
-                CacheControl="private,no-store",
-                ServerSideEncryption="AES256",
-            )
+            if not editing:
+                s3.put_object(
+                    Bucket=bucket,
+                    Key=prefix + "index.m3u8",
+                    Body=e["manifest"].encode(),
+                    ContentType="application/vnd.apple.mpegurl",
+                    CacheControl="private,no-store",
+                    ServerSideEncryption="AES256",
+                )
             if e["event"] == "segments":
                 update(status="playable", available_s=e["available_s"])
             else:
@@ -209,17 +275,23 @@ def handler(event, context):
                     }
                 )
 
-        phase = "rendering"
-        render_hls(
-            source,
-            compiled,
-            out,
-            progress=publish,
-            cancelled=cancelled,
-            deadline_s=max(
-                1, min(780, context.get_remaining_time_in_millis() / 1000 - 30)
-            ),
-        )
+        deadline = max(1, min(780, context.get_remaining_time_in_millis() / 1000 - 30))
+        if editing:
+            phase = "editing transition"
+            result = render_edit(
+                source, recording, compiled, out, cancelled=cancelled, deadline_s=deadline
+            )
+            publish({"event": "complete", "files": ["mix.m4a"], "result": result})
+        else:
+            phase = "rendering"
+            render_hls(
+                source,
+                compiled,
+                out,
+                progress=publish,
+                cancelled=cancelled,
+                deadline_s=deadline,
+            )
         return {"complete": True}
     except Exception as error:
         # Keep operational evidence private; never expose storage paths to users.
