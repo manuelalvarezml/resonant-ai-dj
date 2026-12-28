@@ -29,3 +29,78 @@ test('new generations skip old audio caches, retries retain their original job',
  assert.notEqual(fresh.id,prior.id);
  assert.notEqual(h.rows.get('MIX#'+fresh.id).requestHash,old);
 });
+
+function complete(h, id) {
+ const job=h.rows.get('MIX#'+id);
+ return Object.assign(job,{
+  status:'complete',prefix:'mixes/owner/'+id+'/attempt/',
+  plan:{engine:'section-eq-v1',segments:[{track_id:'a'},{track_id:'b'}],transitions:[{}]},
+  verification:{hashes:{'mix.m4a':'a'.repeat(64)}}
+ });
+}
+async function fixture() {
+ const h=setup(),parent=await h.service.submit(h.body(),'owner');
+ const row=complete(h,parent.id);
+ const edit={parentId:row.id,transition:1,prompt:'  Blend over 8 bars.  ',releaseId:row.releaseId,idempotencyKey:randomUUID()};
+ return {...h,edit,row};
+}
+
+test('edits own a new job, are idempotent and only expose public revision data',async()=>{
+ const h=await fixture(),before=structuredClone(h.row);
+ assert.equal((await h.service.status(h.row.id,'owner')).editable,true);
+ const [a,b]=await Promise.all([1,2].map(()=>h.service.submit(h.edit,'owner')));
+ assert.equal(a.id,b.id);
+ assert.notEqual(a.id,h.row.id);
+ assert.equal(a.parentId,h.row.id);
+ assert.equal(a.title,'Mine · Edit 1');
+ assert.equal(a.transition,1);
+ assert.equal(a.editable,false);
+ assert.deepEqual(h.row,before);
+ const child=h.rows.get('MIX#'+a.id);
+ assert.deepEqual(child.trackIds,before.trackIds);
+ assert.equal(child.prompt,h.edit.prompt.trim());
+ assert.deepEqual(h.sent.at(-1),{jobId:a.id,releaseId:h.row.releaseId});
+ assert.equal([...h.rows.entries()].filter(([k])=>k.startsWith('MIXLIMIT#')).every(([,v])=>v.count===2),true);
+ await assert.rejects(h.service.submit({...h.edit,prompt:'different'},'owner'),{status:409});
+ await assert.rejects(h.service.submit({...h.body(),idempotencyKey:h.edit.idempotencyKey},'owner'),{status:409});
+ await assert.rejects(h.service.submit({...h.edit,idempotencyKey:randomUUID()},'owner'),{status:429});
+ complete(h,a.id);
+ Object.assign(child,{editStart_s:12.25,edit:{blendBars:8}});
+ const result=await h.service.playback(a.id,'owner',{signingKey:pair.privateKey});
+ assert.equal(result.editable,true);
+ assert.equal(result.editStart_s,12.25);
+ assert.equal(result.editSummary,'8 bars of overlap');
+ assert.ok(result.downloadUrl.includes(child.prefix+'mix.m4a?Policy='));
+ await assert.rejects(h.service.manifest(a.id,'owner',{}),{status:409,message:'Edited mixes play directly from the completed M4A.'});
+ assert.doesNotMatch(JSON.stringify(await h.service.list('owner')),/prompt|Blend over|hashes|mixes\/owner|trackIds|plan|blendBars/);
+ h.rows.set('MIXCACHE#owner#'+child.requestHash,{jobId:a.id,ttl:child.ttl});
+ const same=await h.service.submit({...h.edit,idempotencyKey:randomUUID()},'owner');
+ assert.equal(same.id,a.id);
+ h.row.ttl=0;
+ const next=await h.service.submit({...h.edit,idempotencyKey:randomUUID(),parentId:a.id},'owner');
+ assert.equal(next.title,'Mine · Edit 2');
+ assert.equal(next.parentId,a.id);
+ assert.notEqual(next.id,a.id);
+});
+
+test('edit requests reject caller-specified plans, tracks, unverified jobs and other accounts',async()=>{
+ const h=await fixture();
+ await assert.rejects(h.service.submit(h.edit,'other'),{status:404});
+ for(const invalid of [
+  {trackIds:['a','b']},{title:'fake'},{parentId:[h.row.id]},{idempotencyKey:[randomUUID()]},
+  {prompt:''},{prompt:'a'.repeat(1001)},{prompt:'\ud811'},{prompt:2},{transition:0},
+  {transition:2},{transition:1.5},{transition:'1'},{edit:{loop:{}}},{prefix:'x'}
+ ]) await assert.rejects(h.service.submit({...h.edit,...invalid},'owner'),{status:400});
+ const original=structuredClone(h.row);
+ for(const invalid of [
+  {status:'playable'},{status:'cancelled'},{releaseId:'stale'},{prefix:null},{verification:{}},
+  {trackIds:['b','a']},{plan:{...h.row.plan,engine:'legacy'}},{ttl:h.row.created+899}
+ ]){
+  Object.assign(h.row,original,invalid);
+  assert.equal((await h.service.status(h.row.id,'owner')).editable,false);
+  await assert.rejects(h.service.submit(h.edit,'owner'),{status:409});
+ }
+ h.row.ttl=0;
+ await assert.rejects(h.service.submit(h.edit,'owner'),{status:404});
+ assert.equal(h.sent.length,1);
+});

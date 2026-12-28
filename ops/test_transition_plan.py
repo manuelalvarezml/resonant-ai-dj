@@ -1,0 +1,147 @@
+"""CI tests for the pure edit compiler. No analysis packages or cloud required."""
+
+from copy import deepcopy
+from importlib import import_module
+from pathlib import Path
+import sys
+from types import ModuleType
+import unittest
+
+pkg = ModuleType("edit_tools")
+pkg.__path__ = [str(Path(__file__).parents[1] / "src/dj_collection_set_builder")]
+sys.modules[pkg.__name__] = pkg
+editor = import_module("edit_tools.transition_plan")
+engine = import_module("edit_tools.section_mix")
+
+
+def row(i, tempo=127):
+    bar = 240 / tempo
+    return dict(
+        id=str(i),
+        bpm=tempo,
+        duration_s=bar * 128,
+        key={"camelot": "4A"},
+        beats_s=[k * bar / 4 for k in range(512)],
+        downbeats_s=[k * bar for k in range(128)],
+        loudness={"integrated_lufs": -16},
+        sections=[
+            dict(start=a * bar, end=b * bar, label=name)
+            for a, b, name in [
+                (0, 16, "intro"),
+                (16, 48, "chorus"),
+                (48, 80, "verse"),
+                (80, 96, "chorus"),
+                (96, 128, "outro"),
+            ]
+        ],
+    )
+
+
+class EditPlan(unittest.TestCase):
+    def setUp(self):
+        self.rows = [row(i) for i in range(4)]
+        self.plan = engine.compile_sections(self.rows)["plan"]
+
+    def test_all_lengths_and_both_decks(self):
+        before = deepcopy(self.plan)
+        for deck in ["incoming", "outgoing"]:
+            for bars in [1, 2, 4, 8]:
+                loop = dict(deck=deck, bar=3, bars=bars, repeats=3)
+                cut = editor.revise(self.plan, self.rows, 2, dict(loop=loop))
+                self.assertEqual(self.plan, before)
+                self.assertEqual([s["track_id"] for s in cut["window"]["segments"]], ["1", "2"])
+                plan = cut["plan"]
+                self.assertAlmostEqual(
+                    plan["estimated_duration_s"] - before["estimated_duration_s"],
+                    3 * bars * 240 / 127,
+                    delta=3 / 44100,
+                )
+                for k in (0, 2):
+                    self.assertEqual(plan["transitions"][k], before["transitions"][k])
+                undo = editor.revise(plan, self.rows, 2, dict(removeLoop=True))
+                self.assertEqual(undo["shift"], -cut["shift"])
+                self.assertEqual(undo["plan"]["segments"], before["segments"])
+
+    def test_move_both_cues_and_change_envelopes(self):
+        spec = dict(
+            outgoing=dict(label="chorus", occurrence=-1, bar=3),
+            incoming=dict(label="chorus", occurrence=1, bar=2),
+            blendBars=16,
+            bassAfterBars=4,
+            fadeBars=6,
+        )
+        result = editor.revise(self.plan, self.rows, 2, spec)
+        left, right = result["plan"]["segments"][1:3]
+        join = result["plan"]["transitions"][1]
+        self.assertAlmostEqual(right["start_s"], 17 * 240 / 127)
+        self.assertAlmostEqual(left["end_s"] - join["overlap_s"], 82 * 240 / 127)
+        self.assertAlmostEqual(join["swap_s"], 4 * 240 / 127)
+        self.assertAlmostEqual(join["hold_s"], join["overlap_s"] - 6 * 240 / 127)
+        self.assertLess(result["shift"], 0)
+
+    def test_two_neighbors_looping_the_same_track(self):
+        first = editor.revise(
+            self.plan,
+            self.rows,
+            1,
+            dict(
+                loop=dict(
+                    deck="incoming", label="chorus", occurrence=1, bar=2, bars=2, repeats=2
+                )
+            ),
+        )
+        second = editor.revise(
+            first["plan"],
+            self.rows,
+            2,
+            dict(loop=dict(deck="outgoing", bar=5, bars=8, repeats=2)),
+        )
+        self.assertLess(first["last"] + first["shift"], second["first"])
+        self.assertEqual(len(second["plan"]["segments"][1]["loops"]), 2)
+        third = editor.revise(second["plan"], self.rows, 1, dict(removeLoop=True))
+        # Removing the loop preserves the changed section cue.
+        self.assertAlmostEqual(third["shift"] * 1024 / 44100, -4 * 240 / 127, delta=0.0233)
+        self.assertEqual(third["plan"]["segments"][1]["start_s"], 17 * 240 / 127)
+        self.assertEqual(third["plan"]["segments"][1]["loops"][0]["join"], 1)
+
+    def test_unsafe_or_ambiguous_edits_fail_closed(self):
+        for edit in [
+            dict(outgoing=dict(label="chorus")),
+            dict(incoming=dict(label="missing")),
+            dict(outgoing=dict(label="intro")),
+            dict(incoming=dict(label="outro")),
+            dict(loop=dict(deck="incoming", bars=3, repeats=1)),
+            dict(loop=dict(deck="incoming", bars=8, repeats=1, bar=26)),
+            dict(loop=dict(deck="outgoing", bars=2, repeats=9)),
+            dict(loop=dict(deck="outgoing", bars=True, repeats=1)),
+            dict(loop=dict(deck="incoming", label="intro", bar=16, bars=2, repeats=1)),
+            dict(bassAfterBars=28, fadeBars=5),
+            dict(blendBars=4),
+            dict(removeLoop=True),
+            dict(command="ffmpeg"),
+            {},
+        ]:
+            with self.subTest(edit=edit), self.assertRaises(ValueError):
+                editor.revise(self.plan, self.rows, 2, edit)
+        self.rows[1]["beats_s"] = []
+        with self.assertRaisesRegex(ValueError, "grid"):
+            editor.revise(
+                self.plan, self.rows, 2, dict(loop=dict(deck="outgoing", bars=2, repeats=1))
+            )
+
+    def test_unsynced_join_uses_slower_clock(self):
+        rows = [row(1, 137), row(2, 101)]
+        parent = engine.compile_sections(rows)["plan"]
+        plan = editor.revise(parent, rows, 1, dict(bassAfterBars=4))["plan"]
+        join = plan["transitions"][0]
+        self.assertEqual(join["style"], "section_free_v1")
+        self.assertEqual(join["swap_s"], join["attack_s"])
+
+    def test_no_crossing_of_the_hour_limit(self):
+        rows = [row(i, 65) for i in range(10)]
+        plan = engine.compile_sections(rows)["plan"]
+        with self.assertRaisesRegex(ValueError, "hour"):
+            for i in range(1, 10):
+                plan = editor.revise(
+                    plan, rows, i, dict(loop=dict(deck="incoming", bars=8, repeats=8))
+                )["plan"]

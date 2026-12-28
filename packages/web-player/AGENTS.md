@@ -1,5 +1,10 @@
 # Web player takeover
 
+## 2026-12-28 — Transition editing
+
+Resonant 0.4.0 adds prompt edits for completed, verified section mixes. See
+[the player workflow, timing and tests](WORK_LOG.md#2026-12-28--transition-editing).
+
 ## 2026-12-28 — Deck key and tempo
 
 Both decks show the Library key, original tempo and signed tempo change. See the [display checks](WORK_LOG.md#2026-12-28--deck-key-and-tempo).

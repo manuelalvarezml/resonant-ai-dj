@@ -1,0 +1,147 @@
+"""Synthetic FFmpeg integration. No catalog audio, accounts or model calls."""
+
+from hashlib import sha256
+from pathlib import Path
+import subprocess
+
+import pytest
+
+from dj_collection_set_builder.section_hls import render_hls
+from dj_collection_set_builder.section_mix import compile_sections
+from dj_collection_set_builder.transition_plan import revise
+from dj_collection_set_builder.transition_render import render_edit
+
+
+def sources(path):
+    rows = []
+    for i, tempo in enumerate((124, 123, 125)):
+        file = path / "source.mp3"
+        # The first two bars have a different tone from the rest so an
+        # accidentally extended hold cannot masquerade as a rendered loop.
+        bar = 240 / tempo
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                f"sine=frequency={500 + 300 * i}:duration={2 * bar}",
+                "-f",
+                "lavfi",
+                "-i",
+                f"sine=frequency={600 + 300 * i}:duration={31 * bar}",
+                "-filter_complex",
+                "concat=v=0:a=1",
+                "-ac",
+                "2",
+                str(file),
+            ],
+            check=True,
+        )
+        digest = sha256(file.read_bytes()).hexdigest()
+        file.rename(path / (digest + ".mp3"))
+        rows.append(
+            dict(
+                id=digest,
+                bpm=tempo,
+                duration_s=32 * bar,
+                key={"camelot": "4A"},
+                beats_s=[i * bar / 4 for i in range(128)],
+                downbeats_s=[i * bar for i in range(32)],
+                loudness={"integrated_lufs": -16},
+                sections=[
+                    dict(start=a * bar, end=b * bar, label=label)
+                    for a, b, label in [(0, 8, "intro"), (8, 20, "verse"), (20, 32, "outro")]
+                ],
+            )
+        )
+    return rows
+
+
+def hashes(path):
+    return subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_packets",
+            "-show_data_hash",
+            "sha256",
+            "-show_entries",
+            "packet=data_hash",
+            "-of",
+            "csv=p=0",
+            str(path),
+        ]
+    ).splitlines()
+
+
+def test_edit_reuses_packets_and_repeats_measured_audio(tmp_path: Path):
+    import numpy as np
+
+    rows = sources(tmp_path)
+    compiled = compile_sections(rows)
+    render_hls(tmp_path, compiled, tmp_path / "base")
+    parent = tmp_path / "base/mix.m4a"
+    original = sha256(parent.read_bytes()).hexdigest()
+    plan = compiled["plan"]
+    requests = [
+        (1, dict(loop=dict(deck="incoming", bars=2, bar=1, repeats=2))),
+        (2, dict(loop=dict(deck="outgoing", bars=1, bar=4, repeats=1), bassAfterBars=2)),
+        (1, dict(removeLoop=True, outgoing=dict(label="verse", bar=6), fadeBars=3)),
+    ]
+    for i, (join, edit) in enumerate(requests):
+        cut = revise(plan, rows, join, edit)
+        out = tmp_path / str(i)
+        result = render_edit(tmp_path, parent, cut, out)
+        child = out / "mix.m4a"
+        old, new = hashes(parent), hashes(child)
+        a, b = cut["first"], cut["last"]
+        assert 0 < a < b < len(old)
+        assert old[:a] == new[:a]
+        assert old[b:] == new[b + cut["shift"] :]
+        assert old[a:b] != new[a : b + cut["shift"]]
+        assert result["reused_packets"] == len(old) - b + a
+        assert result["encoded_packets"] == b + cut["shift"] - a
+        assert result["patch_measurements"]["aac"]["true_peak"] <= -1
+        assert abs(result["duration_s"] - cut["plan"]["estimated_duration_s"]) < 0.06
+        if i == 0:
+            # Check the original phrase, two additional visits, then release.
+            raw = subprocess.check_output(
+                [
+                    "ffmpeg",
+                    "-loglevel",
+                    "error",
+                    "-ss",
+                    str(cut["editStart_s"]),
+                    "-t",
+                    "15",
+                    "-i",
+                    str(child),
+                    "-ac",
+                    "1",
+                    "-f",
+                    "f32le",
+                    "-",
+                ]
+            )
+            signal = np.frombuffer(raw, dtype="<f4")
+            for k in range(4):
+                start = round((0.6 + k * 480 / 124) * 44100)
+                spectrum = abs(np.fft.rfft(signal[start : start + 44100]))
+                low = max(spectrum[780:820])
+                high = max(spectrum[880:920])
+                assert low > 5 * high if k < 3 else high > 5 * low
+        parent, plan = child, cut["plan"]
+    assert sha256((tmp_path / "base/mix.m4a").read_bytes()).hexdigest() == original
+
+
+def test_declines_broken_parent_before_encoding(tmp_path):
+    from dj_collection_set_builder.transition_render import packet_table
+
+    broken = tmp_path / "parent.m4a"
+    broken.write_bytes(b"truncated")
+    with pytest.raises(subprocess.CalledProcessError):
+        packet_table(broken)

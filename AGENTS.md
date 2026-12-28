@@ -1,5 +1,13 @@
 # Agent takeover — DJ Collection Set Builder
 
+## 2026-12-28 — Resonant 0.4.0
+
+[Transition editor](docs/TRANSITION_EDITOR.md) covers natural language,
+deterministic edits, AAC packet reuse, tests and deferred technique selection.
+Preserve originals. Never fall back to a full render or replay an uncertain
+model job. See the [worker release notes](deploy/serverless/mix/README.md).
+
+
 ## 2026-12-15 — Find tracks after a suspended tab
 
 Find tracks now checks the existing job when a tab returns, including after the local deadline. A completed result can still be retrieved without a second submission. [Verification](docs/FIND_TRACKS_LATENCY.md).

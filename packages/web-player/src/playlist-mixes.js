@@ -16,6 +16,30 @@ export async function createPlaylistMix(trackIds,title){
  const job=await request('/api/mixes',{trackIds,title:title.slice(0,100),idempotencyKey,releaseId:cloud?.manifest.releaseId??'local'});
  sessionStorage.removeItem(key);return job;
 }
+
+// Retry a lost acknowledgement with the same request key. Only the digest
+// and opaque key survive a reload of this tab, never the prompt.
+export async function submitMixEdit({parentId,transition,prompt}, cloud=serverlessTransport(), send=request) {
+ const body={parentId,transition,prompt:prompt.trim(),releaseId:cloud.manifest.releaseId};
+ if(!body.prompt||body.prompt.length>1000||!Number.isInteger(transition)||transition<1||transition>9)
+   throw Error('Choose a transition and describe the change in up to 1,000 characters.');
+ const bytes=new TextEncoder().encode(JSON.stringify(body));
+ const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');
+ const key='resonant:edit:'+cloud.user.id+':'+digest;
+ let saved;
+ try{saved=JSON.parse(sessionStorage.getItem(key));}catch{}
+ const idempotencyKey=saved?.until>Date.now()?saved.idempotencyKey:crypto.randomUUID();
+ try{sessionStorage.setItem(key,JSON.stringify({idempotencyKey,until:Date.now()+86400000}));}catch{}
+ let job;
+ try {
+   job=await send('/api/mixes',{...body,idempotencyKey});
+ } catch(error) {
+   if(!error.status||error.status>=500)throw Error('Could not confirm this edit. Check DJ mixes or send the same prompt again in this tab to reconnect.');
+   throw error;
+ }
+ try{sessionStorage.removeItem(key);}catch{}
+ return job;
+}
 export async function resolveCreatedMix(track,{position=0}={}){
  const p=await request('/api/mixes/'+encodeURIComponent(track.mixId)+'/playback');
  const hls=new URL(p.manifestUrl,location.origin);if(hls.origin!==location.origin||hls.pathname!=='/api/mixes/'+track.mixId+'/manifest')throw Error('Invalid mix playback address.');
@@ -38,7 +62,7 @@ export async function resolveCreatedMix(track,{position=0}={}){
  },release:()=>release()};
 }
 export function mountPlaylistMixes(root, options){
- return mountGeneratedMixes(root, {...options, request});
+ return mountGeneratedMixes(root, {...options, request, submitEdit:serverlessTransport()?submitMixEdit:null});
 }
 
 // The submission belongs to the session. Views can be disposed and mounted

@@ -105,7 +105,11 @@ export function peakStrip(index) {
       laneWidth=width;
       strip.width=2*width;
       strip.height=height;
-      trace(strip.getContext('2d'),clip,data,start,2*span,index);
+      for (const piece of clip.pieces ?? [clip]) {
+        if (piece.end > start && piece.start < start+2*span) {
+          trace(strip.getContext('2d'),piece,data,start,2*span,index);
+        }
+      }
     }
     ctx.drawImage(strip,-(left-start)*width/span,0);
   };

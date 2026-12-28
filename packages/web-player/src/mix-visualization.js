@@ -1,5 +1,6 @@
 import {trackFacts} from './library-query.js';
 import {escapeHTML as esc, formatTime} from './model.js';
+import {automationBars, mountEditor} from './mix-editor.js';
 import {loadPeaks, peakStrip} from './mix-waveform.js';
 import {serverlessTransport} from './serverless.js';
 import {deckFrame, transitions, sectionSpans, activeSection, canSeekSection, beatMarkers, laneWindow} from './mix-timeline.js';
@@ -19,7 +20,8 @@ async function loadSections(clips) {
     const bank = await banks.get(transport);
     if (bank.model !== 'harmonix-all') return;
     for (const clip of clips) {
-      clip.sections = sectionSpans(clip,bank.tracks[clip.track.fileHash ?? clip.track.id]);
+      clip.sourceSections = bank.tracks[clip.track.fileHash ?? clip.track.id];
+      clip.sections = sectionSpans(clip,clip.sourceSections);
     }
   } catch { banks.delete(transport); } // A missing bank must never block playback.
 }
@@ -74,6 +76,11 @@ function waveLane(node, index) {
     if (from>=to) return;
     ctx.fillStyle = colors[index]+'18';
     ctx.fillRect(x(from)*w,0,(to-from)*w/span,h);
+    for (const piece of clip.pieces ?? []) {
+      if (!piece.repeat || piece.end<=from || piece.start>=to) continue;
+      ctx.fillStyle=colors[index]+'55';
+      ctx.fillRect(x(piece.start)*w,0,(piece.end-piece.start)*w/span,h);
+    }
     if (data) {
       ctx.save();
       ctx.beginPath();
@@ -149,7 +156,7 @@ function deckView(root, playAt, limit) {
     picker.selectedIndex = 0;
     jump(index);
   };
-  function update({clip, state, level, bands:values, position}) {
+  function update({clip, state, level, bands:values, position, loop}) {
     if (clip !== active) {
       active = clip;
       spans = clip.sections ?? [];
@@ -157,8 +164,8 @@ function deckView(root, playAt, limit) {
       lastLimit = null;
       rail.hidden = picker.parentElement.hidden = !spans.length;
       picker.innerHTML = '<option disabled hidden selected>Choose section</option>';
-      rail.replaceChildren(...spans.map(({left,right,label,seekTime}, i) => {
-        const name = (i+1)+' · '+label;
+      rail.replaceChildren(...spans.map(({left,right,label,seekTime,repeat}, i) => {
+        const name = (i+1)+' · '+label+(repeat?' · repeat '+repeat:'');
         const cue = seekTime == null ? name+' · unused' : name+' · '+formatTime(seekTime);
         const button = document.createElement('button');
         button.type = 'button';
@@ -205,7 +212,7 @@ function deckView(root, playAt, limit) {
       rail.dataset.active = String(section);
     }
     rail.style.setProperty('--pos',pct(position));
-    $('em').textContent = state;
+    $('em').textContent = loop ? '↻ '+loop.repeat+'/'+loop.repeats : state;
     $('.mv-times span').textContent = formatTime(position*(clip.end-clip.start));
     bands.forEach((node,i) => {
       node.style.setProperty('--angle',values[i]*270+'deg');
@@ -268,7 +275,7 @@ function transitionMenu(root, joins, playAt) {
   };
 }
 
-export function mountVisualization(root, clips, {player, id, job, playAt}) {
+export function mountVisualization(root, clips, {player, id, job, playAt, edit}) {
   const joins = transitions(clips), duration = clips.at(-1).end;
   root.innerHTML = `<div class="mv" aria-live="off">
     <div class="mv-bar"><span></span><div class="mv-tools">
@@ -290,6 +297,7 @@ export function mountVisualization(root, clips, {player, id, job, playAt}) {
       <i class="mv-playhead"></i>
     </div>
     <div class="mv-pair">${deckHTML('A',colors[0])}${deckHTML('B',colors[1])}</div>
+    <div data-editor></div>
     <p>${clips.some(c=>c.sections?.length)?'Select a section to play from its start. Sections are All-In-One estimates. ':''}Waveforms show source peaks before EQ and fades. Wider views show only downbeat ticks. EQ shows applied gain. Mid and high move together above 180 Hz. Volume shows the fade before channel trim.</p>
   </div>`;
   const seek = root.querySelector('input');
@@ -350,9 +358,9 @@ export function mountVisualization(root, clips, {player, id, job, playAt}) {
       const elapsed = frame.time-frame.join.start;
       const action = frame.time>=frame.join.end ? 'Transition complete' : elapsed < 0 ? 'Next transition' : elapsed < a.swap_s-a.ramp_s ? 'Incoming bass cut' :
         elapsed < a.swap_s+a.ramp_s ? 'Bass swap' : elapsed < a.hold_s ? 'Outgoing held' : 'Outgoing fade';
-      const bars = a.duration_bars;
+      const {bars,swap,hold,fade} = automationBars(a);
       phase.textContent = action+' · '+(a.style === 'section_eq_v1' ?
-        bars/2+' bars in / '+bars*3/8+' hold / '+bars/8+' fade' : bars+' bars without beat sync');
+        swap+' bars in / '+hold+' hold / '+fade+' fade' : bars+' bars without beat sync');
     }
     frame.decks.forEach((deck,i) => decks[i].update(deck));
   }
@@ -365,6 +373,11 @@ export function mountVisualization(root, clips, {player, id, job, playAt}) {
   seek.oninput = () => jump(seek.valueAsNumber);
   function update(next) {
     job = next;
+    const editor = root.querySelector('[data-editor]');
+    if (edit && job.status==='complete' && job.editable && joins.every(j=>j.automation)) {
+      if (!editor.firstChild) mountEditor(editor,{job,clips,joins,playAt,edit,
+        position:()=>current()?player.audio.currentTime:preview});
+    } else if (editor.firstChild) editor.replaceChildren();
     menu.update(limit());
     draw();
   }
@@ -389,7 +402,7 @@ export function mountVisualization(root, clips, {player, id, job, playAt}) {
 
 // Load history rows as they approach the viewport. Hidden rows have no
 // animation loops, and navigation leaves the shared player running.
-export function mountDecks(root, {job, player, load, overview, playAt, trackId='mix:'+job.id}) {
+export function mountDecks(root, {job, player, load, overview, playAt, edit, trackId='mix:'+job.id}) {
   root.innerHTML = `<div data-visual></div><div class="mv-details">${overview}</div>`;
   const panel = root.querySelector('[data-visual]');
   panel.textContent='Loading decks…';
@@ -403,7 +416,7 @@ export function mountDecks(root, {job, player, load, overview, playAt, trackId='
       if (!clips) throw Error();
       if (!closed) await loadSections(clips);
       if (closed) return;
-      view=mountVisualization(panel,clips,{player,id:trackId,job,playAt});
+      view=mountVisualization(panel,clips,{player,id:trackId,job,playAt,edit});
       view.visible(visible);
     } catch {
       if (!closed) {
