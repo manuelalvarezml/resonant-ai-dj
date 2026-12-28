@@ -31,11 +31,22 @@
 .mv-deck{min-width:0;padding:12px;background:var(--surface);border:1px solid var(--line);border-top:2px solid var(--deck);container-type:inline-size}
 .mv-deck header{margin-bottom:10px;gap:10px}
 .mv-deck header b{display:grid;place-items:center;width:32px;height:32px;background:var(--deck);color:#131313;font-size:18px}
-.mv-deck header div{flex:1;min-width:0}
+.mv-deck header>div{flex:1;min-width:0}
 .mv-deck header strong,.mv-deck header span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mv-deck header strong{font:bold 17px/1.35 Arial,sans-serif;letter-spacing:-.02em}
 .mv-deck header span,.mv-times,.mv p{color:var(--muted)}
 .mv-deck em{font-style:normal;color:var(--deck);text-transform:uppercase}
+.mv-facts{display:flex;align-items:center;gap:clamp(14px,4cqw,32px);margin:0 0 0 6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.mv-facts dt{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.04em}
+.mv-facts dd{margin:2px 0 0;font-size:14px;line-height:1.2}
+.mv-key,.mv-shift{color:var(--deck)}
+@container (max-width:480px){
+  .mv-deck header{flex-wrap:wrap;row-gap:5px}
+  .mv-facts{flex-basis:100%;margin:0;justify-content:space-between;gap:4px}
+  .mv-facts div{display:flex;gap:5px;align-items:baseline}
+  .mv-facts dd{margin:0;font-size:12px}
+  .mv-facts dt{letter-spacing:0}
+}
 .mv-times{margin:5px 0 12px}
 .mv-controls{display:grid;grid-template-columns:1.3fr repeat(3,1fr) 1.25fr;align-items:center;text-align:center;font-size:11px}
 .mv-controls>div{display:grid;justify-items:center;grid-template-rows:auto 46px auto;align-items:center;gap:5px}
@@ -143,12 +154,18 @@
     row-gap:5px;align-items:center;padding:8px 6px
   }
   .mv-deck header,.mv-controls{display:contents}
-  .mv-deck header div{grid-column:2/-1}
+  .mv-deck header>div{grid-column:2/-1}
   .mv-deck header strong{font-size:14px}
   .mv-deck header b{width:26px;height:26px;font-size:15px}
   .mv-deck header em{grid-area:2/4;justify-self:end;font-size:11px}
   .mv-controls .mv-tempo{grid-area:2/1/3/4;display:flex;gap:4px;align-items:baseline;font-size:10px}
   .mv-tempo strong{font-size:16px}
+  .mv-facts{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;gap:2px 4px}
+  .mv-facts div:nth-child(2){grid-column:1/-1;grid-row:2;justify-content:space-between}
+  .mv-facts div:last-child{grid-area:1/2}
+  .mv-facts div:last-child dt{position:absolute;clip-path:inset(50%)}
+  .mv-facts dd{font-size:11px}
+  .mv-facts dt{font-size:9px}
   .mv-sections,.mv-times{grid-column:1/-1}
   .mv-sections{height:24px}
   .mv-sections button{line-height:24px}
@@ -169,15 +186,21 @@
   .mv-heading{order:1}
   .mv-heading h2{display:none}
   .mv-wave{height:36px}
+  .mv-deck{padding-block:5px}
+  .mv-times{margin:0}
+  .mv-stack{margin-bottom:5px}
 }
 
 @media(max-width:600px) and (max-height:700px){
-  .mv-deck{padding-block:5px;row-gap:2px}
-  .mv-stack{margin-bottom:5px}
+  .mv-deck{row-gap:2px}
+  .mv-controls>div{grid-template-rows:auto 30px auto;gap:1px}
+  .mv-workspace .mix-actions .button{min-height:36px;padding-block:4px}
+  .mv-deck header strong{line-height:1.15}
+  .mv-phase{margin-bottom:2px}
   .mv-wave{height:32px}
   .mv-workspace .created-mix{padding-top:5px}
   .mv-workspace [role=status]{font-size:12px;line-height:1.3}
-  .mv-ruler{margin-block:6px 9px}
+  .mv-ruler{margin-block:5px 6px}
 }
 
 .mv-tools,.mv-zoom{display:flex;align-items:center}

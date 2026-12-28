@@ -1,3 +1,4 @@
+import {trackFacts} from './library-query.js';
 import {escapeHTML as esc, formatTime} from './model.js';
 import {loadPeaks, peakStrip} from './mix-waveform.js';
 import {serverlessTransport} from './serverless.js';
@@ -29,9 +30,23 @@ function joinLabel(join) {
   return join.automation ? join.automation.duration_bars+' bars · synced' : 'EQ blend';
 }
 
+export function deckFacts({track,sourceBpm,rate}) {
+  const key = trackFacts(track).keyLabel.replace(/ (major|minor)$/i, (_,mode)=>mode.toLowerCase()==='minor'?'m':'');
+  const original = Number.isFinite(sourceBpm) && sourceBpm>0 ? sourceBpm.toFixed(1) : '—';
+  const shift = (100*(rate-1)).toFixed(2);
+  const adjustment = Number(shift)===0 ? '0.00%' : (shift>0 ? '+' : '')+shift.replace('-','−')+'%';
+  return {key:key||'—',original,adjustment};
+}
+
 function deckHTML(letter, color) {
   return `<section class="mv-deck" style="--deck:${color}" aria-label="Deck ${letter}">
-    <header><b>${letter}</b><div><strong></strong><span></span></div><em></em></header>
+    <header><b>${letter}</b><div><strong></strong><span></span></div><em></em>
+      <dl class="mv-facts">
+        <div><dt>Key</dt><dd class="mv-key"></dd></div>
+        <div><dt>Original BPM</dt><dd class="mv-original"></dd></div>
+        <div><dt>Shift</dt><dd class="mv-shift"></dd></div>
+      </dl>
+    </header>
     <div class="mv-sections" role="group" aria-label="Estimated sections" hidden></div>
     <div class="mv-times"><span></span>
       <label hidden><b></b><select aria-label="Jump to section on deck ${letter}"></select></label>
@@ -160,6 +175,10 @@ function deckView(root, playAt, limit) {
       $('header strong').textContent = clip.track.title;
       $('header strong').title = clip.track.title;
       $('header span').textContent = clip.track.artist;
+      const facts = deckFacts(clip);
+      $('.mv-key').textContent = facts.key;
+      $('.mv-original').textContent = facts.original;
+      $('.mv-shift').textContent = facts.adjustment;
       $('.mv-tempo strong').textContent = Number.isFinite(clip.tempo) ? clip.tempo.toFixed(1) : '—';
       $('.mv-times span:last-child').textContent = formatTime(clip.end-clip.start);
       volume.title = 'Channel trim '+clip.gain.toFixed(1)+' dB';

@@ -894,3 +894,9 @@ When rendering, only cues before the available audio endpoint are enabled. A fut
 Verification used 252 player and API tests, 16 operations tests, 109 syntax checks, both builds and 60 tests against the hosted candidate. A Chrome fixture activated both controls for each of the 178 displayed sections in a ten-track timeline. It also checked growing availability and a disabled section. A muted Chrome preview of an existing mix checked twelve jumps including forward, backward, paused, zero, keyboard and touch selections, at desktop and 390 and 320 pixel widths. Physical phones remain untested.
 
 For release, overlay only mix-timeline.js, mix-visualization.js and mix-visualization.css on the verified hosted snapshot. Verify authenticated CDN hashes, anonymous access denial for private data and playback against the same test mix. Retain both previous entry pointer versions for rollback. This change requires no new render, analysis, API or worker deployment.
+
+## 2026-12-28 — Deck key and tempo
+
+The owner requested both key systems, original BPM and percentage adjustment on each deck without scrolling. The player uses the Library key selection, abbreviates major and minor, and uses the source tempo resolved by the mix timeline. Shift is the signed change in playback rate before display rounding. The existing tempo readout remains the mix BPM.
+
+Tests cover both key sources, missing values, positive, negative and zero shifts. Chrome preview compared both decks at all nine transitions against a saved ten-track mix and catalog. Short screen checks prompted tighter spacing. No audio, analysis or worker changes.
