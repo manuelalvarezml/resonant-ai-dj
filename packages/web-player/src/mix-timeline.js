@@ -33,7 +33,7 @@ export function mixTimeline(plan, tracks) {
       if (!(cue >= 0 && rate > 0 && duration > 0 && Number.isFinite(duration))) return null;
       const end = start + duration;
       const next = plan.transitions[index];
-      const clip = {track, start, end, cue, rate, gain:s.gain_db, tempo, index};
+      const clip = {track, start, end, cue, rate, gain:s.gain_db, sourceBpm, tempo, index};
       clips.push(clip);
       start = end;
       if (!next) continue;

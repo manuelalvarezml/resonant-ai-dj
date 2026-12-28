@@ -1,5 +1,9 @@
 # Staged web-player build
 
+## 2026-12-28 — Deck key and tempo
+
+Both decks show the Library key, original tempo and signed tempo change. See the [display checks](WORK_LOG.md#2026-12-28--deck-key-and-tempo).
+
 ## 2026-12-28 — Seek by section
 
 In DJ mixes, select a section on either deck or open the list under its strip.

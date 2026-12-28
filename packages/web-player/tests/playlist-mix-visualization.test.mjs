@@ -1,3 +1,4 @@
+import {deckFacts} from '../src/mix-visualization.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mixTimeline, transitions, deckFrame} from '../src/mix-timeline.js';
@@ -53,4 +54,18 @@ test('resolve raw and long-span source tempo only with matching plan duration',(
   assert.equal(mixTimeline({...plan,duration:120},tracks),null);
   assert.equal(mixTimeline(plan,tracks.slice(1)),null);
   assert.equal(mixTimeline(null,tracks),null);
+});
+
+test('deck metadata follows the render source BPM and library key',()=>{
+  const track={features:{algorithms:[
+    {algorithm_id:'key',values:{standard_key:'C major',camelot:'8B'}},
+    {algorithm_id:'key_sheetsage2',values:{standard_key:'Bb minor',camelot:'3A'}}
+  ]}};
+  assert.deepEqual(deckFacts({track,sourceBpm:135.021,rate:129.993/135.021}),
+    {key:'3A · Bbm',original:'135.0',adjustment:'−3.72%'});
+  track.features.algorithms.pop();
+  assert.deepEqual(deckFacts({track,sourceBpm:120,rate:1.025}),
+    {key:'8B · C',original:'120.0',adjustment:'+2.50%'});
+  assert.deepEqual(deckFacts(clips[0]),{key:'—',original:'120.0',adjustment:'0.00%'});
+  assert.deepEqual(deckFacts({track:{},rate:.999999}),{key:'—',original:'—',adjustment:'0.00%'});
 });
