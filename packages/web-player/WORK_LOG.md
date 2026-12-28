@@ -882,3 +882,15 @@ The owner requested a longer time window. The minus button now doubles the visib
 When several measurements map to a fraction of a pixel, the player combines them using the highest positive and negative magnitudes and the combined RMS. Dense grids keep the detected downbeats. Playback, source data and mix rendering are unchanged.
 
 Tests cover clip boundaries, both polarities, RMS and peak position at all eight levels. A Chrome preview on a generated mix checked the zoom limits, stationary playhead, playback movement at 192 seconds, resizing and nine transition jumps.
+
+## 2026-12-28 — Seek by section
+
+The owner requested immediate playback from any displayed section with room for future unused sections. In DJ mixes, either deck’s colored blocks now act as buttons. For slices too small to tap, the current section name opens a native list with the same numbered cues and mix timestamps. Each action uses the existing transition playback path. It seeks a running mix or starts playback at the chosen cue when paused or viewing another mix.
+
+The renderer already cuts some tracks. The strip still shows only the intersection of each section with the clip. The target in seconds is the clip’s mix start plus the difference between section start and source cue divided by the playback rate. A section that straddles the cue starts at the clip’s mix start. Overlap is already included in that start. Only the displayed time is truncated. The active label compares sample positions to avoid highlighting the preceding section at an exact boundary.
+
+When rendering, only cues before the available audio endpoint are enabled. A future planner can annotate individual sections with `used: false` when mapping them for a specific clip. That produces a null seek target and disables both controls even after rendering completes. Keep those decisions per mix, outside the shared analysis bank. Sections entirely outside the clip still have no width on this excerpt-based strip. Showing those would require a full-source strip.
+
+Verification used 252 player and API tests, 16 operations tests, 109 syntax checks, both builds and 60 tests against the hosted candidate. A Chrome fixture activated both controls for each of the 178 displayed sections in a ten-track timeline. It also checked growing availability and a disabled section. A muted Chrome preview of an existing mix checked twelve jumps including forward, backward, paused, zero, keyboard and touch selections, at desktop and 390 and 320 pixel widths. Physical phones remain untested.
+
+For release, overlay only mix-timeline.js, mix-visualization.js and mix-visualization.css on the verified hosted snapshot. Verify authenticated CDN hashes, anonymous access denial for private data and playback against the same test mix. Retain both previous entry pointer versions for rollback. This change requires no new render, analysis, API or worker deployment.

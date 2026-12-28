@@ -1,5 +1,11 @@
 # Staged web-player build
 
+## 2026-12-28 — Seek by section
+
+In DJ mixes, select a section on either deck or open the list under its strip.
+Jumps use the first included instant of each section and follow the rendered
+tempo. See [timing, disabled states and tests](WORK_LOG.md#2026-12-28--seek-by-section).
+
 ## 2026-12-26 — Wider waveform zoom
 
 Both DJ mix lanes now zoom from 1.5 to 192 seconds. See the [display and playback checks](WORK_LOG.md#2026-12-26--wider-waveform-zoom).

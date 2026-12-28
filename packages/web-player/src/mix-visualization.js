@@ -1,7 +1,7 @@
 import {escapeHTML as esc, formatTime} from './model.js';
 import {loadPeaks, peakStrip} from './mix-waveform.js';
 import {serverlessTransport} from './serverless.js';
-import {deckFrame, transitions, sectionSpans, beatMarkers, laneWindow} from './mix-timeline.js';
+import {deckFrame, transitions, sectionSpans, activeSection, canSeekSection, beatMarkers, laneWindow} from './mix-timeline.js';
 
 const minSpan = 1.5, maxSpan = 192;
 const colors = ['#328aff','#ff326a'];
@@ -33,7 +33,9 @@ function deckHTML(letter, color) {
   return `<section class="mv-deck" style="--deck:${color}" aria-label="Deck ${letter}">
     <header><b>${letter}</b><div><strong></strong><span></span></div><em></em></header>
     <div class="mv-sections" role="group" aria-label="Estimated sections" hidden></div>
-    <div class="mv-times"><span></span><b></b><span></span></div>
+    <div class="mv-times"><span></span>
+      <label hidden><b></b><select aria-label="Jump to section on deck ${letter}"></select></label>
+      <span></span></div>
     <div class="mv-controls">
       <div class="mv-tempo">Tempo<strong></strong>BPM</div>
       ${['Low','Mid','High'].map(label => `<div class="mv-eq">${label}<i></i><span></span></div>`).join('')}
@@ -114,22 +116,47 @@ function waveLane(node, index) {
   return {update,resize,dispose:()=>controller?.abort()};
 }
 
-function deckView(root) {
+function deckView(root, playAt, limit) {
   const $ = selector => root.querySelector(selector);
   const volume = $('.mv-vol');
   const bands = [...root.querySelectorAll('.mv-eq')];
   const rail = $('.mv-sections'), sectionName = $('.mv-times b');
-  let active, spans;
+  // The timing strip can contain subpixel slices. The same cues are also
+  // available by name, without enlarging them or distorting the timeline.
+  const picker = $('.mv-times select');
+  let active, spans, lastLimit;
+  function jump(index) {
+    const span = spans[index];
+    if (span && canSeekSection(span, limit())) void playAt(span.seekTime);
+  }
+  picker.onchange = () => {
+    const index = picker.selectedIndex - 1;
+    picker.selectedIndex = 0;
+    jump(index);
+  };
   function update({clip, state, level, bands:values, position}) {
     if (clip !== active) {
       active = clip;
       spans = clip.sections ?? [];
       delete rail.dataset.active;
-      rail.hidden = !spans.length;
-      rail.innerHTML = spans.map(({left,right,label}) => {
-        const range = formatTime(left*(clip.end-clip.start))+' – '+formatTime(right*(clip.end-clip.start));
-        return `<span data-label="${esc(label)}" title="${esc(label)} · ${range}" style="left:${pct(left)};width:${pct(right-left)}"><b>${esc(label)}</b></span>`;
-      }).join('');
+      lastLimit = null;
+      rail.hidden = picker.parentElement.hidden = !spans.length;
+      picker.innerHTML = '<option disabled hidden selected>Choose section</option>';
+      rail.replaceChildren(...spans.map(({left,right,label,seekTime}, i) => {
+        const name = (i+1)+' · '+label;
+        const cue = seekTime == null ? name+' · unused' : name+' · '+formatTime(seekTime);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.label = label;
+        button.style.left = pct(left);
+        button.style.width = pct(right-left);
+        button.innerHTML = '<b>'+esc(label)+'</b>';
+        button.title = cue;
+        button.setAttribute('aria-label',cue);
+        button.onclick = () => jump(i);
+        picker.add(new Option(cue));
+        return button;
+      }));
       $('header strong').textContent = clip.track.title;
       $('header strong').title = clip.track.title;
       $('header span').textContent = clip.track.artist;
@@ -137,9 +164,23 @@ function deckView(root) {
       $('.mv-times span:last-child').textContent = formatTime(clip.end-clip.start);
       volume.title = 'Channel trim '+clip.gain.toFixed(1)+' dB';
     }
-    const section = spans.findIndex(s => position >= s.left && (position < s.right || position === 1 && s.right === 1));
-    sectionName.textContent = section < 0 ? '' : spans[section].label+' · '+(section+1)+'/'+spans.length;
+    const available = limit();
+    if (lastLimit !== available) {
+      spans.forEach((span,i) => {
+        const disabled = !canSeekSection(span, available);
+        rail.children[i].disabled = picker.options[i+1].disabled = disabled;
+      });
+      picker.disabled = !spans.some(span => canSeekSection(span, available));
+      lastLimit = available;
+    }
+    const section = activeSection(spans, position, clip.end-clip.start);
     if (rail.dataset.active !== String(section)) {
+      sectionName.textContent = section < 0 ? 'Sections' : spans[section].label;
+      if (section >= 0) {
+        const count = document.createElement('small');
+        count.textContent = ' · '+(section+1)+'/'+spans.length;
+        sectionName.append(count);
+      }
       rail.querySelector('.active')?.classList.remove('active');
       rail.children[section]?.classList.add('active');
       rail.dataset.active = String(section);
@@ -230,9 +271,8 @@ export function mountVisualization(root, clips, {player, id, job, playAt}) {
       <i class="mv-playhead"></i>
     </div>
     <div class="mv-pair">${deckHTML('A',colors[0])}${deckHTML('B',colors[1])}</div>
-    <p>${clips.some(c=>c.sections?.length)?'Sections are All-In-One estimates. ':''}Waveforms show source peaks before EQ and fades. Wider views show only downbeat ticks. EQ shows applied gain. Mid and high move together above 180 Hz. Volume shows the fade before channel trim.</p>
+    <p>${clips.some(c=>c.sections?.length)?'Select a section to play from its start. Sections are All-In-One estimates. ':''}Waveforms show source peaks before EQ and fades. Wider views show only downbeat ticks. EQ shows applied gain. Mid and high move together above 180 Hz. Volume shows the fade before channel trim.</p>
   </div>`;
-  const decks = [...root.querySelectorAll('.mv-deck')].map(deckView);
   const seek = root.querySelector('input');
   const menu = transitionMenu(root.querySelector('.mv-menu'),joins,playAt);
   const stack = root.querySelector('.mv-stack');
@@ -257,6 +297,7 @@ export function mountVisualization(root, clips, {player, id, job, playAt}) {
   const current = () => player.current?.id === id;
   let preview = 0, hidden = false;
   const limit = () => job.status === 'complete' ? duration : Math.min(duration,job.available_s||0);
+  const decks = [...root.querySelectorAll('.mv-deck')].map(node => deckView(node,playAt,limit));
   function animate(now) {
     raf=null;
     if (hidden || document.hidden || !current() || player.audio.paused) return;
