@@ -1,4 +1,4 @@
-import {randomBytes,createHash} from 'node:crypto';
+import {randomBytes,createHash,createHmac,randomInt,timingSafeEqual} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {hashPassword} from './accounts.mjs';
 
@@ -69,4 +69,83 @@ export async function resetPassword({db,now,token,password}){
     ExpressionAttributeNames:{'#disabled':'disabled'},ExpressionAttributeValues:{':old':user.passwordHash,':hash':passwordHash,':no':false,':version':ticket.version,':next':ticket.version+1}}}
   ]);
  }catch(e){if(db.conditional(e))invalid();throw e;}
+}
+
+// The code and a separate, random HttpOnly browser challenge are both required.
+// Keep only keyed digests in the short-lived records, never the mailbox or code.
+async function deliverCode(email,code){
+ const service=await ses();
+ const text=`Your Resonant sign-in code is ${code}.\n\nEnter it in the browser where you requested it. It expires in 10 minutes and works once. Never share it. If you didn’t request a code, ignore this email.`;
+ await service.send(new sdk.SendEmailCommand({
+  FromEmailAddress:'Resonant <noreply@resonant.lat>',Destination:{ToAddresses:[email]},
+  Content:{Simple:{Subject:{Data:'Your Resonant sign-in code'},Body:{Text:{Data:text}}}}
+ }),{abortSignal:AbortSignal.timeout(5000)});
+}
+function codeError(status,message){throw Object.assign(Error(message),{status});}
+function mailbox(value){
+ const email=typeof value==='string'?value.trim().toLowerCase():'';
+ if(email.length>254||!/^[-a-z0-9.!#$%&'*+/=?^_`{|}~]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(email))
+  codeError(400,'Enter a valid email address.');
+ return email;
+}
+const mac=(secret,...parts)=>createHmac('sha256',secret).update(JSON.stringify(['resonant-code-v1',...parts])).digest('hex');
+const codeKey=(secret,email)=>key('MAILCODE#'+mac(secret,email));
+function budget(pk,limit,ttl){
+ return {Update:{Key:key(pk),UpdateExpression:'SET #ttl = :ttl ADD #n :one',
+  ConditionExpression:'attribute_not_exists(#n) OR #n < :limit',
+  ExpressionAttributeNames:{'#ttl':'ttl','#n':'count'},ExpressionAttributeValues:{':ttl':ttl,':one':1,':limit':limit}}};
+}
+export async function requestCode({db,secret,now,email,previous,send=deliverCode}){
+ email=mailbox(email);
+ const stamp=now(),browser=randomBytes(32).toString('base64url'),code=String(randomInt(1000000)).padStart(6,'0');
+ const id=codeKey(secret,email),binding=digest(browser);
+ const item={...id,binding,proof:mac(secret,email,browser,code),tries:0,again:stamp+60,ttl:stamp+600};
+ try{
+  await db.transact([
+   {Put:{Item:item,ConditionExpression:'attribute_not_exists(pk) OR #again <= :now',
+    ExpressionAttributeNames:{'#again':'again'},ExpressionAttributeValues:{':now':stamp}}},
+   budget(id.pk+'#'+Math.floor(stamp/3600),6,stamp+7200),
+   budget('MAILBUDGET#'+Math.floor(stamp/86400),100,stamp+172800)
+  ]);
+ }catch(error){
+  if(db.conditional(error)&&typeof previous==='string'&&previous.length===43){
+   const active=await db.get(id.pk);
+   if(active?.binding===digest(previous)&&active.tries<5&&active.ttl>now()&&active.again>now()){
+    return {pending:true,resendIn:active.again-now(),expiresIn:active.ttl-now()};
+   }
+  }
+  if(db.conditional(error))codeError(429,'Please wait a minute before requesting another code. If you’ve reached the limit, use Google or a password.');
+  throw error;
+ }
+ try{await send(email,code);}
+ catch{
+  // Keep the cooldown on delivery failures to bound repeated sends.
+  codeError(503,'We couldn’t send the code. Try again in a minute or use another sign-in method.');
+ }
+ return browser;
+}
+export async function verifyCode({db,secret,now,email,browser,code}){
+ const reject=()=>codeError(400,'That code is incorrect or expired. Use the latest code in the browser where you requested it.');
+ email=mailbox(email);
+ if(typeof code!=='string'||!/^\d{6}$/.test(code)||typeof browser!=='string'||!/^[-\w]{43}$/.test(browser))reject();
+ const id=codeKey(secret,email),ticket=await db.get(id.pk);
+ if(!ticket||ticket.binding!==digest(browser)||ticket.ttl<=now()||ticket.tries>=5)reject();
+ const proof=mac(secret,email,browser,code);
+ const ok=timingSafeEqual(Buffer.from(ticket.proof),Buffer.from(proof));
+ const guard={Key:id,ConditionExpression:'#binding = :binding AND #ttl > :now AND #tries < :max',
+  ExpressionAttributeNames:{'#binding':'binding','#ttl':'ttl','#tries':'tries'},
+  ExpressionAttributeValues:{':binding':ticket.binding,':now':now(),':max':5}};
+ if(ok){
+  guard.ConditionExpression+=' AND #proof = :proof';
+  guard.ExpressionAttributeNames['#proof']='proof';
+  guard.ExpressionAttributeValues[':proof']=proof;
+  guard.UpdateExpression='SET #tries = :max REMOVE #proof';
+ }else{
+  guard.UpdateExpression='ADD #tries :one';
+  guard.ExpressionAttributeValues[':one']=1;
+ }
+ try{await db.transact([{Update:guard}]);}
+ catch(error){if(db.conditional(error))reject();throw error;}
+ if(!ok)reject();
+ return email;
 }

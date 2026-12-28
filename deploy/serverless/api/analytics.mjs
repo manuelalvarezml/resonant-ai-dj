@@ -1,3 +1,4 @@
+import {funnelReport} from './funnel.mjs';
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 export const views=new Set(['library','favorites','playlists','playlist','analysis','playlistiq','mixes','status','account']);
 export async function recordEvents(db,userId,sessionId,body,now){
@@ -12,7 +13,7 @@ export async function recordEvents(db,userId,sessionId,body,now){
 }
 async function all(db,pk,prefix,limit=5000){let cursor='',items=[];do{const p=await db.profilePage(pk,prefix,cursor,false);items.push(...p.items);cursor=p.cursor;}while(cursor&&items.length<limit);return{items,truncated:!!cursor};}
 // Fixed server-side buckets only. No credentials, IPs, user IDs or client event names.
-const methods={google:['created','signedIn','conflict','failed'],signup:['created','failed'],password:['signedIn','failed']};
+const methods={delivery:['sent','failed'],code:['created','signedIn','failed'],google:['created','signedIn','conflict','failed'],signup:['created','failed'],password:['signedIn','failed']};
 const accessKey=day=>'ACCESS#'+day;
 export async function countAccess(db,method,outcome,now){
  if(!Object.hasOwn(methods,method)||!methods[method].includes(outcome))return;
@@ -36,11 +37,11 @@ export async function adminAnalytics(db,now){
   rows.push({signupMethod:u.signupMethod??'unknown',activeDays,id:u.id,username:u.username,role:u.role,seconds:listens.reduce((n,i)=>n+i.seconds,0),starts:listens.reduce((n,i)=>n+i.starts,0),qualified:listens.reduce((n,i)=>n+i.qualified,0),completed:listens.reduce((n,i)=>n+i.completed,0),skipped:listens.reduce((n,i)=>n+i.skipped,0),playlists:state.items.filter(i=>i.kind==='playlist'&&!i.deleted).length,prompts:prompts.items.length,events:recent.length,eventCounts:counts,recentPath:recent.slice(0,100).reverse(),truncated:state.truncated||prompts.truncated||events.truncated});
  }
  const listeners=rows.filter(r=>r.role==='listener');
- const activation=['google','email','unknown'].map(method=>{
+ const activation=['google','email','unknown','code'].map(method=>{
   const group=listeners.filter(r=>r.signupMethod===method);
   return {method,listeners:group.length,played:group.filter(r=>r.qualified>0).length,
    searched:group.filter(r=>r.prompts>0).length,saved:group.filter(r=>r.playlists>0).length,
    returned:group.filter(r=>r.activeDays>=2).length};
  });
- return{access:await accessSummary(db,now),activation,users:rows,generatedAt:now*1000,retentionDays:90,totals:{users:rows.length,seconds:rows.reduce((n,r)=>n+r.seconds,0),prompts:rows.reduce((n,r)=>n+r.prompts,0),events:rows.reduce((n,r)=>n+r.events,0)}};
+ return{funnel:await funnelReport(db,users,now),access:await accessSummary(db,now),activation,users:rows,generatedAt:now*1000,retentionDays:90,totals:{users:rows.length,seconds:rows.reduce((n,r)=>n+r.seconds,0),prompts:rows.reduce((n,r)=>n+r.prompts,0),events:rows.reduce((n,r)=>n+r.events,0)}};
 }

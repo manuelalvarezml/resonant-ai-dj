@@ -1,146 +1,188 @@
-// Only explicit authentication may open the library from this page.
+// Only an explicit sign-in opens the library. Secrets stay out of URL and storage.
 const $=s=>document.querySelector(s),message=$('#message');
-async function send(path,body){const r=await fetch(path,{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});const result=await r.json();if(!r.ok)throw Object.assign(Error(result.error||'Could not sign in. Please retry.'),{code:result.code,email:result.email});return result;}
-function finish(){try{localStorage.setItem('resonant:account-change',crypto.randomUUID());}catch{}location.replace('/index.html');}
+const titles={start:'Sign in or join',verify:'Check your email',login:'Sign in',signup:'Create account',request:'Reset password',reset:'New password'};
+let mode='start',busy=false,googleReady=false,available=true,challenge=null,timer,sdk;
 let token=new URLSearchParams(location.hash.slice(1)).get('reset');
-let resetPage=token!==null;
-if(resetPage)history.replaceState(null,'',location.pathname);
-let modeNow='login',googleReady=false,busy=false;
-function show(mode){
- if(resetPage&&mode!=='reset'){
-  token=null;
-  resetPage=false;
-  void configure();
- }
- modeNow=mode;
- for(const name of ['login','signup','request','reset'])$('#'+name).hidden=name!==mode;
- $('#title').textContent={login:'Sign in or join',signup:'Create account',request:'Reset password',reset:'New password'}[mode];
- $('#show-login').hidden=mode==='login';
- $('#show-signup').hidden=mode!=='login';
- $('#provider').hidden=!googleReady||!['login','signup'].includes(mode);
- $('#google-note').hidden=['request','reset'].includes(mode);
- message.textContent='';
+let isReset=token!==null;
+if(isReset)history.replaceState(null,'',location.pathname);
+
+async function send(path,body){
+ const response=await fetch('/api/session/'+path,{method:'POST',credentials:'same-origin',redirect:'error',
+  cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+ const result=await response.json();
+ if(!response.ok)throw Object.assign(Error(result.error||'Please try again.'),{code:result.code,email:result.email});
+ return result;
 }
-if(resetPage){
- if(/^[A-Za-z0-9_-]{43}$/.test(token))show('reset');
- else message.textContent='Invalid link. Request a new one.';
+function status(text='',progress=false){
+ message.dataset.progress=String(progress);
+ message.textContent=text;
 }
-$('#forgot').onclick=()=>{if(busy)return;show('request');if($('#identifier').value.includes('@'))$('#recovery-email').value=$('#identifier').value;$('#recovery-email').focus();};
-for(const mode of ['request','reset']){
- $('#'+mode).onsubmit=async event=>{
-  event.preventDefault();
-  const form=event.currentTarget,button=form.querySelector('button');
-  if(button.disabled||!form.reportValidity())return;
-  const password=form.elements.password?.value;
-  if(mode==='reset'&&password!==$('#confirmation').value){
-   message.textContent='Passwords do not match.';
-   return;
-  }
-  setBusy(true);
-  message.textContent='Please wait…';
-  try{
-   if(mode==='request'){
-    await send('/api/session/login',{action:'request-reset',email:form.elements.email.value});
-    show('login');
-    message.textContent='If the account uses a password, check your inbox and spam folder. The link expires in 15 minutes. Wait 5 minutes before requesting another.';
-   }else{
-    await send('/api/session/login',{action:'reset-password',token,password});
-    token=null;
-    $('#login').reset();
-    show('login');
-    message.textContent='Password updated. Sign in with your new password.';
-   }
-   form.reset();
-  }catch(e){message.textContent=e.message;}
-  finally{setBusy(false);}
- };
+function cooldown(){
+ const left=Math.ceil(((challenge?.resendAt??0)-Date.now())/1000);
+ $('#resend').textContent=left>0?'Resend in '+left+'s':'Resend code';
+ $('#resend').disabled=busy||left>0;
+ if(left<=0)clearInterval(timer);
 }
 function setBusy(value){
  busy=value;
  for(const button of document.querySelectorAll('button'))button.disabled=value;
+ for(const input of document.querySelectorAll('input'))input.readOnly=value;
  $('#provider').inert=value;
+ cooldown();
 }
-async function authenticate(method,body){
+function show(next,focus=true){
+ if(isReset&&next!=='reset'&&mode==='reset'){
+  isReset=false;
+  token=null;
+  if(next==='start'||next==='login')void configure();
+ }
+ mode=next;
+ for(const name in titles)$('#'+name).hidden=name!==mode;
+ $('#title').textContent=titles[mode];
+ $('#show-start').hidden=mode==='start'||(!available&&mode==='login');
+ $('#show-start').textContent=mode==='verify'?'Change email or sign-in method':'Back to sign in';
+ $('#show-login').hidden=!['start','request','signup','reset'].includes(mode);
+ $('#show-login').textContent=mode==='start'?'Use a password':'Sign in with a password';
+ $('#show-signup').hidden=mode!=='login'||!available;
+ $('#provider').hidden=!googleReady||!(mode==='start'||(!available&&mode==='login'));
+ $('#google-note').hidden=mode!=='start';
+ status();
+ if(focus)$('#'+mode+' input').focus();
+}
+function move(next){
+ if(busy)return;
+ const source=$('#'+mode+' input');
+ const address=challenge?.email??(source.type==='email'||source.id==='identifier'?source.value.trim():'');
+ if(address.includes('@')&&['start','signup','login','request'].includes(next))$('#'+next+' input').value=address;
+ if(mode==='verify'){
+  challenge=null;
+  clearInterval(timer);
+  $('#new-password').value='';
+  $('#code').value='';
+ }
+ if(next!=='reset')token=null;
+ show(next);
+}
+for(const name of ['start','login','signup'])$('#show-'+name).onclick=()=>move(name);
+$('#forgot').onclick=()=>move('request');
+
+async function requestCode(){
+ const email=challenge?.email??$(mode==='signup'?'#email':'#address').value.trim();
+ const passwordSignup=challenge?.passwordSignup??(mode==='signup');
+ const {resendIn,pending}=await send('login',{action:'request-code',email});
+ challenge={email,passwordSignup,resendAt:Date.now()+resendIn*1000};
+ $('#destination').textContent=(pending?'Use the code already sent to ':'We sent a code to ')+email+'.';
+ $('#code').value='';
+ show('verify');
+ clearInterval(timer);
+ timer=setInterval(cooldown,1000);
+}
+async function run(task,progress){
  if(busy)return;
  setBusy(true);
- message.textContent='Opening your library…';
- try{
-  await send('/api/session/'+method,body);
-  finish();
- }catch(error){
-  setBusy(false);
+ status(progress,true);
+ try{await task();}
+ catch(error){
   if(error.code==='existing_account'){
-   show('login');
-   $('#identifier').value=error.email;
-   $('#password').focus();
+   $('#address').value=$('#identifier').value=error.email;
+   show(available?'start':'login');
   }
-  message.textContent=error.name==='TimeoutError'?'Sign-in timed out. Please try again.':error.message;
-  if(method==='google')void configure();
+  status(error.name==='TimeoutError'?'That took too long. Please try again.':error.message);
+  if(mode==='verify')$('#code').select();
+ }finally{
+  setBusy(false);
+  if(mode==='verify')$('#code').focus();
  }
 }
-for(const mode of ['login','signup']){
- $('#show-'+mode).onclick=()=>{
-  const source=mode==='signup'?$('#identifier'):$('#email');
-  const destination=mode==='signup'?$('#email'):$('#identifier');
-  if(source.value.includes('@'))destination.value=source.value;
-  show(mode);
-  destination.focus();
- };
- $('#'+mode).onsubmit=event=>{
-  event.preventDefault();
-  const form=event.currentTarget;
-  if(!form.reportValidity())return;
-  const f=form.elements;
-  if(mode==='login'&&!f.username.value.trim()){
-   message.textContent='Enter your email or username.';
-   f.username.focus();
-   return;
+async function authenticate(method,body){
+ await send(method,body);
+ try{localStorage.setItem('resonant:account-change',crypto.randomUUID());}catch{}
+ location.replace('/index.html');
+}
+$('#resend').onclick=()=>void run(requestCode,'Sending a new code…');
+$('#code').oninput=event=>{
+ const input=event.target;
+ input.value=input.value.replace(/\D/g,'').slice(0,6);
+ if(!busy&&input.value.length===6)$('#verify').requestSubmit();
+};
+for(const name in titles)$('#'+name).onsubmit=event=>{
+ event.preventDefault();
+ const form=event.currentTarget;
+ if(busy||!form.reportValidity())return;
+ if(['start','signup'].includes(name))return void run(requestCode,'Sending your code…');
+ if(name==='verify'){
+  const {email,passwordSignup}=challenge;
+  const body={action:'verify-code',email,code:$('#code').value};
+  if(passwordSignup)body.password=$('#new-password').value;
+  return void run(()=>authenticate(passwordSignup?'signup':'login',body),'Opening your library…');
+ }
+ if(name==='login'){
+  const identifier=$('#identifier').value.trim();
+  if(!identifier){status('Enter your email or username.');$('#identifier').focus();return;}
+  return void run(()=>authenticate('login',{identifier,password:$('#password').value}),'Opening your library…');
+ }
+ void run(async()=>{
+  if(name==='request'){
+   await send('login',{action:'request-reset',email:$('#recovery-email').value});
+   show('login');
+   status('If the account uses a password, check your inbox and spam folder. The link expires in 15 minutes.',true);
+  }else{
+   const password=$('#replacement').value;
+   if(password!==$('#confirmation').value)throw Error('Passwords do not match.');
+   await send('login',{action:'reset-password',token,password});
+   token=null;
+   $('#login').reset();
+   show('login');
+   status('Password updated. Sign in with your new password.',true);
   }
-  void authenticate(mode,mode==='login'
-   ?{identifier:f.username.value,password:f.password.value}
-   :{email:f.email.value,password:f.password.value});
- };
-}
-let sdk;
-function loadGoogle(){
- if(globalThis.google?.accounts?.id)return Promise.resolve();
- return sdk??=new Promise((resolve,reject)=>{
-  const script=document.createElement('script');
-  script.src='https://accounts.google.com/gsi/client';
-  script.async=true;
-  script.onload=resolve;
-  script.onerror=reject;
-  document.head.append(script);
- });
-}
+  form.reset();
+ },'Please wait…');
+};
+
 async function configure(){
  const provider=$('#provider'),note=$('#google-note');
  googleReady=false;
- provider.hidden=true;
  try{
-  const response=await fetch('/api/auth/config',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000)});
+  const response=await fetch('/api/auth/config'+(isReset?'':'?landing=1'),{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000)});
   if(!response.ok)throw Error();
   const config=await response.json();
+  available=!!config.emailCodes;
   $('#manual').hidden=!!config.passwordRecovery;
   $('#forgot').hidden=!config.passwordRecovery;
-  if(resetPage||!config.googleClientId||location.hostname.endsWith('.cloudfront.net'))return;
-  await loadGoogle();
+  if(!available&&mode==='start'&&!busy)move('login');
+  if(isReset||!config.googleClientId||location.hostname.endsWith('.cloudfront.net')){provider.hidden=true;return;}
+  sdk??=new Promise((resolve,reject)=>{
+   const script=document.createElement('script');
+   script.src='https://accounts.google.com/gsi/client';
+   script.async=true;
+   script.onload=resolve;
+   script.onerror=reject;
+   document.head.append(script);
+  });
+  await sdk;
   const target=$('#google');
   target.replaceChildren();
   google.accounts.id.initialize({
    client_id:config.googleClientId,nonce:config.nonce,auto_select:false,
    callback:({credential})=>{
-    if(['login','signup'].includes(modeNow))void authenticate('google',{credential});
+    if(!['start','login'].includes(mode)||busy)return;
+    void run(async()=>{
+     try{await authenticate('google',{credential});}
+     catch(error){void configure();throw error;}
+    },'Opening your library…');
    }
   });
   googleReady=true;
-  provider.hidden=!['login','signup'].includes(modeNow);
+  provider.hidden=!(mode==='start'||(!available&&mode==='login'));
   google.accounts.id.renderButton(target,{theme:'outline',size:'large',text:'continue_with',
    width:Math.min(400,$('main').clientWidth-2*parseFloat(getComputedStyle($('main')).paddingLeft))});
  }catch{
-  googleReady=false;
   provider.hidden=true;
-  if(!resetPage)note.textContent='Google couldn’t load. Use email or refresh to try again.';
+  if(!isReset)note.textContent='Google couldn’t load. Use email or refresh to try again.';
  }
+}
+if(isReset){
+ if(/^[A-Za-z0-9_-]{43}$/.test(token))show('reset');
+ else{show('login');status('Invalid link. Request a new one.');}
 }
 void configure();

@@ -1,8 +1,9 @@
+import {land,submission,authenticated,milestones,profileSignals} from './funnel.mjs';
 import {createMixJobs} from './mixes.mjs';
 import {recordEvents,adminAnalytics,countAccess} from './analytics.mjs';
 import {createProfileStore} from './profile.mjs';
 import {createHash,randomBytes,createSign,timingSafeEqual} from 'node:crypto';
-import {mailReady,requestReset,resetPassword} from './recovery.mjs';
+import {mailReady,requestReset,resetPassword,requestCode,verifyCode} from './recovery.mjs';
 import {createAccounts,publicUser,verifyGoogle,identityKey} from './accounts.mjs';
 export const canonical=value=>JSON.stringify(Array.isArray(value)?value.map(v=>JSON.parse(canonical(v))):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,JSON.parse(canonical(value[k]))])):value).replace(/[\u007f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
 export const sha=value=>createHash('sha256').update(value).digest('hex');
@@ -24,7 +25,7 @@ export function playlistRequest(body,member){
  const answers=body.clarifications??[];if(!Array.isArray(answers)||answers.length>3||answers.some(a=>!a||Object.keys(a).some(k=>!['question','answer'].includes(k))||typeof a.question!=='string'||!a.question.trim()||a.question.length>500||typeof a.answer!=='string'||!a.answer.trim()||a.answer.length>1000))fail(400,'Invalid clarification.');
  return{prompt:body.prompt,tracks,clarifications:answers,estimator_profile:profile};
 }
-export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,googleKeys,now=()=>Math.floor(Date.now()/1000)}){
+export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,googleKeys,sendCode,mailAvailable=()=>process.env.AWS_LAMBDA_FUNCTION_NAME?mailReady():false,now=()=>Math.floor(Date.now()/1000)}){
  const mixJobs=createMixJobs({db,objects,dispatchMix,config,now});
  const members=new Map(config.tracks.map(t=>[t.id,t]));
  const allowedOrigins=new Set([config.origin,...(config.additionalOrigins??[])]);
@@ -91,10 +92,16 @@ export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,go
    if(bytes.length>65536)fail(413,'Request too large.');
    let body={};if(bytes.length){if(!headers['content-type']?.toLowerCase().startsWith('application/json'))fail(415,'JSON required.');try{body=JSON.parse(bytes.toString('utf8'));}catch{fail(400,'Invalid JSON.');}}
    if(!body||typeof body!=='object'||Array.isArray(body))fail(400,'Invalid JSON object.');
+   const visit=cookieValue(event,headers,'__Host-resonant_visit');
+   // Measurement failures must never turn a successful login or save into an error.
+   const measure=async task=>{try{return await task();}catch(error){if(!db.conditional(error))console.warn('Funnel write unavailable');}};
    if(method==='GET'&&path==='/api/auth/config'){
     const auth=await db.get('AUTH#CONFIG'),nonce=randomBytes(32).toString('base64url');
     await db.put({pk:'NONCE#'+sha(nonce),sk:'META',ttl:now()+600});
-    return response(200,{passwordRecovery:process.env.AWS_LAMBDA_FUNCTION_NAME?await mailReady():false,googleClientId:auth?.googleClientId??null,nonce},[cookie('__Host-resonant_nonce',nonce,600)]);
+    const cookies=[cookie('__Host-resonant_nonce',nonce,600)];
+    const [available,token]=await Promise.all([mailAvailable(),event.queryStringParameters?.landing==='1'?measure(()=>land(db,visit,now())):null]);
+    if(token)cookies.push(cookie('__Host-resonant_visit',token,1800));
+    return response(200,{passwordRecovery:available,emailCodes:available,googleClientId:auth?.googleClientId??null,nonce},cookies);
    }
    if(method==='POST'&&['/api/session/login','/api/session/signup','/api/session/google'].includes(path)){
     const throttle='LOGIN#'+sha(values.originSecret+'\n'+(headers['x-forwarded-for']?.split(',').at(-1).trim()||event.requestContext.http.sourceIp))+'#'+Math.floor(now()/300);
@@ -108,19 +115,39 @@ export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,go
      await resetPassword({db,now,token:body.token,password:body.password});
      return response(200,{changed:true});
     }
-    const methodName=path.endsWith('/google')?'google':path.endsWith('/signup')?'signup':'password';
-    let outcome='failed',created=methodName==='signup';
+    await measure(()=>submission(db,visit,now()));
+    const codeOptions={db,secret:values.originSecret,now,email:body.email};
+    if(path==='/api/session/login'&&body.action==='request-code'){
+     let outcome='failed';
+     try{
+      if(!await mailAvailable())fail(503,'Email is temporarily unavailable. Use Google or a password.');
+      const challenge=await requestCode({...codeOptions,previous:cookieValue(event,headers,'__Host-resonant_code'),send:sendCode});
+      if(challenge.pending){outcome='resumed';return response(202,challenge);}
+      outcome='sent';
+      return response(202,{expiresIn:600,resendIn:60},[cookie('__Host-resonant_code',challenge,600)]);
+     }finally{await countAccess(db,'delivery',outcome,now());}
+    }
+    const signup=path.endsWith('/signup');
+    const methodName=path.endsWith('/google')?'google':signup||body.action==='verify-code'?'code':'password';
+    let outcome='failed',created=false;
     try{
      let user;
-     if(methodName==='signup'){
-      user=await accounts.register({email:body.email,username:body.username,password:body.password});
+     if(methodName==='code'){
+      if(body.action!=='verify-code')fail(400,'Verify your email with a code to create an account.');
+      const email=await verifyCode({...codeOptions,browser:cookieValue(event,headers,'__Host-resonant_code'),code:body.code});
+      user=await accounts.lookup('email',email);
+      if(user?.disabled)fail(401,'This account is unavailable.');
+      if(!user){
+       user=await accounts.register({email,emailVerified:true,password:signup?body.password:undefined});
+       created=true;
+      }
      }else if(methodName==='google'){
       const g=await googleIdentity(event,headers,body);
       user=await accounts.lookup('google',g.sub);
       if(!user){
        if(await accounts.lookup('email',g.email.toLowerCase())){
         outcome='conflict';
-        return response(409,{code:'existing_account',email:g.email,error:'Sign in with your password first. Then open Account to link Google.'});
+        return response(409,{code:'existing_account',email:g.email,error:'Sign in with an email code or password first. Then open Account to link Google.'});
        }
        user=await accounts.register({email:g.email,googleSub:g.sub});
        created=true;
@@ -128,6 +155,11 @@ export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,go
       if(user.disabled)fail(401,'This account is unavailable.');
      }else user=await accounts.login(body.identifier,body.password);
      const result=await sessionFor(user,headers.origin,values);
+     if(visit){
+      await measure(()=>authenticated(db,visit,user,created,methodName,now()));
+      result.cookies.push(cookie('__Host-resonant_visit','',0));
+     }
+     if(methodName==='code')result.cookies.push(cookie('__Host-resonant_code','',0));
      outcome=created?'created':'signedIn';
      return result;
     }finally{
@@ -190,12 +222,19 @@ export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,go
     if(method==='GET'&&action==='playback')return response(200,await mixJobs.playback(id,owner,values));
     if(method==='GET'&&action==='manifest')return {statusCode:200,headers:{'content-type':'application/vnd.apple.mpegurl','cache-control':'private,no-store','x-content-type-options':'nosniff'},body:await mixJobs.manifest(id,owner,values)};
    }
-   if(path==='/api/events'&&method==='POST')return response(200,await recordEvents(db,owner,sha(raw),body,now()));
+   if(path==='/api/events'&&method==='POST'){
+    const saved=await recordEvents(db,owner,sha(raw),body,now());
+    if(body.events.some(e=>e.type==='visit'&&e.action==='open'))await measure(()=>milestones(db,owner,['visit'],now()));
+    return response(200,saved);
+   }
    if(path==='/api/admin/analytics'&&method==='GET'){if(user.role!=='owner')fail(403,'Owner access required.');return response(200,await adminAnalytics(db,now()));}
    if(path==='/api/profile'&&method==='GET')return response(200,await profile.list(event.queryStringParameters?.kind??'state',event.queryStringParameters?.cursor??''));
    if(path==='/api/profile'&&method==='POST'){
     for(const op of (Array.isArray(body.operations)?body.operations:[])){if(op.type==='listen'&&/^mix:[a-f0-9-]{36}$/.test(op.trackId??'')){const j=await db.get('MIX#'+op.trackId.slice(4));if(j?.owner===owner)profileMembers.add(op.trackId);}}
-    return response(200,await profile.apply(body.operations));
+    const applied=[];
+    const saved=await profile.apply(body.operations,op=>applied.push(op));
+    await measure(()=>milestones(db,owner,profileSignals(applied),now()));
+    return response(200,saved);
    }
    if(method==='POST'&&path==='/api/playlist')return response(202,await submit(body,owner));
    const match=path?.match(/^\/api\/jobs\/([a-f0-9-]+)$/);
