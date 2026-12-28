@@ -53,13 +53,22 @@
 
 .mv-phase{margin:0 0 9px;color:var(--text);font-size:12px}
 .mv-sections{position:relative;height:22px;background:#191919;overflow:hidden}
-.mv-sections span{position:absolute;inset-block:0;border-right:1px solid #111;container-type:inline-size;background:color-mix(in srgb,var(--deck) 31%,#151515);color:white;text-align:center;line-height:22px}
-.mv-sections span:is([data-label="intro"],[data-label="inst"],[data-label="outro"],[data-label="break"]){background:color-mix(in srgb,var(--deck) 15%,#151515)}
-.mv-sections span[data-label="chorus"]{background:color-mix(in srgb,var(--deck) 48%,#151515)}
-.mv-sections span.active{background:var(--deck);color:#121212}
+.mv-sections button{position:absolute;inset-block:0;padding:0;min-width:0;border:0;box-shadow:inset -1px 0 #111;container-type:inline-size;background:color-mix(in srgb,var(--deck) 31%,#151515);color:white;text-align:center;line-height:22px}
+.mv-sections button:is([data-label="intro"],[data-label="inst"],[data-label="outro"],[data-label="break"]){background:color-mix(in srgb,var(--deck) 15%,#151515)}
+.mv-sections button[data-label="chorus"]{background:color-mix(in srgb,var(--deck) 48%,#151515)}
+.mv-sections button.active{background:var(--deck);color:#121212}
+.mv-sections button:disabled{opacity:.45;cursor:default}
+.mv-sections button:enabled:is(:hover,:focus-visible){outline:2px solid #fff;outline-offset:-2px;filter:brightness(1.3)}
+.mv-times label{position:relative;min-width:0;color:var(--deck);padding-right:12px;line-height:24px}
+.mv-times small{font:inherit}
+@container (max-width:190px){.mv-times small{display:none}}
+.mv-times label:after{content:'▾';position:absolute;right:0;top:0}
+.mv-times label:focus-within{outline:2px solid white;outline-offset:2px}
+.mv-times label:hover b{text-decoration:underline}
+.mv-times select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;z-index:1}
+.mv-times b{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;line-height:24px}
 .mv-sections:after{content:'';position:absolute;inset:0 auto 0 var(--pos);border-right:2px solid white;pointer-events:none}
 .mv-times b,.mv-sections b{text-transform:capitalize;font-size:11px}
-.mv-times b{color:var(--deck)}
 @container (max-width:49px){.mv-sections b{display:none}}
 
 .mv-stack{position:relative;margin-bottom:12px;background:#101010;isolation:isolate;overflow:hidden}
@@ -141,10 +150,10 @@
   .mv-controls .mv-tempo{grid-area:2/1/3/4;display:flex;gap:4px;align-items:baseline;font-size:10px}
   .mv-tempo strong{font-size:16px}
   .mv-sections,.mv-times{grid-column:1/-1}
-  .mv-sections{height:16px}
-  .mv-sections span{line-height:16px}
+  .mv-sections{height:24px}
+  .mv-sections button{line-height:24px}
   .mv-times{font-size:10px;gap:4px;margin:0;white-space:nowrap}
-  .mv-times b{font-size:10px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+  .mv-times b{font-size:10px}
   .mv-controls>div{grid-template-rows:auto 36px auto;font-size:10px}
   .mv-eq i{width:min(28px,20cqw)}
   .mv-vol i{height:28px}

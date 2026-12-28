@@ -101,10 +101,28 @@ export function deckFrame(clips, joins, time) {
 // Convert the analysis clock to normalized positions on the rendered excerpt.
 export function sectionSpans(clip, sections) {
   const span = (clip.end-clip.start)*clip.rate;
-  return (sections ?? []).flatMap(({start,end,label}) => {
+  return (sections ?? []).flatMap(({start,end,label,used}) => {
+    if (!Number.isFinite(start) || !Number.isFinite(end) || typeof label !== 'string') return [];
     const left = clamp((start-clip.cue)/span), right = clamp((end-clip.cue)/span);
-    return right > left && typeof label === 'string' ? [{left, right, label}] : [];
+    if (!(right > left)) return [];
+    // The first surviving sample of a trimmed section can be the clip's cue.
+    // A future per-mix annotation can keep an unused span visible without a target.
+    const seekTime = used === false ? null : clip.start + left*(clip.end-clip.start);
+    return [{left, right, label, seekTime}];
   });
+}
+
+// Source → mix → normalized position can round a boundary just below itself.
+// Compare at the same sample precision as the 44.1 kHz mix.
+export function activeSection(spans, position, duration) {
+  const sample = fraction => Math.round(fraction*duration*44100);
+  const at = sample(position);
+  return spans.findIndex(s => at >= sample(s.left) &&
+    (at < sample(s.right) || at === sample(1) && s.right === 1));
+}
+
+export function canSeekSection({seekTime}, available) {
+  return Number.isFinite(seekTime) && seekTime >= 0 && seekTime < available;
 }
 
 // Both lanes use the render clock. Keep measured beat offsets (including
