@@ -1,5 +1,10 @@
 # Web player takeover
 
+## 2026-12-28 — Numbered transition prompts
+
+Track and transition numbers follow mix order. Blocks restart at one per track.
+See [numbering and verification](WORK_LOG.md#2026-12-28--numbered-transition-prompts).
+
 ## 2026-12-28 — Transition editing
 
 Resonant 0.4.0 adds prompt edits for completed, verified section mixes. See

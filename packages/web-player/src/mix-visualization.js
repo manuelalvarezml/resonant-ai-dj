@@ -50,6 +50,7 @@ function deckHTML(letter, color) {
       </dl>
     </header>
     <div class="mv-sections" role="group" aria-label="Estimated sections" hidden></div>
+    <div class="mv-numbers" aria-hidden="true"></div>
     <div class="mv-times"><span></span>
       <label hidden><b></b><select aria-label="Jump to section on deck ${letter}"></select></label>
       <span></span></div>
@@ -138,6 +139,35 @@ function waveLane(node, index) {
   return {update,resize,dispose:()=>controller?.abort()};
 }
 
+function numberLabel(index, center) {
+  return `<span style="left:${pct(center)}">${index+1}</span>`;
+}
+
+// Keep the exact timeline positions. Stagger only labels that would touch.
+function arrangeNumbers(row) {
+  const width=row.clientWidth;
+  if (!width) return;
+  const size=parseFloat(getComputedStyle(row).fontSize);
+  const ends=[];
+  for (const label of row.children) {
+    const x=parseFloat(label.style.left)*width/100;
+    const half=label.textContent.length*size*.31+1;
+    let line=0;
+    while (ends[line]>x-half) line++;
+    ends[line]=x+half;
+    label.style.top=line+'em';
+  }
+  const pair=row.closest('.mv-pair');
+  if (pair) {
+    row.dataset.lines=ends.length;
+    const rows=pair.querySelectorAll('.mv-numbers');
+    pair.style.setProperty('--lines',Math.max(...Array.from(rows,r=>Number(r.dataset.lines)||0)));
+  } else {
+    row.style.height=ends.length+'em';
+    row.parentElement.style.setProperty('--lines',ends.length);
+  }
+}
+
 function deckView(root, playAt, limit) {
   const $ = selector => root.querySelector(selector);
   const volume = $('.mv-vol');
@@ -179,7 +209,11 @@ function deckView(root, playAt, limit) {
         picker.add(new Option(cue));
         return button;
       }));
-      $('header strong').textContent = clip.track.title;
+      const numbers=$('.mv-numbers');
+      numbers.hidden=!spans.length;
+      numbers.innerHTML=spans.map(({left,right},i)=>numberLabel(i,(left+right)/2)).join('');
+      arrangeNumbers(numbers);
+      $('header strong').textContent = (clip.index+1)+' · '+clip.track.title;
       $('header strong').title = clip.track.title;
       $('header span').textContent = clip.track.artist;
       const facts = deckFacts(clip);
@@ -209,6 +243,8 @@ function deckView(root, playAt, limit) {
       }
       rail.querySelector('.active')?.classList.remove('active');
       rail.children[section]?.classList.add('active');
+      $('.mv-numbers .active')?.classList.remove('active');
+      $('.mv-numbers').children[section]?.classList.add('active');
       rail.dataset.active = String(section);
     }
     rail.style.setProperty('--pos',pct(position));
@@ -230,7 +266,7 @@ function transitionMenu(root, joins, playAt) {
   const buttons = joins.map((join,i)=>{
     const button = document.createElement('button');
     button.type='button';
-    button.textContent = formatTime(join.start)+' · '+(i+1)+' → '+(i+2)+' · '+joinLabel(join);
+    button.textContent = formatTime(join.start)+' · T'+(i+1)+' · '+(i+1)+' → '+(i+2)+' · '+joinLabel(join);
     button.onclick = () => {
       close();
       trigger.focus({preventScroll:true});
@@ -289,6 +325,7 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit})
     </div></div></div>
     <div class="mv-ruler">
       ${clips.map(c=>`<i style="background:${colors[c.index%2]};top:${c.index%2*50}%;left:${pct(c.start/duration)};width:${pct((c.end-c.start)/duration)}"></i>`).join('')}
+      <div class="mv-numbers" aria-hidden="true">${joins.map((j,i)=>numberLabel(i,(j.start+j.end)/(2*duration))).join('')}</div>
       <input type="range" min="0" max="${duration}" step=".01" value="0" aria-label="Mix position">
     </div>
     <div class="mv-phase" hidden></div>
@@ -317,6 +354,7 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit})
   into.onclick=()=>{userZoom=true;zoom(span/2);};
   const resize = new ResizeObserver(([entry])=>{
     lanes.forEach(lane=>lane.resize());
+    root.querySelectorAll('.mv-numbers').forEach(arrangeNumbers);
     zoom(userZoom ? span : entry.contentRect.width<540 ? 3 : 6);
   });
   resize.observe(stack);

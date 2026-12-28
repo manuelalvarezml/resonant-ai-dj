@@ -144,14 +144,15 @@ export function sectionSpans(clip, sections) {
     });
   }
   const span = (clip.end-clip.start)*clip.rate;
-  return (sections ?? []).flatMap(({start,end,label,used}) => {
+  return (sections ?? []).flatMap(({start,end,label,used},sourceIndex) => {
     if (!Number.isFinite(start) || !Number.isFinite(end) || typeof label !== 'string') return [];
     const left = clamp((start-clip.cue)/span), right = clamp((end-clip.cue)/span);
     if (!(right > left)) return [];
     // The first surviving sample of a trimmed section can be the clip's cue.
     // A future per-mix annotation can keep an unused span visible without a target.
     const seekTime = used === false ? null : clip.start + left*(clip.end-clip.start);
-    return [{left, right, label, seekTime}];
+    return [{left, right, label, seekTime, sourceIndex,
+      sourceStart:clip.cue+left*span, sourceEnd:clip.cue+right*span}];
   });
 }
 
