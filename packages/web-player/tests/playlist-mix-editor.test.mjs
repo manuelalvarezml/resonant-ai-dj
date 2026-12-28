@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {activeSection,beatMarkers,deckFrame,mixTimeline,sectionSpans,transitions} from '../src/mix-timeline.js';
 import {peakWindow} from '../src/mix-waveform.js';
-import {auditionStart,automationBars,currentLoop,techniques} from '../src/mix-editor.js';
+import {auditionStart,automationBars,currentLoop,techniques,resolveEdit} from '../src/mix-editor.js';
 import {submitMixEdit} from '../src/playlist-mixes.js';
 
 const tracks=['a','b','c'].map(id=>({id,title:id,duration:140,features:{algorithms:[
@@ -113,4 +113,46 @@ test('failed acknowledgements can resume privately without repeating a request u
   assert.deepEqual(calls[0],calls[2]);
   assert.notEqual(calls[0].idempotencyKey,calls[1].idempotencyKey);
   assert.deepEqual(calls[0],{...input,prompt:input.prompt.trim(),releaseId:'release',idempotencyKey:calls[0].idempotencyKey});
+});
+
+function numberedTracks() {
+  return ['Other','Before','Native House Dance','Next'].map((title,index)=>{
+    const track={title,artist:index===2?'Clint':'Artist',features:{algorithms:[
+      {algorithm_id:'rhythm',values:{downbeats_s:Array.from({length:100},(_,i)=>i*2)}}
+    ]}};
+    const clip={track,index,cue:8,rate:1,sourceBpm:120,start:0,end:144};
+    clip.sourceSections=Array.from({length:19},(_,i)=>({start:i*8,end:i*8+8,label:i%2?'verse':'chorus'}));
+    clip.sections=sectionSpans(clip,clip.sourceSections);
+    return clip;
+  });
+}
+
+test('transition, block and song numbers follow rendered order and original label occurrence',()=>{
+  const clips=numberedTracks();
+  for(const name of ['native house dance','Clint','track 3','first song','1st song of the transition']){
+    const edit=resolveEdit('change transition 3 for it to start on the 2nd downbeat of the block 15 of '+name,1,clips);
+    assert.equal(edit.transition,3);
+    assert.equal(edit.prompt,'Start the blend on the outgoing track at bar 2 of verse occurrence 8.');
+  }
+  assert.equal(resolveEdit('Start transition 2 on block 1 of the second song',3,clips).prompt,
+    'Start the incoming track at bar 1 of verse occurrence 1.');
+  assert.match(resolveEdit('Loop block 1 of the 2nd track',2,clips).prompt,/incoming track$/);
+  assert.deepEqual(resolveEdit('Blend over 16 bars.',1,clips),{transition:1,prompt:'Blend over 16 bars.'});
+});
+
+test('numbered cues reject ambiguous or invalid references before creating a job',()=>{
+  const clips=numberedTracks();
+  for(const text of ['transition 0','transition 4','transition 1 and transition 2','block 1 of Artist',
+    'block 0 of outgoing','block 25 of incoming','block 1 of Native House Dance','block 1 of track 4',
+    'block 2','5th downbeat of block 1 of first song','block 1 of first song and block 2 of second song']) {
+    assert.throws(()=>resolveEdit(text,1,clips),Error,text);
+  }
+});
+
+test('a repeated slice counts downbeats from its displayed start',()=>{
+  const clips=numberedTracks();
+  const clip=clips[2];
+  clip.pieces=[{start:0,end:8,cue:8,rate:1},{start:8,end:12,cue:12,rate:1,repeat:1}];
+  clip.sections=sectionSpans(clip,clip.sourceSections);
+  assert.match(resolveEdit('Start at the second downbeat of block 2 of Clint',3,clips).prompt,/bar 4 of verse occurrence 1/);
 });

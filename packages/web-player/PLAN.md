@@ -1,5 +1,10 @@
 # Staged web-player build
 
+## 2026-12-28 — Numbered transition prompts
+
+Track and transition numbers follow mix order. Blocks restart at one per track.
+See [numbering and verification](WORK_LOG.md#2026-12-28--numbered-transition-prompts).
+
 ## 2026-12-28 — Transition editing
 
 The 0.4.0 editor presents supported techniques beside the prompt. Revisit

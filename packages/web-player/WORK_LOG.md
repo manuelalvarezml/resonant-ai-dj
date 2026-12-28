@@ -928,3 +928,17 @@ web build. A synthetic Chrome fixture exercised transition selection, an
 error and retry, revision history, audition, the repeat indicator and layout
 at 1190, 390 and 320 pixels. Those checks used mocked jobs and playback.
 Physical phone behavior and the musical result still need listening review.
+
+## 2026-12-28 — Numbered transition prompts
+
+The owner asked to reference deck blocks and transitions by their displayed
+numbers. Each strip counts visible blocks from 1, retaining the source index
+and excerpt bounds for prompts. The editor maps first and second to outgoing
+and incoming even on reversed A/B pairs. Invalid references stop before
+submission. The worker continues to interpret field changes and validate cues.
+
+Tests cover numbered references, title and artist matching, cropped sections,
+repeat visits, missing tracks, ambiguous artists and invalid downbeats. Chrome
+preview on an existing edited mix checked the timeline and section centers,
+reference resolution and the submitted request with the POST intercepted.
+No render or model job was created.

@@ -7,6 +7,25 @@ combine techniques for the same pair. **Apply edit** creates a separate version.
 Use **Hear edit** to audition it and **Previous version** to compare. Edit
 either version again to branch or continue. Download each M4A within seven days.
 
+## Using the numbers
+
+The numbers under the top timeline mark transition midpoints. Track numbers
+follow the playlist. Each track starts at block 1. The small numbers under
+its section strip match the section menu and the list in the editor. Narrow
+sections have staggered numbers to keep each number centered.
+
+Try “Change transition 3 to start on the 2nd downbeat of block 2 of the
+second song.” The **first song** is leaving and the **second song** is
+entering, even when deck B is leaving. “Track 4” means the fourth track in
+the whole mix. A unique title or artist in this pair also works.
+
+Typing a transition number selects the pair. Review the resolved cue above
+Apply edit. Use one numbered block at a time. Trimmed sections and repeats
+count in playback order. The editor translates the requested cue to a bar
+and occurrence in the original recording. Start and end markers are
+navigation points only. A valid reference can still fail the renderer’s
+timing, overlap or beat checks.
+
 ## Vocabulary
 
 | Technique | Example | Exact behavior |
@@ -21,8 +40,8 @@ either version again to branch or continue. Download each M4A within seven days.
 | Outgoing fade | “Fade out over the last 2 bars.” | Hold the outgoing level until the final two bars, then fade it out. |
 
 Bars and section occurrences start at one. Choose first, last or an ordinal
-when a label repeats. The ordered labels in the editor include material cut
-from the original mix. With no section name, loop positions count from the
+when a label repeats. Named occurrences count all source sections, including material cut
+from the mix. Numbered blocks count only the displayed excerpt. With no section name, loop positions count from the
 selected deck's original blend cue. A new loop replaces the one on this
 transition. A track can have separate loops at its entry and exit.
 

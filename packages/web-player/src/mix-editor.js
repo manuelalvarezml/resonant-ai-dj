@@ -67,6 +67,112 @@ export function techniques(left,right,automation) {
   ];
 }
 
+// The API selects one pair before interpreting the prompt. Resolve the same
+// one-based numbers the listener sees, without sending catalog names.
+function promptTransition(text, selected, count) {
+  const targets = new Set(Array.from(text.matchAll(/\btransition\s*#?\s*(\d+)\b/gi), m=>Number(m[1])));
+  if (targets.size>1) throw Error('Edit one transition at a time.');
+  const number = targets.size ? [...targets][0] : selected;
+  if (!Number.isInteger(number) || number<1 || number>count) throw Error('Choose a transition from 1 to '+count+'.');
+  return number;
+}
+
+function identify(text, pair) {
+  const roles=['outgoing','incoming'];
+  const aliases=new Map();
+  pair.forEach(({track},i)=>{
+    for (const name of [track.title,track.artist]) {
+      const key=name?.trim().toLowerCase();
+      if (key && !/^(?:a|the|in|out|on|of|start|end|loop|blend)$/.test(key)) aliases.set(key,aliases.has(key) && aliases.get(key)!==i ? -1 : i);
+    }
+  });
+  // Match complete names, longest first so an artist in a title is not
+  // interpreted as another reference. Never interpolate a name into HTML.
+  const names=[...aliases.keys()].sort((a,b)=>b.length-a.length)
+    .map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+  const ref=new RegExp('(?<![\\p{L}\\p{N}])(?:'+[
+    '(?:first|second|1st|2nd)\\s+(?:song|track)(?: of the transition(?!\\s*#?\\s*\\d))?',
+    '(?:song|track)\\s*#?\\s*\\d+', 'outgoing','incoming',...names
+  ].join('|')+')(?![\\p{L}\\p{N}])','giu');
+  const sides=new Set();
+  const normalized=text.replace(ref,match=>{
+    const key=match.toLowerCase();
+    const number=key.match(/^(?:song|track)\s*#?\s*(\d+)$/);
+    let side;
+    if (number) side=pair.findIndex(c=>c.index+1===Number(number[1]));
+    else if (/^(first |1st |outgoing$)/.test(key)) side=0;
+    else if (/^(second |2nd |incoming$)/.test(key)) side=1;
+    else side=aliases.get(key);
+    if (side!==0 && side!==1) throw Error('Use the first or second song of this transition, or a unique title.');
+    sides.add(side);
+    return roles.includes(key) ? key : roles[side]+' track';
+  });
+  return {normalized,sides};
+}
+
+// Translate a rendered block back to the source label occurrence understood
+// by the editor. A cropped block or repeated fragment may begin mid-section.
+function sourceCue(clip, number, downbeat) {
+  const span=clip.sections?.[number-1];
+  if (!span || span.seekTime==null || ['start','end'].includes(span.label)) {
+    throw Error('Choose a numbered musical block on that song. Start and end markers have no cue.');
+  }
+  const occurrence=clip.sourceSections.slice(0,span.sourceIndex+1).filter(s=>s.label===span.label).length;
+  const section=clip.sourceSections[span.sourceIndex];
+  const period=240/clip.sourceBpm;
+  const grid=clip.track.features?.algorithms?.find(a=>a.algorithm_id==='rhythm')?.values?.downbeats_s;
+  if (!grid?.length) throw Error('No downbeats available for this song.');
+  const anchor=grid.reduce((best,t)=>Math.abs(t-section.start)<Math.abs(best-section.start)?t:best);
+  // Match the renderer's tolerance for a boundary estimated just after a beat.
+  const cropped=span.sourceStart>section.start+.065;
+  const first=cropped ? Math.max(0,Math.ceil((span.sourceStart-anchor-.065)/period)) : 0;
+  const bar=first+downbeat;
+  const target=anchor+(bar-1)*period;
+  if (downbeat<1 || bar>128 || target>=span.sourceEnd || !grid.some(t=>Math.abs(t-target)<=.065)) {
+    throw Error('Choose a downbeat inside block '+number+'.');
+  }
+  return 'bar '+bar+' of '+span.label+' occurrence '+occurrence;
+}
+
+export function resolveEdit(text,selected,clips) {
+  const transition=promptTransition(text,selected,clips.length-1);
+  const pair=clips.slice(transition-1,transition+1);
+  const raw=text.trim();
+  const {normalized,sides}=identify(raw,pair);
+  const blocks=[...normalized.matchAll(/\b(?:block|section)\s*#?\s*(\d+)\b/gi)];
+  if (!blocks.length) return {transition,prompt:normalized};
+  if (blocks.length!==1 || sides.size!==1) throw Error('Name one block and its song. Use the title, artist, first song or second song.');
+  const side=[...sides][0];
+  const block=Number(blocks[0][1]);
+  const words=['first','second','third','fourth','fifth','sixth','seventh','eighth'];
+  const beats=[...normalized.matchAll(/\b(?:(first|second|third|fourth|fifth|sixth|seventh|eighth|\d+(?:st|nd|rd|th)?)\s+(?:downbeat|bar)|(?:downbeat|bar)\s*#?\s*(\d+))\b/gi)];
+  if (beats.length>1) throw Error('Specify one downbeat for this block.');
+  const beat=beats[0];
+  const value=beat && (beat[1]??beat[2]).toLowerCase();
+  const downbeat=beat ? (words.includes(value) ? words.indexOf(value)+1 : parseInt(value,10)) : 1;
+  const cue=sourceCue(pair[side],block,downbeat);
+  // Replace the block and its local beat together. The source bar can differ
+  // from the visible number, so never leave a conflicting beat in the request.
+  let start=blocks[0].index, end=start+blocks[0][0].length;
+  if (beat) {
+    const beatEnd=beat.index+beat[0].length;
+    if (beatEnd<=start && /^\s*(?:(?:of|in|from)\s+(?:the\s+)?)?$/i.test(normalized.slice(beatEnd,start))) {
+      start=beat.index;
+    } else if (beat.index>=end && /^[\s,:-]*$/.test(normalized.slice(end,beat.index))) {
+      end=beatEnd;
+    } else throw Error('Write the downbeat next to its block, e.g. “2nd downbeat of block 3”.');
+  }
+  const before=normalized.slice(0,start).replace(/\bthe\s+$/i,'');
+  const after=normalized.slice(end);
+  const simpleStart=/^(?:change\s+transition\s*#?\d+\s+(?:for it )?to start|start (?:the )?(?:blend|transition)(?:\s*#?\d+)?)\s+(?:on|at)\s+$/i;
+  const simpleSong=/^\s+(?:of|on) (?:the )?(?:outgoing|incoming) track[.!]?$/i;
+  const prompt=simpleStart.test(before) && simpleSong.test(after)
+    ? (side?'Start the incoming track at ':'Start the blend on the outgoing track at ')+cue+'.'
+    : before+cue+after;
+  return {transition,prompt};
+}
+
+
 export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
   root.innerHTML = `<details class="mv-editor">
     <summary><strong>Edit transition</strong><span>Loops, cue points, blend length, bass and fade</span></summary>
@@ -80,11 +186,11 @@ export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
       <label><span class="sr-only">Describe your transition edit</span>
         <textarea rows="2" maxlength="1000" placeholder="Describe a change or choose a technique above…" required></textarea>
       </label>
+      <div role="status" aria-live="polite"></div>
       <div class="mv-edit-actions">
-        <span>One loop per transition, up to 8 extra repeats. Naming a section in a loop moves that cue. Each edit saves a new version.</span>
+        <span>Try “Start transition 1 on the 2nd downbeat of block 3 of the first song.” Use a title, artist or track number instead. Each edit saves a new version.</span>
         <button class="button primary" type="submit" disabled>Apply edit</button>
       </div>
-      <div role="status" aria-live="polite"></div>
     </form>
   </details>`;
   const $=selector=>root.querySelector(selector);
@@ -100,6 +206,19 @@ export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
   function input() {
     status.textContent='';
     send.disabled=busy || !prompt.value.trim();
+    if (send.disabled) return;
+    try {
+      const number=promptTransition(prompt.value,Number(picker.value),joins.length);
+      if (number!==Number(picker.value)) {
+        picker.value=String(number);
+        select();
+      }
+      const resolved=resolveEdit(prompt.value,number,clips);
+      if (resolved.prompt!==prompt.value.trim()) status.textContent='Transition '+number+' · '+resolved.prompt;
+    } catch(error) {
+      status.textContent=error.message;
+      send.disabled=true;
+    }
   }
   function select() {
     const i=picker.selectedIndex;
@@ -111,10 +230,10 @@ export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
     pair(i).forEach((clip,j)=>{
       const deck=document.createElement('div');
       const name=document.createElement('b');
-      name.textContent=(j?'In':'Out')+' · '+clip.track.title;
+      name.textContent=(j?'2nd · In':'1st · Out')+' · Track '+(clip.index+1)+' · '+clip.track.title+' · '+clip.track.artist;
       name.className=clip.index%2?'mv-edit-b':'mv-edit-a';
       deck.append(name);
-      const labels=sections(clip).map(s=>s.label);
+      const labels=(clip.sections??[]).map((s,k)=>(k+1)+' '+s.label);
       if(labels.length) deck.append('  '+labels.join(' · '));
       context.append(deck);
       const loop = currentLoop(clip,j,a.overlap_s);
@@ -139,9 +258,8 @@ export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
       };
       return button;
     }));
-    input();
   }
-  picker.onchange=select;
+  picker.onchange=()=>{select();input();};
   prompt.oninput=input;
   prompt.onkeydown=event=>{
     if (event.key==='Enter' && (event.ctrlKey || event.metaKey) && !send.disabled) {
@@ -166,7 +284,7 @@ export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
   };
   form.onsubmit=async event=>{
     event.preventDefault();
-    if (busy || !prompt.value.trim()) return;
+    if (busy || send.disabled || !prompt.value.trim()) return;
     const disable=value=>{
       busy=send.disabled=prompt.disabled=picker.disabled=value;
       examples.inert=value;
@@ -174,7 +292,7 @@ export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
     disable(true);
     status.textContent='Submitting edit…';
     try {
-      await edit({parentId:job.id,transition:Number(picker.value),prompt:prompt.value.trim()});
+      await edit({parentId:job.id,...resolveEdit(prompt.value,Number(picker.value),clips)});
       status.textContent='Edit submitted.';
     } catch(error) { status.textContent=error.message; }
     finally { disable(false); }
