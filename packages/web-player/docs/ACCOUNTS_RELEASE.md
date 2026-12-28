@@ -51,3 +51,18 @@ Reset archived **332 legacy rows and 12 prior job objects** privately. After liv
 Private release folders: `output/web-refresh/accounts-live/` and `output/web-refresh/accounts-query-fix/`; HTTP/browser/signup/final-state receipts are in `output/accounts/`. Prior API version 4 uses shared state and is not a safe automatic rollback after this migration; prefer the isolated account API or a forward fix.
 
 Google continuation: create a Google OAuth **Web application** client with JavaScript origins `https://resonant.lat` and optionally `https://dl3pumk9rpbun.cloudfront.net`. Store its public ID as `{"googleClientId":"…apps.googleusercontent.com"}` in a private local config, then use `manage-accounts.mjs google` against the guarded deployment table. The button enables from server configuration without another app deployment. Real sign-in/linking on Safari and Chrome is the remaining acceptance step.
+
+## 2026-12-28 · Google sign-in and listener activation
+
+This update supersedes the original signup, recovery and analytics descriptions above. Continue with Google handles both first visits and returns on resonant.lat. A new listener has an automatically assigned random username. Email signup asks for email and password only. Existing usernames continue to work. Password reset by email remains available when the mail service is ready. Sessions still require explicit sign-in from the login page. The ten-account cap includes the owner and test accounts.
+
+Google uses the web client for the exact HTTPS origin, with a popup callback and no client secret in the app. Use the public client ID in AUTH#CONFIG. No additional Google API permissions are requested. The immutable Google subject identifies a returning account. A matching email alone never joins accounts. Sign in with the existing password, then choose **Account → Link Google** with the same email. Google-only users sign back in with Google. Failed verification prompts a new challenge. The actual reset form does not load the Google script.
+
+**Account → Testing analytics** is available only to the owner. Start with successful sign-ins over submitted attempts by method, then review how many listeners reach a qualified play, use PlaylistIQ, keep a playlist and return. Compare counts before comparing rates in this small trial.
+
+- Server-side counters cover today and the previous six UTC days. Daily rows expire after the reporting window. They contain counts by method and outcome only. Rate-limited attempts, recovery, abandoned forms and dismissed provider popups are outside the denominator. Owner and test logins also count. Counter writes are best effort.
+- Signup method is saved once on the account index. Linking Google later leaves the original method intact. Earlier accounts stay unclassified. Listener groups exclude the owner and include test listeners. Playback and requests are cumulative, playlists reflect current state and these actions can occur in any order.
+- Return activity means retained events on at least two UTC dates in the last seven days. The latest 1,000 events per account can undercount activity. It does not establish day-seven retention. No Google profile details, credentials, email addresses, raw prompts or playlist names are added to the analytics response.
+- Run the API tests and deploy/serverless/tests/login.browser.cjs. Signed fixture tokens and a simulated client exercise first use, replay, expiry, conflicts, linking and email fallback. A real consent and return visit require a Google account.
+
+See [Google web setup](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid) and [the basic sign-in exception in Google’s audience guide](https://support.google.com/cloud/answer/15549945).

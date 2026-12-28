@@ -30,3 +30,19 @@ test('Google tokens enforce signature, issuer, audience, expiry, verified email 
  const token=await sign();assert.equal((await verifyGoogle(token,'client','nonce',keys)).sub,'google-subject');
  await assert.rejects(verifyGoogle(token,'wrong','nonce',keys),/verified/);await assert.rejects(verifyGoogle(token,'client','wrong',keys),/verified/);await assert.rejects(verifyGoogle(await sign({email_verified:false}),'client','nonce',keys),/verified/);await assert.rejects(verifyGoogle(token.slice(0,-8)+'invalid','client','nonce',keys),/verified/);
 });
+
+test('access summary separates original method, retained activity and cumulative outcomes without personal fields',async()=>{
+ const now=2e9,db=new DB();
+ const row=(pk,sk,data)=>db.rows.set(db.key(pk,sk),{pk,sk,data});
+ row('USERS','1',{id:'1',role:'listener',signupMethod:'google',email:'private@example.com'});
+ row('USERS','2',{id:'2',role:'owner'});
+ row('PROFILE#1','state#1',{kind:'track-stats',qualified:1,starts:1,completed:0,skipped:0,seconds:50});
+ row('PROFILE#1','prompt#1',{prompt:'unpublished'});
+ for(const n of [0,1,8])row('EVENTS#1','event#'+n,{at:(now-86400*n)*1000,type:'visit',view:'library',action:'open'});
+ for(const n of [0,6,7])db.rows.set(db.key('ACCESS#'+(Math.floor(now/86400)-n)),{google_created:1});
+ const data=await adminAnalytics(db,now);
+ assert.equal(data.access.google.created,2);
+ assert.deepEqual(data.activation[0],{method:'google',listeners:1,played:1,searched:1,saved:0,returned:1});
+ assert.equal(data.activation[2].listeners,0);
+ assert.doesNotMatch(JSON.stringify(data),/private@|unpublished/);
+});
