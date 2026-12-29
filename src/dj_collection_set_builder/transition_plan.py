@@ -18,8 +18,19 @@ def rate(segment):
     return segment["target_bpm"] / segment["source_bpm"]
 
 
+def source_end(segment, index):
+    for loop in segment.get("loops", []):
+        if loop["join"] == index and loop.get("exit"):
+            return loop["start_s"] + loop["length_s"]
+    return segment["end_s"]
+
+
 def extra(segment, index):
-    return sum(
+    # The unmodified source bounds remain available for numbering and undo.
+    # Only the audio duration accounts for an omitted outgoing tail.
+    span = lambda end: samples((end - segment["start_s"]) / rate(segment))
+    skipped = span(segment["end_s"]) - span(source_end(segment, index))
+    return -skipped + sum(
         samples(loop["length_s"] / rate(segment)) * loop["repeats"]
         for loop in segment.get("loops", [])
         if loop["join"] == index
@@ -35,7 +46,7 @@ def layout(plan, index):
         if k < len(plan["transitions"]):
             duration = samples(plan["transitions"][k]["overlap_s"])
             if k == index:
-                first = pos - duration - extra(segment, k)
+                first = pos - duration - max(0, extra(segment, k))
                 last = pos + extra(plan["segments"][k + 1], k)
             pos -= duration
     return first, last, pos
@@ -86,6 +97,55 @@ def grid_errors(row, segment, start, bars):
     return [e / rate(segment) for e in errors]
 
 
+def section_loop(row, segment, anchor, overlap, index, spec):
+    """Resolve the displayed source range once, even on an already looped mix."""
+    visible = [
+        s for s in row["sections"]
+        if s["end"] > segment["start_s"] and s["start"] < segment["end_s"]
+        and s["end"] > s["start"]
+    ]
+    if not visible:
+        raise ValueError("No numbered sections are available on this track.")
+    first = number(spec["first"], len(visible))
+    last = number(spec["last"], len(visible))
+    selected = visible[first - 1:last]
+    if not selected or any(s["label"] in ("start", "end") for s in selected):
+        raise ValueError("Choose consecutive musical sections on this deck.")
+    if any(abs(a["end"] - b["start"]) > 0.065 for a, b in zip(selected, selected[1:])):
+        raise ValueError("These sections do not form a continuous loop.")
+    repeats = number(spec["repeats"], 8)
+    mode = spec["mode"]
+    outgoing = spec["deck"] == "outgoing"
+    if mode not in ("exit", "auto", "continue") or (mode == "exit" and not outgoing):
+        raise ValueError("Only the outgoing deck can exit at loop out.")
+    if "replaceFirst" in spec or "replaceLast" in spec:
+        if (mode != "exit" or last >= len(visible) or number(spec["replaceFirst"]) != last + 1
+                or number(spec["replaceLast"]) != len(visible)
+                or abs(visible[last]["start"] - selected[-1]["end"]) > 0.065):
+            raise ValueError("Only the remaining outgoing sections can be replaced at loop out.")
+
+    # Use the same tempo and calibrated cue as the original mix. Adjacent
+    # section estimates can be a few milliseconds either side of the beat.
+    period = 240 / segment["source_bpm"]
+    start = max(selected[0]["start"], segment["start_s"])
+    stop = min(selected[-1]["end"], segment["end_s"])
+    a, b = (round((v - anchor) / period) for v in (start, stop))
+    begin, end = anchor + a * period, anchor + b * period
+    if (a < 0 or b <= a or end > anchor + overlap * rate(segment) + 1 / RATE
+            or max(abs(start - begin), abs(stop - end)) > 0.065):
+        raise ValueError("Choose complete sections on the beat grid inside this transition.")
+    grid_errors(row, segment, begin, b - a)
+    length = (b - a) * period
+    remaining = segment["end_s"] - end
+    # Finish after the last pass when it covers the original outgoing tail.
+    # Shorter loops and incoming loops continue unless explicitly overridden.
+    exit_loop = outgoing and (
+        mode == "exit" or (mode == "auto" and repeats * length >= remaining - 1 / RATE)
+    )
+    return dict(join=index, start_s=begin, length_s=length, repeats=repeats,
+                first_section=first, last_section=last, exit=exit_loop)
+
+
 def revise(parent, rows, transition, edit):
     """No model-supplied filenames, times, filter expressions or absolute indices."""
     plan = deepcopy(parent)
@@ -105,11 +165,15 @@ def revise(parent, rows, transition, edit):
         "incoming",
         "loop",
         "removeLoop",
+        "sectionLoop",
         "blendBars",
         "bassAfterBars",
         "fadeBars",
     }:
         raise ValueError("Choose one of the listed transition techniques.")
+    numbered = edit.get("sectionLoop")
+    if numbered and (len(edit) != 1 or numbered.get("deck") not in ("outgoing", "incoming")):
+        raise ValueError("Choose one section loop on one deck.")
     loop = edit.get("loop")
     if edit.get("removeLoop") and loop:
         raise ValueError("Choose either a new loop or remove the existing one.")
@@ -150,12 +214,16 @@ def revise(parent, rows, transition, edit):
             anchors[k], boundary = cue(row, segment, spec)
             join[deck + "_section"] = spec["label"]
             moved = True
-        if loop or edit.get("removeLoop"):
+        if numbered or loop or edit.get("removeLoop"):
             kept = [l for l in segment.get("loops", []) if l["join"] != index]
             if kept:
                 segment["loops"] = kept
             else:
                 segment.pop("loops", None)
+        if numbered and deck == numbered["deck"]:
+            item = section_loop(row, segment, anchors[k], length, index, numbered)
+            segment.setdefault("loops", []).append(item)
+            segment["loops"].sort(key=lambda item: item["start_s"])
         if selected:
             count = number(selected["bars"], 8)
             if count not in (1, 2, 4, 8):
@@ -178,6 +246,8 @@ def revise(parent, rows, transition, edit):
         for item in segment.get("loops", []):
             if item["join"] != index:
                 continue
+            if item.get("exit") and (resizing or spec):
+                raise ValueError("Remove the exit loop before moving its outgoing cue or blend length.")
             shift = (item["start_s"] - anchors[k]) / rate(segment)
             if (
                 shift < -1 / RATE
@@ -210,7 +280,7 @@ def revise(parent, rows, transition, edit):
             segment["start_s"] < 0
             or segment["end_s"] > rows[k]["duration_s"] + 1 / RATE
             or samples((segment["end_s"] - segment["start_s"]) / rate(segment))
-            < head + tail + RATE
+            + min(0, extra(segment, k)) < head + tail + RATE
         ):
             raise ValueError(
                 "This edit runs past the track or into another blend. Try a shorter phrase."
@@ -252,9 +322,13 @@ def splice_window(parent, plan, index):
         segment["loops"] = [
             dict(l, join=0) for l in segment.get("loops", []) if l["join"] == index
         ]
+    # For an early exit, the overlap starts earlier too. Decode only up to
+    # loop OUT so the renderer cannot append the omitted source sections.
+    advance = min(0, extra(left, 0))
     left["start_s"] = left["end_s"] - (
-        join["overlap_s"] + (start + offset - first) / RATE
+        join["overlap_s"] + (start + offset - first - advance) / RATE
     ) * rate(left)
+    left["end_s"] = source_end(left, 0)
     right["end_s"] = right["start_s"] + (
         join["overlap_s"] + (last + shift - end - offset) / RATE
     ) * rate(right)

@@ -93,23 +93,20 @@ function trace(ctx, clip, data, left, span, index) {
 // clock position. Rebuild on a seek outside the cached region or a zoom.
 export function peakStrip(index) {
   const strip=document.createElement('canvas');
-  let cached, start, seconds, laneWidth;
+  let cached, source, start, seconds, laneWidth;
   return (ctx,clip,data,time,span)=>{
     const {width,height}=ctx.canvas;
     const left=time-span/2;
-    if (data!==cached || seconds!==span || laneWidth!==width || strip.height!==height ||
+    if (source!==clip || data!==cached || seconds!==span || laneWidth!==width || strip.height!==height ||
         left<start || left+span>start+2*span) {
       start=left-span/4;
       cached=data;
+      source=clip;
       seconds=span;
       laneWidth=width;
       strip.width=2*width;
       strip.height=height;
-      for (const piece of clip.pieces ?? [clip]) {
-        if (piece.end > start && piece.start < start+2*span) {
-          trace(strip.getContext('2d'),piece,data,start,2*span,index);
-        }
-      }
+      trace(strip.getContext('2d'),clip,data,start,2*span,index);
     }
     ctx.drawImage(strip,-(left-start)*width/span,0);
   };

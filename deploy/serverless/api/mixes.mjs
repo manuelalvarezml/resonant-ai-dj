@@ -21,6 +21,11 @@ function description(edit) {
  const bars=n=>n+' bar'+(n===1?'':'s');
  const cue=v=>(v.occurrence===-1?'last '+v.label:v.label+' '+v.occurrence)+', bar '+v.bar;
  for(const key of ['outgoing','incoming'])if(edit[key])changes.push(key+' '+cue(edit[key]));
+ const range=edit.sectionLoop;
+ if(range){
+   const sections=range.first===range.last?'section '+range.first:'sections '+range.first+'–'+range.last;
+   changes.push(range.deck+' loop · '+sections+' × '+(range.repeats+1)+' passes · '+(range.exit?'exit after loop':'continue after loop'));
+ }
  const loop=edit.loop;
  if(loop)changes.push(loop.deck+' loop from '+(loop.label?cue(loop):'bar '+loop.bar)+
     ' ('+bars(loop.bars)+' × '+loop.repeats+' extra)');
@@ -74,7 +79,14 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
        !Number.isInteger(body.transition)||body.transition<1||body.transition>9||
        typeof body.prompt!=='string'||!body.prompt.trim()||body.prompt.length>1000||!body.prompt.isWellFormed())
      fail(400,'Choose a transition and describe your edit in up to 1000 characters.');
-    requestHash=sha(JSON.stringify(['transition-edit-v1',config.releaseId,config.mixBuild,body.parentId,body.transition,body.prompt.trim()]));
+    const params=[config.releaseId,config.mixBuild,body.parentId,body.transition,body.prompt.trim()];
+    requestHash=sha(JSON.stringify(['transition-edit-v1',...params]));
+    // Keep lost-acknowledgement recovery, but an intentional new submission
+    // must never return a cached bar edit for a numbered section request.
+    if(/\b(?:blocks?|sections?)\s*#?\s*\d+/i.test(body.prompt)){
+      previousHash=requestHash;
+      requestHash=sha(JSON.stringify(['section-loop-v2',...params]));
+    }
    }else{
     if(!validTracks(body.trackIds)||typeof body.title!=='string'||body.title.length>100)
      fail(400,'Choose 2–10 different library tracks and a short mix title.');
@@ -83,7 +95,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
    }
    const hex=sha(owner+'\n'+body.idempotencyKey).slice(0,32),id=`${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
    const existing=await db.get('MIX#'+id);
-   if(existing){if(existing.owner!==owner||(existing.requestHash!==requestHash&&(editing||existing.requestHash!==previousHash)))fail(409,'This request key belongs to different inputs.');return send(await get(id,owner));}
+   if(existing){if(existing.owner!==owner||(existing.requestHash!==requestHash&&(!previousHash||existing.requestHash!==previousHash)))fail(409,'This request key belongs to different inputs.');return send(await get(id,owner));}
    const cached=await db.get('MIXCACHE#'+owner+'#'+requestHash);
    if(cached?.ttl>now()){const j=await get(cached.jobId,owner);if(j.status==='complete')return publicJob(j);}
    let inputs;

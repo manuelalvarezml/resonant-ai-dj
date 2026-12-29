@@ -198,6 +198,9 @@ test('authenticated mix routes enforce session, CSRF and ownership, and project 
  h.db.rows.set('MIX#'+id,job);
  const timeline={...h.event('/api/mixes/'+id,'GET',null,h.cookie),queryStringParameters:{view:'timeline'}};
  assert.deepEqual(JSON.parse((await h.handler(timeline)).body).segments[0].loops,[{start_s:7,length_s:2,repeats:2}]);
+ Object.assign(job.plan.segments[0].loops[0],{first_section:3,last_section:4,exit:true,join:0});
+ assert.deepEqual(JSON.parse((await h.handler(timeline)).body).segments[0].loops,
+  [{start_s:7,length_s:2,repeats:2,first_section:3,last_section:4,exit:true}]);
  assert.equal((await h.handler(h.event('/api/mixes/'+id,'GET',null,h.cookie))).statusCode,200);
  const edit={parentId:id,transition:1,prompt:'Blend over 8 bars.',releaseId:job.releaseId,idempotencyKey:randomUUID()};
  assert.equal((await h.handler(h.event('/api/mixes','POST',edit))).statusCode,401);

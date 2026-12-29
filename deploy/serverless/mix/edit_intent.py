@@ -84,6 +84,93 @@ Use only the provided section names for each deck. If only a relative change is 
 apply it to the current settings. Leave everything else unchanged."""
 
 
+# Numbers on the deck are stable source sections. They must never reach the
+# bar-only tool as free numbers, including when the user restates a range.
+_SECTION = re.compile(
+    r"\b(?:sections?|blocks?)\s*#?\s*(\d+)\b"
+    r"(?:\s*(and|&|to|through|thru|[-–—])\s*(?:(?:sections?|blocks?)\s*)?#?\s*(\d+)\b)?"
+)
+_SECTION_HELP = (
+    "Name one continuous range on one deck. Try “Loop sections 3 and 4 of the "
+    "outgoing track once, then exit” or “Loop section 1 of the incoming track”."
+)
+
+
+def _section_loop(prompt, transition):
+    text = " ".join(prompt.lower().split())
+    if not _SECTION.search(text):
+        return None
+    if "@" in text or not re.search(r"\b(?:loop|repeat|replace|replay|play)\b", text):
+        raise ValueError(_SECTION_HELP)
+    if any(int(n) != transition for n in re.findall(r"\btransition\s*#?\s*(\d+)", text)):
+        raise ValueError(_SECTION_HELP)
+    text = re.sub(r"\b(?:for |on |in )?transition\s*#?\s*\d+\b", " ", text)
+    text = re.sub(r"\b(?:first|1st) (?:song|track)\b", "outgoing", text)
+    text = re.sub(r"\b(?:second|2nd) (?:song|track)\b", "incoming", text)
+    roles = set(re.findall(r"\b(outgoing|incoming)\b", text))
+    if len(roles) != 1:
+        raise ValueError(_SECTION_HELP)
+    deck = roles.pop()
+    text = re.sub(r"\b(?:(?:of|on|from) )?(?:the )?(?:outgoing|incoming)(?: song| track)?\b", " ", text)
+    ranges = []
+
+    def token(match):
+        first = int(match[1])
+        last = int(match[3] or first)
+        if not 1 <= first <= last <= 128 or (match[2] in ("and", "&") and last != first + 1):
+            raise ValueError(_SECTION_HELP)
+        ranges.append((first, last))
+        return " @ "
+
+    text = _SECTION.sub(token, text)
+    text = re.sub(r"\b(?:create|set|make) (?:a )?loop\b", "loop", text)
+    text = re.sub(r"\b(?:for|of|spanning|over|from|the|please|then|that means|as a whole|together)\b", " ", text)
+    text = " ".join(re.sub(r"[.,:;!?]", " ", text).split())
+    # Treat a numbered final pass as the total number of visits.
+    text = re.sub(r"\b(?:end|stop|exit|cut) after (?:second|2nd) (?:pass|play|time)\b",
+                  "2 passes exit", text)
+    text = re.sub(r"\band (exit|stop|end|cut|continue|resume|skip|omit)\b", r"\1", text)
+    # Explicitly distinguish additional repeats from total passes.
+    count = re.search(r"\b(once|twice|(?:\d+|two|three) (?:times|passes)(?: total)?)\b", text)
+    repeats = 1
+    if text.startswith("play @") and not count:
+        raise ValueError(_SECTION_HELP)
+    if count:
+        word = count[0].split()[0]
+        repeats = int({"once":1, "twice":2, "two":2, "three":3}.get(word, word))
+        if "passes" in count[0] or "total" in count[0] or "play @" in text:
+            repeats -= 1
+        text = " ".join((text[:count.start()] + text[count.end():]).split())
+    if not 1 <= repeats <= 8:
+        raise ValueError("Choose one to eight additional passes.")
+    mode = "auto"
+    ending = re.search(r" (exit|stop|end|cut|continue|resume)(?: (?:after loop|afterwards|normally))?$", text)
+    if ending:
+        mode = "continue" if ending[1] in ("continue", "resume") else "exit"
+        text = text[:ending.start()]
+    replaced = None
+    if text.startswith(("instead @ ", "replace @ with ")):
+        text = re.sub(r"^(?:instead(?: of)? @ |replace @ with )", "", text)
+        replaced = ranges.pop(0)
+        if text == "@":
+            text = "loop @"
+    elif re.search(r" (?:instead(?: of)?|skip|omit|replace|replacing) @$", text):
+        text = re.sub(r" (?:instead(?: of)?|skip|omit|replace|replacing) @$", "", text)
+        replaced = ranges.pop()
+    if replaced:
+        if mode == "continue":
+            raise ValueError(_SECTION_HELP)
+        mode = "exit"
+    if (not re.fullmatch(r"(?:loop|repeat|replay|play) @(?: (?:loop|repeat|replay) @)*", text)
+            or len(set(ranges)) != 1 or (mode == "exit" and deck != "outgoing")):
+        raise ValueError(_SECTION_HELP)
+    first, last = ranges[0]
+    result = dict(deck=deck, first=first, last=last, repeats=repeats, mode=mode)
+    if replaced:
+        result.update(replaceFirst=replaced[0], replaceLast=replaced[1])
+    return {"sectionLoop": result}
+
+
 def _example(prompt):
     """Recognize complete, unambiguous commands. Never match just part of a prompt."""
     text = " ".join(prompt.lower().strip().removesuffix(".").split())
@@ -242,6 +329,9 @@ def translate(prompt, transition, plan, rows):
         or not 1 <= transition <= len(plan["transitions"])
     ):
         raise ValueError(INVALID)
+    numbered = _section_loop(prompt, transition)
+    if numbered:
+        return numbered
     join = plan["transitions"][transition - 1]
     sections = {
         deck: [s["label"] for s in row["sections"] if s["label"] in LABELS]

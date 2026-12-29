@@ -147,3 +147,46 @@ def test_declines_broken_parent_before_encoding(tmp_path):
     broken.write_bytes(b"truncated")
     with pytest.raises(subprocess.CalledProcessError):
         packet_table(broken)
+
+
+def test_section_pair_replaces_tail_without_moving_next_track(tmp_path):
+    """Four distinguishable test tones prove both the rewind and the exit."""
+    import numpy as np
+
+    rows = sources(tmp_path)
+    bar = 240 / 124
+    # Keep the same section compiler inputs, change the fixture signal.
+    tone = tmp_path / "tones.mp3"
+    inputs = []
+    for hz, bars in [(440, 20), (510, 2), (610, 2), (710, 2), (760, 7)]:
+        inputs += ["-f", "lavfi", "-i", f"sine=frequency={hz}:duration={bars*bar}"]
+    subprocess.run(["ffmpeg", "-loglevel", "error", *inputs, "-filter_complex",
+                    "concat=n=5:v=0:a=1", "-ac", "2", str(tone)], check=True)
+    rows[0]["id"] = sha256(tone.read_bytes()).hexdigest()
+    tone.rename(tmp_path / (rows[0]["id"] + ".mp3"))
+    compiled = compile_sections(rows)
+    render_hls(tmp_path, compiled, tmp_path / "base")
+    parent = tmp_path / "base/mix.m4a"
+    rows[0]["sections"] = [
+        dict(start=a*bar, end=b*bar, label="inst")
+        for a, b in [(0, 20), (20, 22), (22, 24), (24, 26), (26, 28)]
+    ]
+    edit = dict(sectionLoop=dict(deck="outgoing", first=2, last=3, repeats=1,
+                                 mode="exit", replaceFirst=4, replaceLast=5))
+    cut = revise(compiled["plan"], rows, 1, edit)
+    assert cut["shift"] == 0
+    render_edit(tmp_path, parent, cut, tmp_path / "edited")
+    child = tmp_path / "edited/mix.m4a"
+    old, new = hashes(parent), hashes(child)
+    assert old[:cut["first"]] == new[:cut["first"]]
+    assert old[cut["last"]:] == new[cut["last"]:]
+    raw = subprocess.check_output([
+        "ffmpeg", "-loglevel", "error", "-ss", str(cut["editStart_s"]), "-t", "16",
+        "-i", str(child), "-ac", "1", "-f", "f32le", "-",
+    ])
+    signal = np.frombuffer(raw, dtype="<f4")
+    for i, hz in enumerate([510, 610, 510, 610]):
+        offset = round((0.5 + 2*i*bar)*44100)
+        power = abs(np.fft.rfft(signal[offset:offset+44100]))
+        assert abs(np.argmax(power[490:780])+490-hz) <= 1
+        assert max(power[707:714].max(), power[757:764].max()) < power[hz]*0.02

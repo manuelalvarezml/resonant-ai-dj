@@ -961,3 +961,17 @@ The hosted candidate also ran against the existing ten-track tester timeline.
 Chrome checked the transition 5 overlap and both source peak strips, then
 reloaded and cancelled the intercepted edit. A missing row binding initially
 blocked cancellation. The corrected build passed with one intercepted POST.
+
+## 2026-12-29 — Loop playback
+
+Resonant 0.4.2 keeps one original waveform and section inventory per deck.
+A time mapping makes the cursor jump back at loop OUT. Yellow boundaries
+mark the range, the counter includes the first pass, and the skipped ending
+is striped and disabled. Playback and transition automation use elapsed mix
+time. Numbered section commands bypass the bar interpreter.
+
+The preview used a corrected plan and an intercepted submission. Chrome
+verified both passes, stable section positions, continuous incoming time,
+disabled tail and the original prompt on desktop, 390 and 320 px. Synthetic
+audio tests checked four distinct tones, the omitted tail, unchanged AAC
+payloads before and after the edit and zero packet shift for equal lengths.

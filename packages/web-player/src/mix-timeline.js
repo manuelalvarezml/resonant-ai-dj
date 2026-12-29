@@ -11,34 +11,58 @@ function renderBpm(bpm, grid) {
 
 const sample = seconds => Math.round(seconds * 44100) / 44100;
 
-// A repeat inserts an extra visit to the same source interval. The deck
-// clock keeps moving forward, even while its source cursor jumps back.
-function stretchLoopedClip(clip, out, loops) {
-  if (!Array.isArray(loops) || loops.length > 2 || loops.some(loop=>!loop)) return false;
-  const pieces = [];
-  let cursor = clip.cue, time = clip.start, elapsed = 0;
-  function append(cue, duration, repeat=0, repeats=0) {
-    if (duration <= 0) return;
-    const end = time + duration;
-    pieces.push({start:time, end, cue, rate:clip.rate, repeat, repeats});
-    time = end;
+// The mixed file advances continuously. Each deck has one unmodified source
+// timeline. Pieces are private playback visits, never waveform copies.
+function mapVisits(clip, loops) {
+  if (!Array.isArray(loops) || loops.length>2) return false;
+  const pieces=[], regions=[];
+  const source={...clip};
+  let cursor=clip.cue, time=clip.start, elapsed=0;
+  function visit(cue,duration,loop,repeat=0) {
+    if (duration<=0) return;
+    pieces.push({start:time,end:time+duration,cue,rate:clip.rate,
+      repeat,repeats:loop?.repeats??0,loop});
+    time+=duration;
   }
-  for (const {start_s:start,length_s:length,repeats} of loops) {
-    if (!Number.isFinite(start) || !Number.isFinite(length) || length <= 0 ||
-        !Number.isInteger(repeats) || repeats < 1 || repeats > 8 ||
-        start < cursor - 1/44100 || start+length > out + 1/44100) return false;
-    const span = sample(length/clip.rate);
-    const stop = sample((start-clip.cue)/clip.rate)+span;
+  for (const loop of loops) {
+    if (!loop) return false;
+    const {start_s:start,length_s:length,repeats,exit,first_section:first,last_section:last}=loop;
+    if (!Number.isFinite(start) || !Number.isFinite(length) || length<=0 ||
+        !Number.isInteger(repeats) || repeats<1 || repeats>8 ||
+        start<cursor-1/44100 || start+length>clip.out+1/44100 ||
+        (exit && loop!==loops.at(-1))) return false;
+    const span=sample(length/clip.rate), offset=sample((start-clip.cue)/clip.rate);
     if (span<=0) return false;
-    append(cursor, stop-elapsed);
-    for (let n=1; n<=repeats; n++) append(start, span, n, repeats);
-    elapsed = stop;
-    cursor = start+length;
+    visit(cursor,offset-elapsed);
+    const region={start:clip.start+offset,end:clip.start+offset+span,
+      mixStart:time,first,last,repeats,exit:!!exit};
+    regions.push(region);
+    for (let n=0;n<=repeats;n++) visit(start,span,region,n);
+    elapsed=offset+span;
+    cursor=start+length;
   }
-  append(cursor, sample(clip.end-clip.start-elapsed));
-  clip.end = time;
-  clip.pieces = pieces;
+  if (!regions.at(-1)?.exit) visit(cursor,sample(source.end-source.start-elapsed));
+  clip.end=time;
+  clip.source=source;
+  clip.pieces=pieces;
+  clip.regions=regions;
   return true;
+}
+
+export function sourceTime(clip,time) {
+  if (!clip.pieces?.length) return time;
+  const piece=clip.pieces.find(p=>time<p.end) ?? clip.pieces.at(-1);
+  return clip.start+(piece.cue-clip.cue)/clip.rate+(time-piece.start);
+}
+
+function firstVisit(clip,source) {
+  let time=source;
+  for (const region of clip.regions??[]) {
+    if (source<region.end-1/44100) break;
+    if (region.exit) return null;
+    time+=(region.end-region.start)*region.repeats;
+  }
+  return time;
 }
 
 export function mixTimeline(plan, tracks) {
@@ -64,7 +88,7 @@ export function mixTimeline(plan, tracks) {
       if (!(cue >= 0 && rate > 0 && duration > 0 && Number.isFinite(duration))) return null;
       const next = plan.transitions[index];
       const clip = {track, start, end:start+duration, cue, out, rate, gain:s.gain_db, sourceBpm, tempo, index};
-      if (s.loops != null && !stretchLoopedClip(clip,out,s.loops)) return null;
+      if (s.loops != null && !mapVisits(clip,s.loops)) return null;
       const end = clip.end;
       clips.push(clip);
       start = end;
@@ -120,10 +144,11 @@ export function deckFrame(clips, joins, time) {
       low = clamp((side ? elapsed-swap_s : swap_s-elapsed)/ramp_s);
     }
     const upper = join.fade ? 1 : level;
-    const position = clamp((t-clip.start)/(clip.end-clip.start));
-    const loop = clip.pieces?.find(p => p.repeat && t >= p.start && t < p.end);
-    return {clip, position, level, bands:[low, upper, upper],
-      loop,
+    const source=clip.source ?? clip;
+    const position=clamp((sourceTime(clip,t)-source.start)/(source.end-source.start));
+    const visit=clip.pieces?.find(p=>p.loop && t>=p.start && t<p.end);
+    return {clip, position, level, bands:[low, upper, upper],visit,
+      loop:visit?.repeat ? visit : undefined,
       state:t < clip.start ? 'Cued' : t >= clip.end ? 'Ended' :
         t >= join.start && t < join.end ? (side ? 'In' : 'Out') : 'Solo'};
   });
@@ -134,25 +159,24 @@ export function deckFrame(clips, joins, time) {
 
 // Convert the analysis clock to normalized positions on the rendered excerpt.
 export function sectionSpans(clip, sections) {
-  if (clip.pieces) {
-    const duration = clip.end-clip.start;
-    return clip.pieces.flatMap(piece => {
-      const fraction = x => (piece.start-clip.start+x*(piece.end-piece.start))/duration;
-      return sectionSpans(piece,sections).map(s => ({
-        ...s, left:fraction(s.left), right:fraction(s.right), repeat:piece.repeat
-      }));
-    });
-  }
-  const span = (clip.end-clip.start)*clip.rate;
+  const source=clip.source ?? clip;
+  const span=clip.out!=null ? clip.out-clip.cue : (source.end-source.start)*clip.rate;
   return (sections ?? []).flatMap(({start,end,label,used},sourceIndex) => {
     if (!Number.isFinite(start) || !Number.isFinite(end) || typeof label !== 'string') return [];
     const left = clamp((start-clip.cue)/span), right = clamp((end-clip.cue)/span);
     if (!(right > left)) return [];
     // The first surviving sample of a trimmed section can be the clip's cue.
     // A future per-mix annotation can keep an unused span visible without a target.
-    const seekTime = used === false ? null : clip.start + left*(clip.end-clip.start);
+    const seekTime=used===false ? null : firstVisit(clip,source.start+left*(source.end-source.start));
     return [{left, right, label, seekTime, sourceIndex,
       sourceStart:clip.cue+left*span, sourceEnd:clip.cue+right*span}];
+  }).map((section,i)=>{
+    // Section labels are estimated. The actual cue can be milliseconds
+    // before or after the label. Keep a skipped tail unseekable in either case.
+    const selected=clip.regions?.find(r=>r.first===i+1);
+    if (selected) section.seekTime=selected.mixStart;
+    if (clip.regions?.some(r=>r.exit && i+1>r.last)) section.seekTime=null;
+    return section;
   });
 }
 
@@ -171,8 +195,8 @@ export function canSeekSection({seekTime}, available) {
 
 // Both lanes use the render clock. Keep measured beat offsets (including
 // drift) instead of synthesizing a perfectly aligned grid from nominal BPM.
-export function beatMarkers({track, start, end, cue, rate, pieces}, gridOffset=0) {
-  if (pieces) return pieces.flatMap(p=>beatMarkers({...p,track},gridOffset));
+export function beatMarkers(clip, gridOffset=0) {
+  const {track,start,end,cue,rate}=clip.source ?? clip;
   const rhythm = track.features?.algorithms?.find(a=>a.algorithm_id==='rhythm')?.values;
   const bars = new Set(rhythm?.downbeats_s ?? []);
   return (rhythm?.beats_s ?? [...bars]).flatMap(source => {

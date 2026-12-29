@@ -4,7 +4,7 @@ import {escapeHTML as esc, formatTime} from './model.js';
 import {automationBars, mountEditor} from './mix-editor.js';
 import {loadPeaks, peakStrip} from './mix-waveform.js';
 import {serverlessTransport} from './serverless.js';
-import {deckFrame, transitions, sectionSpans, activeSection, canSeekSection, beatMarkers, laneWindow} from './mix-timeline.js';
+import {deckFrame, sourceTime, transitions, sectionSpans, activeSection, canSeekSection, beatMarkers, laneWindow} from './mix-timeline.js';
 
 const minSpan = 1.5, maxSpan = 192;
 const colors = ['#328aff','#ff326a'];
@@ -70,7 +70,9 @@ function waveLane(node, index) {
   let clip, beats, data, controller, time, span, cssWidth;
   function paint() {
     const w = canvas.width, h = canvas.height;
-    const {from,to,x} = laneWindow(clip,time,span);
+    const source=clip.source ?? clip;
+    const cursor=sourceTime(clip,time);
+    const {from,to,x}=laneWindow(source,cursor,span);
     ctx.clearRect(0,0,w,h);
     const message = from>=to ? (time<clip.start ? 'Cued in '+formatTime(Math.ceil(clip.start-time)) : 'Ended') :
       data === undefined ? 'Loading waveform…' : data ? '' : 'Waveform unavailable';
@@ -78,18 +80,23 @@ function waveLane(node, index) {
     if (from>=to) return;
     ctx.fillStyle = colors[index]+'18';
     ctx.fillRect(x(from)*w,0,(to-from)*w/span,h);
-    for (const piece of clip.pieces ?? []) {
-      if (!piece.repeat || piece.end<=from || piece.start>=to) continue;
-      ctx.fillStyle=colors[index]+'55';
-      ctx.fillRect(x(piece.start)*w,0,(piece.end-piece.start)*w/span,h);
-    }
     if (data) {
       ctx.save();
       ctx.beginPath();
       ctx.rect(x(from)*w,0,(to-from)*w/span,h);
       ctx.clip();
-      drawStrip(ctx,clip,data,time,span);
+      drawStrip(ctx,source,data,cursor,span);
       ctx.restore();
+    }
+    for (const region of clip.regions ?? []) {
+      if (region.end<=from || region.start>=to) continue;
+      const a=x(region.start)*w,b=x(region.end)*w;
+      ctx.fillStyle='#ffcf5129';
+      ctx.fillRect(a,0,b-a,h);
+      ctx.fillStyle='#ffda6a';
+      ctx.fillRect(a,0,b-a,3);
+      ctx.fillRect(a,0,3,h);
+      ctx.fillRect(b-3,0,3,h);
     }
     // Thin the grid as the time window grows. Keep every measured
     // downbeat in both lanes so their relative phase stays visible.
@@ -187,7 +194,9 @@ function deckView(root, playAt, limit) {
     picker.selectedIndex = 0;
     jump(index);
   };
-  function update({clip, state, level, bands:values, position, loop}) {
+  function update({clip, state, level, bands:values, position, visit}) {
+    const source=clip.source ?? clip;
+    const duration=source.end-source.start;
     if (clip !== active) {
       active = clip;
       spans = clip.sections ?? [];
@@ -195,8 +204,8 @@ function deckView(root, playAt, limit) {
       lastLimit = null;
       rail.hidden = picker.parentElement.hidden = !spans.length;
       picker.innerHTML = '<option disabled hidden selected>Choose section</option>';
-      rail.replaceChildren(...spans.map(({left,right,label,seekTime,repeat}, i) => {
-        const name = (i+1)+' · '+label+(repeat?' · repeat '+repeat:'');
+      rail.replaceChildren(...spans.map(({left,right,label,seekTime}, i) => {
+        const name = (i+1)+' · '+label;
         const cue = seekTime == null ? name+' · unused' : name+' · '+formatTime(seekTime);
         const button = document.createElement('button');
         button.type = 'button';
@@ -210,6 +219,17 @@ function deckView(root, playAt, limit) {
         picker.add(new Option(cue));
         return button;
       }));
+      for (const region of clip.regions??[]) {
+        const marker=document.createElement('i');
+        marker.className='mv-loop-region';
+        marker.setAttribute('aria-hidden','true');
+        marker.style.left=pct((region.start-source.start)/duration);
+        marker.style.width=pct((region.end-region.start)/duration);
+        rail.append(marker);
+        if (region.exit) {
+          for (let i=region.last;i<spans.length;i++) rail.children[i].classList.add('mv-skipped');
+        }
+      }
       const numbers=$('.mv-numbers');
       numbers.hidden=!spans.length;
       numbers.innerHTML=spans.map(({left,right},i)=>numberLabel(i,(left+right)/2)).join('');
@@ -222,7 +242,7 @@ function deckView(root, playAt, limit) {
       $('.mv-original').textContent = facts.original;
       $('.mv-shift').textContent = facts.adjustment;
       $('.mv-tempo strong').textContent = Number.isFinite(clip.tempo) ? clip.tempo.toFixed(1) : '—';
-      $('.mv-times span:last-child').textContent = formatTime(clip.end-clip.start);
+      $('.mv-times span:last-child').textContent = formatTime(duration);
       volume.title = 'Channel trim '+clip.gain.toFixed(1)+' dB';
     }
     const available = limit();
@@ -234,7 +254,7 @@ function deckView(root, playAt, limit) {
       picker.disabled = !spans.some(span => canSeekSection(span, available));
       lastLimit = available;
     }
-    const section = activeSection(spans, position, clip.end-clip.start);
+    const section = activeSection(spans, position, duration);
     if (rail.dataset.active !== String(section)) {
       sectionName.textContent = section < 0 ? 'Sections' : spans[section].label;
       if (section >= 0) {
@@ -249,8 +269,9 @@ function deckView(root, playAt, limit) {
       rail.dataset.active = String(section);
     }
     rail.style.setProperty('--pos',pct(position));
-    $('em').textContent = loop ? '↻ '+loop.repeat+'/'+loop.repeats : state;
-    $('.mv-times span').textContent = formatTime(position*(clip.end-clip.start));
+    $('em').textContent=visit ? '↻ '+(visit.repeat+1)+'/'+(visit.repeats+1) : state;
+    $('em').classList.toggle('mv-loop-pass',!!visit);
+    $('.mv-times span').textContent = formatTime(position*duration);
     bands.forEach((node,i) => {
       node.style.setProperty('--angle',values[i]*270+'deg');
       node.lastElementChild.textContent = Math.round(values[i]*100)+'%';

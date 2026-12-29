@@ -9,7 +9,7 @@ Describe the music you want, find tracks in a shared library, and turn a playlis
 1. Sign in with Google or email. In **PlaylistIQ**, try “Give me 10 deep house tracks that start mellow and build energy.”
 2. Select **Find tracks**. Listen to the matches, see why they fit, then choose **Save playlist** or **Create mix**.
 3. Open **DJ mixes** to listen while the mix renders. Select a section on either deck to jump to it once it’s ready. Download the finished mix as an M4A within seven days.
-4. In Resonant 0.4.1, open **Edit transition** below the decks. Try “Loop the first 4 bars of the incoming track once.” Watch the selected transition while it renders. Use **Compare versions** to hear the [new handoff](docs/TRANSITION_EDITOR.md) and the original.
+4. In Resonant 0.4.2, open **Edit transition** below the decks. Try “Loop the first 4 bars of the incoming track once.” Watch the selected transition while it renders. Use **Compare versions** to hear the [new handoff](docs/TRANSITION_EDITOR.md) and the original.
 
 ## Run the player locally
 

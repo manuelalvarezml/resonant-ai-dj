@@ -209,7 +209,9 @@ export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,go
      duration:plan.estimated_duration_s,
      segments:plan.segments.map(({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db,loops})=>
        ({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db,
-         loops:loops?.map(({start_s,length_s,repeats})=>({start_s,length_s,repeats}))})),
+         loops:loops?.map(({start_s,length_s,repeats,exit,first_section,last_section})=>({
+           start_s,length_s,repeats,...(Number.isInteger(first_section)?{first_section,last_section,exit:exit===true}:{})
+         }))})),
      transitions:plan.transitions.map(({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s})=>({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s}))
     });
    }
