@@ -194,3 +194,39 @@ class EditIntent(unittest.TestCase):
                 with self.subTest(text=text), self.assertRaises(ValueError):
                     translate(text)
             model.assert_not_called()
+
+    def test_explicit_cue_out_is_the_end_of_the_final_loop_visit(self):
+        with patch.object(intent, "_request") as model:
+            spec = translate(
+                "For transition 2, instead of sections 5 and 6 of outgoing track, repeat sections 3 and 4. "
+                "That means: create a loop for sections 3 and 4 of outgoing track. "
+                "Cue out at the end of section 4 after the second pass."
+            )["sectionLoop"]
+            self.assertEqual(spec, dict(deck="outgoing", first=3, last=4, repeats=1,
+                                        mode="exit", replaceFirst=5, replaceLast=6))
+            for prompt, repeats in [
+                ("Play sections 3 and 4 on outgoing, cue out at the end of section 4 after the second pass.", 1),
+                ("Play blocks 3–4 twice on the first song and cue-out at the end of block 4 on its 2nd pass.", 1),
+                ("Loop section 4 on the outgoing track, then set the cue out point to the end of section 4.", 1),
+                ("Repeat sections 3 and 4 on outgoing. Cue out at the end of section 4 after the third pass.", 2),
+                ("Loop sections 3 and 4 of outgoing once. Set cue-out at the end of section 4 and skip sections 5 and 6.", 1),
+            ]:
+                with self.subTest(prompt=prompt):
+                    loop = translate(prompt)["sectionLoop"]
+                    self.assertEqual((loop["last"], loop["repeats"], loop["mode"]), (4, repeats, "exit"))
+            model.assert_not_called()
+
+    def test_cue_out_rejects_conflicting_decks_sections_and_passes(self):
+        with patch.object(intent, "_request") as model:
+            for prompt in [
+                "Loop sections 3 and 4 of incoming and cue out at the end of section 4",
+                "Loop sections 3 and 4 of outgoing. Cue out at the end of section 3.",
+                "Loop section 4 of outgoing twice. Cue out at the end of section 4 after the second pass.",
+                "Loop section 4 of outgoing. Cue out at the end of section 4 after the first pass.",
+                "Loop section 4 of outgoing. Cue out at the end of section 4 after the 10th pass.",
+                "Loop section 4 of outgoing then continue. Cue out at the end of section 4.",
+                "Loop section 4 of outgoing. Cue out at the end of section 4 and cue out at the end of section 5.",
+            ]:
+                with self.subTest(prompt=prompt), self.assertRaises(ValueError):
+                    translate(prompt)
+            model.assert_not_called()

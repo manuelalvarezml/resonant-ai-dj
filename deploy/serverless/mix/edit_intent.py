@@ -96,6 +96,19 @@ _SECTION_HELP = (
 )
 
 
+# A cue-out names the end of the final visit. Parse its section separately
+# so it cannot be mistaken for another range or a numbered bar.
+_PASS_NUMBERS = ("second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth")
+_CUE_OUT = re.compile(
+    r"\b(?:and\s+)?(?:then\s+)?(?:set\s+)?(?:(?:the|a|an)\s+)?"
+    r"cue[\s-]*out(?:\s+point)?\s+(?:at|to|on)\s+(?:the\s+)?end\s+of\s+"
+    r"(?:section|block)\s*#?\s*(\d+)\b"
+    r"(?:\s+(?:after|on)\s+(?:(?:the|its)\s+)?("
+    + "|".join(_PASS_NUMBERS)
+    + r"|2nd|3rd|[4-9]th)\s+(?:pass|play|time)\b)?"
+)
+
+
 def _section_loop(prompt, transition):
     text = " ".join(prompt.lower().split())
     if not _SECTION.search(text):
@@ -112,6 +125,9 @@ def _section_loop(prompt, transition):
         raise ValueError(_SECTION_HELP)
     deck = roles.pop()
     text = re.sub(r"\b(?:(?:of|on|from) )?(?:the )?(?:outgoing|incoming)(?: song| track)?\b", " ", text)
+    cue_out = _CUE_OUT.search(text)
+    if cue_out:
+        text = text[:cue_out.start()] + " " + text[cue_out.end():]
     ranges = []
 
     def token(match):
@@ -133,7 +149,7 @@ def _section_loop(prompt, transition):
     # Explicitly distinguish additional repeats from total passes.
     count = re.search(r"\b(once|twice|(?:\d+|two|three) (?:times|passes)(?: total)?)\b", text)
     repeats = 1
-    if text.startswith("play @") and not count:
+    if text.startswith("play @") and not count and not (cue_out and cue_out[2]):
         raise ValueError(_SECTION_HELP)
     if count:
         word = count[0].split()[0]
@@ -165,6 +181,16 @@ def _section_loop(prompt, transition):
             or len(set(ranges)) != 1 or (mode == "exit" and deck != "outgoing")):
         raise ValueError(_SECTION_HELP)
     first, last = ranges[0]
+    if cue_out:
+        if deck != "outgoing" or mode == "continue" or int(cue_out[1]) != last:
+            raise ValueError("Cue out at the end of the last section in the outgoing loop.")
+        if cue_out[2]:
+            ordinal = cue_out[2]
+            passes = int(ordinal[0]) if ordinal[0].isdigit() else _PASS_NUMBERS.index(ordinal) + 2
+            if count and passes != repeats + 1:
+                raise ValueError("The cue-out pass and the loop count disagree.")
+            repeats = passes - 1
+        mode = "exit"
     result = dict(deck=deck, first=first, last=last, repeats=repeats, mode=mode)
     if replaced:
         result.update(replaceFirst=replaced[0], replaceLast=replaced[1])
