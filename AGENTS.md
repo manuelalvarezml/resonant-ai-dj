@@ -1,5 +1,11 @@
 # Agent takeover — DJ Collection Set Builder
 
+## 2026-12-29 — Resonant 0.4.3
+
+[Mix versions](docs/TRANSITION_EDITOR.md#choosing-a-version) share a single
+card. New edits inherit a server-derived root ID so branches stay together
+after earlier recordings expire. Each recording retains its own seven days.
+
 ## 2026-12-29 — Resonant 0.4.2
 
 [Numbered loops](docs/TRANSITION_EDITOR.md#looping-whole-sections) use stable

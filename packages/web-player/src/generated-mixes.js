@@ -2,6 +2,7 @@ import {escapeHTML as esc, formatTime} from './model.js';
 import {editLabel, editing} from './edit-progress.js';
 import {auditionStart} from './mix-editor.js';
 import {mixTimeline, transitions} from './mix-timeline.js';
+import {timeLabel, versionGroups, versionName, versionOption, visibleVersion} from './mix-versions.js';
 import {mountDecks} from './mix-visualization.js';
 
 const terminal = new Set(['complete','failed','cancelled','expired']);
@@ -19,19 +20,21 @@ function overview(job) {
     ${warnings.length ? `<details><summary>Transition details and listening review</summary><ul>${warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></details>` : '<p>Mix follows the playlist order.</p>'}`;
 }
 
-function mixRow(node, {player, tracks, request, refresh, report, edits, previous}) {
+function mixRow(node, {player, tracks, request, refresh, report, edits, choose}) {
   let decks, job, closed = false;
   const $ = selector => node.querySelector(selector);
   node.className = 'created-mix';
-  node.innerHTML = `<h3 tabindex="-1"></h3><div><p role="status"></p>
+  node.innerHTML = `<div class="mv-title"><h3 tabindex="-1"></h3>
+    <label class="mv-version" hidden><b aria-hidden="true"></b>
+      <select data-mix-version aria-label="Mix version"></select>
+    </label></div><div><p role="status"></p>
     <div class="mv-revision" hidden>
       <span></span><button type="button" data-hear-edit>Hear edit</button>
       <button type="button" data-compare aria-expanded="false">Compare versions</button>
       <div data-versions hidden>
-        <button type="button" data-original>Hear original</button>
+        <button type="button" data-original>Hear previous</button>
         <button type="button" data-new>Hear revision</button>
       </div>
-      <button type="button" data-previous>Previous version</button>
     </div></div><div class="mix-actions">
     <button class="button primary" data-mix-play>Play mix</button>
     <button class="button secondary" data-mix-download>Download M4A</button>
@@ -105,7 +108,9 @@ function mixRow(node, {player, tracks, request, refresh, report, edits, previous
     if (!closed) return playAt(original.start,original.recording);
   });
   action($('[data-new]'), () => playAt(Math.max(0,job.editStart_s-4)));
-  action($('[data-previous]'), () => previous(job.parentId));
+  const picker=$('[data-mix-version]');
+  picker.onchange=()=>choose(picker.value);
+  let choices=[];
   action(download, async () => {
     const p = await request('/api/mixes/'+job.id+'/playback');
     if (!p.downloadUrl) throw Error('The download is not complete.');
@@ -116,23 +121,42 @@ function mixRow(node, {player, tracks, request, refresh, report, edits, previous
     link.click();
   });
   player.addEventListener('change', sync);
-  function update(next) {
+  function update(next, available=choices) {
     job = next;
-    $('h3').textContent = $('h3').title = job.title;
     const active=job.pendingEdit ?? (editing(job) ? job : null);
+    const multiple=available.length>1 && job.status==='complete';
+    $('h3').title=job.title;
+    $('h3').setAttribute('aria-label',job.title);
+    $('h3').textContent=multiple && job.parentId ? job.title.replace(/ · Edit \d+$/,'') : job.title;
+    $('.mv-version').hidden=!multiple;
+    if (multiple) {
+      if (choices.length!==available.length || available.some((j,i)=>j.id!==choices[i].id)) {
+        picker.replaceChildren(...available.map((j,i)=>new Option(versionOption(j,i===0),j.id)));
+      }
+      picker.value=job.id;
+      picker.disabled=!!active;
+      $('.mv-version b').textContent=versionName(job);
+    }
+    choices=available;
     node.classList.toggle('mv-pending',!!active);
     const status = job.editNotice ?? (active ? 'Transition '+active.transition+' · '+editLabel(active) :
       job.parentId && job.status==='failed' ? 'Edit failed. The previous version is unchanged' :
       job.parentId && job.status==='complete' ? 'Transition '+job.transition+' updated' : labels[job.status]);
     $('[role=status]').textContent = (status ?? job.status) +
       (job.available_s ? ' · '+formatTime(job.available_s)+(job.status==='complete'?'':' available') : '') +
+      (job.status==='complete' && job.expiresAt ? ' · Expires '+timeLabel(job.expiresAt) : '') +
       (job.status==='complete' && job.editable===false ? ' · Playback only. Edits require a verified section mix with over 15 minutes left before expiry.' : '') +
       (job.error ? ' · '+job.error : '');
     $('.mv-revision').hidden = !job.parentId || !!job.pendingEdit;
     $('.mv-revision span').textContent = job.status==='complete' ? job.editSummary ?? '' :
       job.parentId && !active ? 'Transition '+job.transition : '';
     $('[data-hear-edit]').hidden = job.status!=='complete' || !Number.isFinite(job.editStart_s);
-    compare.hidden=$('[data-hear-edit]').hidden;
+    compare.hidden=$('[data-hear-edit]').hidden || !choices.some(j=>j.id===job.parentId);
+    if (compare.hidden) {
+      versions.hidden=true;
+      compare.setAttribute('aria-expanded','false');
+      original=null;
+    }
     play.hidden = !['playable','verifying','complete'].includes(job.status);
     download.hidden = job.status!=='complete';
     cancel.hidden = active ? !active.id : terminal.has(job.status);
@@ -149,7 +173,7 @@ function mixRow(node, {player, tracks, request, refresh, report, edits, previous
         load:async () => mixTimeline(await request('/api/mixes/'+job.id+'?view=timeline'),tracks)});
     } else decks.update(job);
   }
-  return {update, node, reveal() {
+  return {update, node, focusVersion() { picker.focus({preventScroll:true}); }, reveal() {
     $('h3').focus({preventScroll:true});
     node.scrollIntoView({block:'start'});
   }, dispose() {
@@ -165,19 +189,38 @@ export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, 
   let closed = false, timer, revision = 0;
   root.innerHTML = `<section class="mix-workspace mv-workspace">
     <div class="mv-heading"><h2>${mixId ? 'Your mix' : 'Your mixes'}</h2>
-      <p class="muted">Download within seven days to keep your mixes.</p>
+      <p class="muted">Each version lasts 7 days. Download a copy to keep it.</p>
     </div>
     ${pending ? `<article class="created-mix"><h3>${esc(pending.title)}</h3><p role="status">Submitting your mix…</p></article>` : ''}
     <p data-empty role="status">Preparing your mix…</p><div data-list></div><p data-mix-error role="alert"></p></section>`;
   const list = root.querySelector('[data-list]'), empty = root.querySelector('[data-empty]');
   const error = root.querySelector('[data-mix-error]');
   function report(message) { error.textContent = message; }
-  let history = [];
-  async function show(job) {
+  const selections=new Map();
+  let history=[];
+  function choose(id) {
     if (closed) return;
-    if (mixId) { location.hash='mix/'+encodeURIComponent(job.id); return; }
+    if (mixId) {
+      location.hash='mix/'+encodeURIComponent(id);
+      return;
+    }
+    const group=versionGroups(history).find(g=>g.versions.some(j=>j.id===id));
+    if (!group) { void refresh(); return; }
+    selections.set(group.key,id);
+    void refresh(history);
+    rows.get(id)?.focusVersion();
+  }
+  function show(job) {
+    if (closed) return;
+    if (mixId && mixId!==job.id) { location.hash='mix/'+encodeURIComponent(job.id); return; }
     focusId=job.id;
-    await refresh([job,...history.filter(row=>row.id!==job.id)]);
+    // A restored edit may finish before the initial list request returns.
+    // Do not replace the entire list with a single status response.
+    if (!history.length) { void refresh(); return; }
+    const mixes=[job,...history.filter(row=>row.id!==job.id)];
+    const group=versionGroups(mixes).find(g=>g.versions.some(j=>j.id===job.id));
+    if (group) selections.set(group.key,job.id);
+    void refresh(mixes);
     rows.get(job.id)?.reveal();
   }
   function withProgress(job) {
@@ -198,61 +241,80 @@ export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, 
       if (next.id) rows.get(next.id)?.update(next);
       return;
     }
+    if (next.id) history=history.map(j=>j.id===next.id ? next : j);
     if (mixId && mixId!==parent && mixId!==next.id) return;
-    if (next.status==='complete' && mixId!==next.id) void show(next);
-    else if (next.id && mixId===next.id) {
-      void refresh([next]);
-    }
+    if (next.status==='complete') show(next);
+    else if (next.id && mixId===next.id) void refresh(history.length ? history : undefined);
   });
   if (!mixId && edits?.job && !focusId) focusId=edits.job.status==='complete' ? edits.job.id : parent;
-  async function previous(id) {
-    if (rows.has(id)) return rows.get(id).reveal();
-    return show(await request('/api/mixes/'+encodeURIComponent(id)));
+  let expires=Infinity;
+  function checkExpiry() {
+    if (!document.hidden && Date.now()>=expires) void refresh();
   }
+  document.addEventListener('visibilitychange',checkExpiry);
   async function refresh(mixes) {
     clearTimeout(timer);
-    const version = ++revision;
+    const version=++revision;
     try {
-      mixes ??= mixId ? [await request('/api/mixes/'+encodeURIComponent(mixId))] :
-        (await request('/api/mixes')).mixes;
-      if (closed || version!==revision) return;
-      const running=mixes.find(editing);
-      if (running && edits) {
-        edits.resume(running);
-        if (editing(edits.job) && edits.job.id===running.id && mixes.some(j=>j.id===running.parentId)) {
-          mixes=mixes.filter(j=>j.id!==running.id);
-          focusId=running.parentId;
+      // The owner list also supplies siblings for a link to one exact edit.
+      if (!mixes) {
+        mixes=(await request('/api/mixes')).mixes;
+        if (mixId && !mixes.some(j=>j.id===mixId)) {
+          const linked=await request('/api/mixes/'+encodeURIComponent(mixId));
+          mixes=[linked,...mixes];
         }
       }
+      if (closed || version!==revision) return;
+      const running=mixes.find(editing);
+      if (running && edits) edits.resume(running);
       if (edits?.job?.id && !editing(edits.job)) {
         mixes=mixes.map(j=>editing(j) && j.id===edits.job.id ? edits.job : j);
       }
-      // A repeated selection can return a cached mix from earlier in the list.
-      const focus = mixes.findIndex(j=>j.id===focusId);
-      if (focus>0) mixes = [mixes[focus],...mixes.slice(0,focus),...mixes.slice(focus+1)];
-      history = mixes;
+      history=mixes;
+      const editingParent=editing(edits?.job) ? edits.job.parentId : null;
+      const visible=[];
+      for (const group of versionGroups(mixes)) {
+        const job=visibleVersion(group,{mixId,selected:selections.get(group.key),editingParent});
+        if (job) visible.push({job,versions:group.versions});
+      }
+      const focus=visible.findIndex(row=>row.job.id===focusId || row.versions.some(j=>j.id===focusId));
+      if (focus>0) visible.unshift(...visible.splice(focus,1));
       report('');
-      empty.hidden = !!pending || mixes.length>0;
-      empty.textContent = 'Create a mix from PlaylistIQ results or a saved playlist.';
-      for (const [id,row] of rows) if (!mixes.some(j=>j.id===id)) {
+      empty.hidden=!!pending || visible.length>0;
+      empty.textContent=mixId?'This mix is no longer available.':'Create a mix from PlaylistIQ results or a saved playlist.';
+      for (const [id,row] of rows) if (!visible.some(item=>item.job.id===id)) {
         row.dispose();
         rows.delete(id);
       }
-      // Preserve focused controls, loaded spectra and open menus across status polls.
-      mixes.forEach((job,index) => {
+      // The selected recording owns the decks, editor, playback and download
+      // actions. Never transfer loaded timing or a draft to another version.
+      visible.forEach(({job,versions},index)=>{
         if (!rows.has(job.id)) {
-          const node = document.createElement('article');
-          rows.set(job.id,mixRow(node,{player,tracks,request,refresh,report,edits,previous}));
+          const node=document.createElement('article');
+          rows.set(job.id,mixRow(node,{player,tracks,request,refresh,report,edits,choose}));
         }
         const row=rows.get(job.id);
         if (list.children[index]!==row.node) list.insertBefore(row.node,list.children[index]??null);
-        row.update(withProgress(job));
+        row.update(withProgress(job),versions);
       });
-      if (mixes.some(j=>!terminal.has(j.status) && j.id!==edits?.job?.id)) timer = setTimeout(refresh,3000);
+      const now=Date.now();
+      expires=Math.min(Infinity,...mixes.map(j=>j.expiresAt).filter(t=>t>now));
+      const polling=mixes.some(j=>!terminal.has(j.status) && j.id!==edits?.job?.id);
+      const delay=Math.min(polling?3000:Infinity,expires-now);
+      if (Number.isFinite(delay)) timer=setTimeout(refresh,Math.min(delay+100,2147483647));
     } catch (e) {
       if (!closed && version===revision) {
+        if (mixId && e.status===404) {
+          rows.forEach(row=>row.dispose());
+          rows.clear();
+          expires=Infinity;
+          report('');
+          empty.hidden=false;
+          empty.textContent='This version has expired or is unavailable. Open DJ mixes for current versions.';
+          return;
+        }
         report('Reconnecting to your mix… '+e.message);
-        timer = setTimeout(refresh,5000);
+        timer=setTimeout(refresh,5000);
       }
     }
   }
@@ -260,6 +322,7 @@ export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, 
   return () => {
     closed = true;
     unsubscribe?.();
+    document.removeEventListener('visibilitychange',checkExpiry);
     clearTimeout(timer);
     rows.forEach(row=>row.dispose());
   };

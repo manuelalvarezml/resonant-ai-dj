@@ -142,3 +142,35 @@ test('a new section request bypasses cached bar interpretations while acknowledg
  h.rows.get('MIX#'+next.id).editStart_s=80;
  assert.match((await h.service.status(next.id,'owner')).editSummary,/sections 3–4 × 2 passes · exit/);
 });
+
+test('branches retain their mix identity and independent seven-day lifetimes after ancestors expire',async()=>{
+ const h=await fixture(), day=86400;
+ const root=h.row;
+ h.advance(day);
+ const first=await h.service.submit(h.edit,'owner');
+ assert.equal(first.revision,1);
+ assert.equal(first.rootId,root.id);
+ assert.equal(first.expiresAt,(root.created+8*day)*1000);
+ const older=complete(h,first.id);
+ delete older.rootId; // before the picker, only parentId was stored
+ const next=parentId=>h.service.submit({...h.edit,idempotencyKey:randomUUID(),parentId},'owner');
+ h.advance(day);
+ const second=await next(first.id);
+ complete(h,second.id);
+ assert.equal(second.rootId,root.id);
+ assert.equal(second.revision,2);
+ h.advance(4*day);
+ const branch=await next(root.id);
+ complete(h,branch.id);
+ assert.equal(branch.rootId,root.id);
+ assert.equal(branch.revision,1);
+ assert.equal(root.ttl,root.created+7*day);
+ h.advance(2*day);
+ await assert.rejects(h.service.status(root.id,'owner'),{status:404});
+ await assert.rejects(h.service.status(first.id,'owner'),{status:404});
+ const list=(await h.service.list('owner')).mixes;
+ assert.deepEqual(new Set(list.map(j=>j.id)),new Set([second.id,branch.id]));
+ assert.ok(list.every(j=>j.rootId===root.id));
+ assert.equal((await next(second.id)).rootId,root.id);
+ await assert.rejects(h.service.submit({...h.edit,rootId:root.id},'owner'),{status:400});
+});

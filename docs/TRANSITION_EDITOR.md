@@ -1,4 +1,4 @@
-# Resonant 0.4.2 · Edit a transition
+# Resonant 0.4.3 · Edit a transition
 
 Open **DJ mixes**, expand **Edit transition** under the decks of a completed
 section mix and select the pair. **Play transition** starts with four seconds
@@ -28,7 +28,26 @@ Failure or cancellation keeps the original available.
 When **Transition 5 updated** appears for an edit to transition 5, **Hear edit**
 starts just before the change. **Compare versions** plays either version from
 its own cue, so a change in timing is reflected in the comparison.
-**Previous version** opens the earlier mix while it remains available.
+The comparison is available while the edit and its immediate parent are both playable.
+
+## Choosing a version
+
+**DJ mixes** opens the newest completed recording for each mix. Use the menu
+beside its title to choose **Original** or an earlier edit. The selected version
+supplies the decks, playback, download and starting point for another edit.
+Returning to the list opens the latest version again. A direct link opens its
+specific version. Branches can share an edit number, so the menu includes each
+recording’s creation time and marks the newest one **Latest**.
+
+Each version expires seven days after its own submission. The time beside the
+duration is local to your device. An edit on day six gets a full week. Older
+versions still expire on schedule, which bounds storage without cutting short
+a recent edit. Download any versions you want to keep.
+
+New edits carry a server-derived root ID and their immediate parent ID. The
+player also follows parent links on older recordings. Titles never decide
+membership. A missing or expired version drops out of the menu. The menu
+disappears when one version remains.
 
 ## Using the numbers
 

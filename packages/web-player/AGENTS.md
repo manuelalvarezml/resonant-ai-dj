@@ -1,5 +1,10 @@
 # Web player takeover
 
+## 2026-12-29 — Mix versions
+
+[Version selection and checks](WORK_LOG.md#2026-12-29--mix-versions) cover
+the latest completed recording, branch selection and independent expiry.
+
 ## 2026-12-29 — Loop playback
 
 [Source timing and test coverage](WORK_LOG.md#2026-12-29--loop-playback)

@@ -17,6 +17,21 @@
   font:bold 24px/1.15 Arial,sans-serif;letter-spacing:-.035em;margin-bottom:3px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis
 }
+.mv-title{display:flex;align-items:center;gap:10px;min-width:0;grid-column:1}
+.mv-title h3{min-width:0}
+.mv-version:not([hidden]){
+  position:relative;display:inline-flex;align-items:center;flex:none;gap:9px;min-height:32px;
+  padding:3px 11px;border:1px solid var(--line);color:#a5ccff;font:15px/1.2 Arial,sans-serif
+}
+.mv-version::after{
+  content:"";width:6px;height:6px;transform:rotate(45deg);margin-top:-3px;
+  border:solid currentColor;border-width:0 2px 2px 0
+}
+.mv-version:hover,.mv-version:focus-within{border-color:currentColor;background:#233245}
+.mv-version:focus-within{outline:2px solid currentColor;outline-offset:2px}
+.mv-version:has(:disabled){opacity:.6}
+.mv-version select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+.mv-version select:disabled{cursor:wait}
 .mv-workspace .muted,.mv-workspace [role=status]{font-size:14px}
 .mv-workspace [data-empty],.mv-workspace [data-mix-error]{padding-block:12px}
 .mv{container-type:inline-size;font:12px/1.3 'Geist Mono',monospace;font-variant-numeric:tabular-nums}
@@ -275,7 +290,7 @@
 }
 /* Place the revision description after the mixer on short screens. */
 @media(max-height:800px),(max-width:700px){
-  .mv-workspace .created-mix>h3+div{display:contents}
+  .mv-workspace .created-mix>.mv-title+div{display:contents}
   .mv-workspace .mv-revision{order:1;grid-column:1/-1}
 }
 @media(max-height:700px){
@@ -292,9 +307,10 @@
   .mv-deck{row-gap:2px;padding-block:4px}
   .mv-controls>div{grid-template-rows:auto 30px auto;gap:1px}
   .mv-workspace .created-mix:has(.mv-deck){grid-template-columns:minmax(0,1fr) auto;column-gap:4px}
+  .mv-title{grid-column:1/-1}
   .mv-workspace .created-mix:has(.mv-deck) h3{font-size:16px}
   .mv-workspace .created-mix:has(.mv-deck) .mix-actions{grid-column:1/-1}
-  .mv-workspace .created-mix:has(.mv-deck)>h3+div>p{align-self:center;font-size:11px}
+  .mv-workspace .created-mix:has(.mv-deck)>.mv-title+div>p{grid-column:1/-1;align-self:center;font-size:11px}
   .mv-times label,.mv-times b{line-height:18px}
 }
 
