@@ -1,5 +1,10 @@
 # Web player takeover
 
+## 2026-12-29 — Edit progress
+
+[Player behavior and checks](WORK_LOG.md#2026-12-29--edit-progress) cover the
+session tracker, transition highlight and comparison controls in 0.4.1.
+
 ## 2026-12-28 — Numbered transition prompts
 
 Track and transition numbers follow mix order. Blocks restart at one per track.

@@ -46,7 +46,8 @@ and credentials out of Git.
 ## Version namespaces
 
 Resonant's app version follows the web player package. The transition editor
-moves it from 0.3.0 to **0.4.0**. Existing engine, catalog and PlaylistIQ
+shipped in **0.4.0**. **0.4.1** adds live edit progress and version comparison.
+Existing engine, catalog and PlaylistIQ
 version numbers remain independent. The revision verification record uses
 `resonant/transition-edit/1`.
 

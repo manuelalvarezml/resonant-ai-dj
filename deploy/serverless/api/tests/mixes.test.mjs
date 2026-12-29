@@ -104,3 +104,26 @@ test('edit requests reject caller-specified plans, tracks, unverified jobs and o
  await assert.rejects(h.service.submit(h.edit,'owner'),{status:404});
  assert.equal(h.sent.length,1);
 });
+
+test('only owned pending edits report a validated worker stage and stay non-playable', async()=>{
+ const h=await fixture();
+ const job=await h.service.submit(h.edit,'owner');
+ const row=h.rows.get('MIX#'+job.id);
+ assert.equal(job.editStage,'queued');
+ row.status='preparing';
+ for(const stage of [undefined,'sensitive/unexpected','interpreting','preparing','rendering','stitching','verifying','saving']){
+   row.editStage=stage;
+   const status=await h.service.status(job.id,'owner');
+   assert.equal(status.editStage,!stage||stage.includes('/')?'starting':stage);
+   assert.equal((await h.service.list('owner')).mixes.find(j=>j.id===job.id).editStage,status.editStage);
+   await assert.rejects(h.service.status(job.id,'stranger'),{status:404});
+   await assert.rejects(h.service.playback(job.id,'owner',{}),{status:409});
+ }
+ for(const state of ['failed','cancelled','complete','expired']){
+   row.status=state;
+   assert.equal((await h.service.status(job.id,'owner')).editStage,undefined);
+ }
+ h.row.status='preparing';
+ h.row.editStage='rendering';
+ assert.equal((await h.service.status(h.row.id,'owner')).editStage,undefined);
+});

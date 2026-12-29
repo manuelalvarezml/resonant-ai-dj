@@ -1,3 +1,4 @@
+import {editProgress} from './edit-progress.js';
 import {mixHlsConfig} from './mix-playback.js';
 import {serverlessTransport} from './serverless.js';
 import {mountGeneratedMixes} from './generated-mixes.js';
@@ -61,8 +62,14 @@ export async function resolveCreatedMix(track,{position=0}={}){
   else throw Error('This browser can play the mix once rendering completes.');
  },release:()=>release()};
 }
+const progressBySession=new WeakMap();
 export function mountPlaylistMixes(root, options){
- return mountGeneratedMixes(root, {...options, request, submitEdit:serverlessTransport()?submitMixEdit:null});
+ const session=serverlessTransport();
+ if(session && !progressBySession.has(session)){
+   const sessionKey='resonant:pending-edit:'+session.user.id+':'+session.manifest.releaseId;
+   progressBySession.set(session,editProgress({request,submit:submitMixEdit,sessionKey}));
+ }
+ return mountGeneratedMixes(root, {...options,request,edits:progressBySession.get(session)});
 }
 
 // The submission belongs to the session. Views can be disposed and mounted

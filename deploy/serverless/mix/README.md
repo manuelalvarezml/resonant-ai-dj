@@ -1,5 +1,16 @@
 # Section-aware generated mixes
 
+## Transition edit progress · Resonant 0.4.1
+
+Publish worker.py and transition_render.py together with the mixes.mjs
+projection and web player. No route, IAM or media format change is required.
+The attempt guard protects each editStage write. Status stays preparing until
+the revision is fully published. Only pending edit jobs return a stage.
+Queued and starting reflect dispatch and claim. The six subsequent stage
+names come directly from the translator, planner, renderer and publisher.
+The player polls one authorized job and tolerates missing or skipped stages.
+An older API or worker can still finish the job with a generic pending label.
+
 ## Transition editor · Resonant 0.4.0
 
 See the [vocabulary, limits and verification](../../../docs/TRANSITION_EDITOR.md).
