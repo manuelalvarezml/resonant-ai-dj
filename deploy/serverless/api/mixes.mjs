@@ -2,6 +2,13 @@ import {createHash,createSign} from 'node:crypto';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const terminal=new Set(['complete','failed','cancelled','expired']);
+const editStages=new Set(['interpreting','preparing','rendering','stitching','verifying','saving']);
+function editStage(job){
+ if(job.status==='dispatching')return 'queued';
+ if(job.status==='preparing')return editStages.has(job.editStage)?job.editStage:'starting';
+ // A final status always wins over the last worker update, including on cancellation.
+ return undefined;
+}
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 const encode=x=>Buffer.from(x).toString('base64').replaceAll('+','-').replaceAll('=','_').replaceAll('/','~');
 export function mixSignature(origin,prefix,keyPairId,key,expires){
@@ -38,7 +45,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
   id:j.id,title:j.title,status:j.status,created:j.created,duration_s:j.duration_s??null,
   available_s:j.available_s??0,error:j.error??null,warnings:j.warnings??[],expiresAt:j.ttl*1000,
   editable:editable(j),
-  ...(j.parentId?{parentId:j.parentId,transition:j.transition}:{}),
+  ...(j.parentId?{parentId:j.parentId,transition:j.transition,editStage:editStage(j)}:{}),
   ...(j.status==='complete'&&Number.isFinite(j.editStart_s)?
       {editStart_s:j.editStart_s,editSummary:description(j.edit??{})}:{})
  });

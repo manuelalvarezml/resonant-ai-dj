@@ -306,3 +306,45 @@
   .mv-deck{row-gap:1px}
   .mv-wave{height:30px}
 }
+
+/* The marker is positioned in original mix time. The sweep never measures
+   completion and is clipped to the part of the overlap that is on screen. */
+.mv-edit-range{position:absolute;inset-block:0;overflow:hidden;pointer-events:none;box-shadow:inset 0 0 0 1px #fff;background:#ffffff19}
+.mv-ruler .mv-edit-range{animation:mv-pulse 1.65s ease-in-out infinite}
+.mv-ruler .mv-numbers .editing{background:#eee;color:#101010;outline:2px solid #eee;font-weight:bold}
+.mv-stack .mv-edit-range:after,.mv-preview:after{
+  content:'';position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(90deg,transparent 20%,#ffffff15 42%,#fff9 50%,#ffffff15 51%,transparent 60%);
+  animation:mv-sweep 2.1s ease-in-out infinite
+}
+.mv-progress:not([hidden]){display:grid;grid-template-columns:1fr auto;align-items:center;gap:7px}
+.mv-progress>span{color:var(--muted);font:12px 'Geist Mono',monospace}
+.mv-preview{grid-column:1/-1;position:relative;overflow:hidden;background:#101010}
+.mv-preview .mv-wave{height:29px}
+.mv-busy .mv-techniques,.mv-busy .mv-edit-context,.mv-busy .mv-edit-actions span{display:none}
+.mv-busy .mv-edit-actions{justify-content:flex-end}
+.mv-busy [role=status]{font-weight:bold}
+.mv-busy [type=submit]:disabled{display:inline-flex;align-items:center;justify-content:center;gap:8px;opacity:.85}
+.mv-busy [type=submit]:before{
+  content:'';width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;
+  border-radius:50%;animation:mv-turn .85s linear infinite
+}
+.mv-revision [data-versions]:not([hidden]){display:flex;gap:12px;border-left:1px solid var(--line);padding-left:12px;color:#a5ccff}
+[data-editing-mix] #navigation a[href="#mixes"]{position:relative}
+[data-editing-mix] #navigation a[href="#mixes"]:after{
+  content:'';position:absolute;top:5px;right:6px;width:7px;height:7px;border-radius:50%;background:#80baff;
+  animation:mv-pulse 1.65s ease-in-out infinite
+}
+@keyframes mv-sweep{from{transform:translateX(-65%)}to{transform:translateX(80%)}}
+@keyframes mv-pulse{50%{opacity:.45}}
+@keyframes mv-turn{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){
+  .mv-ruler .mv-edit-range,.mv-busy [type=submit]:before,[data-editing-mix] #navigation a[href="#mixes"]:after{animation:none}
+  .mv-stack .mv-edit-range:after,.mv-preview:after{display:none;animation:none}
+}
+
+@media(max-width:600px){
+  .mv-workspace .created-mix.mv-pending:has(.mv-deck){grid-template-columns:minmax(0,1fr)}
+  .mv-workspace .mv-pending .mix-actions{flex-wrap:wrap;gap:5px}
+  .mv-workspace .mv-pending .mix-actions .button{font-size:13px;padding-inline:6px}
+}

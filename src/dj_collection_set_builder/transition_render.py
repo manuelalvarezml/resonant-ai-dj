@@ -188,7 +188,8 @@ def patch_command(source, parent, compiled, patch, clock):
 
 
 def render_edit(
-    source, parent, compiled, directory: Path, *, cancelled=lambda: False, deadline_s=780
+    source, parent, compiled, directory: Path, *, cancelled=lambda: False, deadline_s=780,
+    on_stage=lambda stage: None,
 ):
     start = time.monotonic()
     directory.mkdir(parents=True, exist_ok=False)
@@ -231,7 +232,10 @@ def render_edit(
     original = packet_table(parent, clock)
     if last >= len(original) - CONTEXT:
         raise RenderError("The original recording is too short for this edit.")
+    check()
+    on_stage("rendering")
     master = parse_loudness(run("patch", patch_command(source, parent, compiled, patch, clock)))
+    on_stage("stitching")
     expected, duration, reused = splice(
         parent, patch, stream, first, last, count, check, original
     )
@@ -249,6 +253,7 @@ def render_edit(
             str(final),
         ],
     )
+    on_stage("verifying")
     packets = packet_table(final)
     actual = sha256()
     with (

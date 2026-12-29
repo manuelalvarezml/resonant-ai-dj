@@ -1,5 +1,11 @@
 # Agent takeover — DJ Collection Set Builder
 
+## 2026-12-29 — Resonant 0.4.1
+
+[Edit progress](docs/TRANSITION_EDITOR.md#following-an-edit) follows the worker
+stage on the original overlap. Preserve session recovery, playback and the
+existing edit-only packet path. A status refresh must never submit an edit.
+
 ## 2026-12-28 — Resonant 0.4.0
 
 [Transition editor](docs/TRANSITION_EDITOR.md) covers natural language,

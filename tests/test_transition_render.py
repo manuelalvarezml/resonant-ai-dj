@@ -95,7 +95,9 @@ def test_edit_reuses_packets_and_repeats_measured_audio(tmp_path: Path):
     for i, (join, edit) in enumerate(requests):
         cut = revise(plan, rows, join, edit)
         out = tmp_path / str(i)
-        result = render_edit(tmp_path, parent, cut, out)
+        stages = []
+        result = render_edit(tmp_path, parent, cut, out, on_stage=stages.append)
+        assert stages == ["rendering", "stitching", "verifying"]
         child = out / "mix.m4a"
         old, new = hashes(parent), hashes(child)
         a, b = cut["first"], cut["last"]

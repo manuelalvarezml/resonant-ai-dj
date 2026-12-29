@@ -1,3 +1,4 @@
+import {editLabel} from './edit-progress.js';
 import {formatTime} from './model.js';
 
 export function automationBars({duration_bars:bars, overlap_s, swap_s, hold_s}) {
@@ -177,6 +178,10 @@ export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
   root.innerHTML = `<details class="mv-editor">
     <summary><strong>Edit transition</strong><span>Loops, cue points, blend length, bass and fade</span></summary>
     <form>
+      <div class="mv-progress" hidden>
+        <strong></strong><span></span>
+        <div class="mv-preview" aria-hidden="true"></div>
+      </div>
       <div class="mv-edit-target">
         <select aria-label="Transition to edit"></select>
         <button type="button" class="button secondary" data-audition>Play transition</button>
@@ -203,6 +208,7 @@ export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
     picker.add(new Option((i+1)+' · '+formatTime(join.start)+' · '+names,String(i+1)));
   });
   let busy=false;
+  const progress=$('.mv-progress');
   function input() {
     status.textContent='';
     send.disabled=busy || !prompt.value.trim();
@@ -285,17 +291,32 @@ export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
   form.onsubmit=async event=>{
     event.preventDefault();
     if (busy || send.disabled || !prompt.value.trim()) return;
-    const disable=value=>{
-      busy=send.disabled=prompt.disabled=picker.disabled=value;
-      examples.inert=value;
-    };
-    disable(true);
-    status.textContent='Submitting edit…';
     try {
       await edit({parentId:job.id,...resolveEdit(prompt.value,Number(picker.value),clips)});
-      status.textContent='Edit submitted.';
     } catch(error) { status.textContent=error.message; }
-    finally { disable(false); }
   };
   select();
+  return (active,notice)=>{
+    if (!active && !busy) return;
+    if (active && !busy) {
+      picker.value=String(active.transition);
+      select();
+      details.open=true;
+      const join=joins[picker.selectedIndex];
+      progress.querySelector('strong').textContent='Transition '+active.transition;
+      progress.querySelector('span').textContent=formatTime(join.start)+' – '+formatTime(join.end);
+    }
+    busy=prompt.disabled=picker.disabled=examples.inert=!!active;
+    details.classList.toggle('mv-busy',busy);
+    progress.hidden=!busy;
+    send.setAttribute('aria-busy',String(busy));
+    send.textContent=busy?'Editing…':'Apply edit';
+    if (busy) {
+      send.disabled=true;
+      status.textContent=editLabel(active);
+    } else {
+      input();
+      if (notice) status.textContent=notice;
+    }
+  };
 }

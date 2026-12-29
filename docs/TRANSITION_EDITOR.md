@@ -1,11 +1,34 @@
-# Resonant 0.4.0 · Edit a transition
+# Resonant 0.4.1 · Edit a transition
 
 Open **DJ mixes**, expand **Edit transition** under the decks of a completed
 section mix and select the pair. **Play transition** starts with four seconds
 of context. Choose an example to fill the prompt, or write your own. You can
 combine techniques for the same pair. **Apply edit** creates a separate version.
-Use **Hear edit** to audition it and **Previous version** to compare. Edit
-either version again to branch or continue. Download each M4A within seven days.
+Edit either version again to branch or continue. Download each M4A within seven days.
+
+## Following an edit
+
+**Apply edit** changes to **Editing…**. The original stays playable. A pulsing
+outline marks just the selected overlap on the original timeline. The editor
+shows both source waveforms for that interval, even if the playhead is elsewhere.
+The main waveform highlight appears only where that interval is visible.
+Reduced motion keeps the outline and text still.
+
+The player checks the accepted job by ID. The worker reports when it starts
+interpreting the prompt, preparing the transition and its sources, rendering
+the patch, stitching the packets, verifying the audio and saving the version.
+The moving highlight signals activity. Short stages can finish between checks.
+A cached edit can go straight to completion.
+
+A dot by **DJ mixes** stays visible while the job runs. Returning to the tab
+checks the same job immediately. A reload in the same tab can resume from the
+job ID. No prompt is saved for polling. **Cancel edit** targets the new job.
+Failure or cancellation keeps the original available.
+
+When **Transition 5 updated** appears for an edit to transition 5, **Hear edit**
+starts just before the change. **Compare versions** plays either version from
+its own cue, so a change in timing is reflected in the comparison.
+**Previous version** opens the earlier mix while it remains available.
 
 ## Using the numbers
 

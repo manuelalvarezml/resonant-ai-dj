@@ -1,3 +1,4 @@
+import {visibleOverlap} from './edit-progress.js';
 import {trackFacts} from './library-query.js';
 import {escapeHTML as esc, formatTime} from './model.js';
 import {automationBars, mountEditor} from './mix-editor.js';
@@ -311,6 +312,42 @@ function transitionMenu(root, joins, playAt) {
   };
 }
 
+// A fixed, full-overlap view keeps both edited sources visible even when
+// playback is stopped or elsewhere. Its sweep is activity, never a meter.
+function previewOverlap(node, clips, index, join) {
+  const lanes=clips.slice(index,index+2).sort((a,b)=>a.index%2-b.index%2).map(clip=>{
+    const lane=document.createElement('div');
+    lane.className='mv-wave';
+    lane.style.setProperty('--deck',colors[clip.index%2]);
+    lane.innerHTML='<canvas></canvas><b></b><span></span>';
+    lane.querySelector('b').textContent=clip.index%2?'B':'A';
+    node.append(lane);
+    return {clip,wave:waveLane(lane,clip.index%2)};
+  });
+  const resize=new ResizeObserver(()=>{
+    if (!node.clientWidth) return;
+    for (const {clip,wave} of lanes) {
+      wave.resize();
+      wave.update(clip,(join.start+join.end)/2,join.end-join.start);
+    }
+  });
+  resize.observe(node);
+  return ()=>{
+    resize.disconnect();
+    lanes.forEach(({wave})=>wave.dispose());
+    node.replaceChildren();
+  };
+}
+
+function markOverlap(node, join, start, span) {
+  const rect=visibleOverlap(join,start,span);
+  node.hidden=!rect;
+  if (rect) {
+    node.style.left=pct(rect.left);
+    node.style.width=pct(rect.width);
+  }
+}
+
 export function mountVisualization(root, clips, {player, id, job, playAt, edit}) {
   const joins = transitions(clips), duration = clips.at(-1).end;
   root.innerHTML = `<div class="mv" aria-live="off">
@@ -326,11 +363,13 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit})
     <div class="mv-ruler">
       ${clips.map(c=>`<i style="background:${colors[c.index%2]};top:${c.index%2*50}%;left:${pct(c.start/duration)};width:${pct((c.end-c.start)/duration)}"></i>`).join('')}
       <div class="mv-numbers" aria-hidden="true">${joins.map((j,i)=>numberLabel(i,(j.start+j.end)/(2*duration))).join('')}</div>
+      <div class="mv-edit-range" aria-hidden="true" hidden></div>
       <input type="range" min="0" max="${duration}" step=".01" value="0" aria-label="Mix position">
     </div>
     <div class="mv-phase" hidden></div>
     <div class="mv-stack" aria-label="Beat alignment" role="img">
       ${colors.map((color,i)=>`<div class="mv-wave" style="--deck:${color}"><canvas width="1800" height="120"></canvas><b>${i?'B':'A'}</b><span></span></div>`).join('')}
+      <div class="mv-edit-range" aria-hidden="true" hidden></div>
       <i class="mv-playhead"></i>
     </div>
     <div class="mv-pair">${deckHTML('A',colors[0])}${deckHTML('B',colors[1])}</div>
@@ -374,9 +413,13 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit})
     }
     if (!raf) raf=requestAnimationFrame(animate);
   }
-  let lastTime, nextJoin, pair;
+  const rulerMark=root.querySelector('.mv-ruler .mv-edit-range');
+  const waveMark=stack.querySelector('.mv-edit-range');
+  const numbers=root.querySelector('.mv-ruler .mv-numbers').children;
+  let lastTime, nextJoin, pair, target, releasePreview, progress;
   function paint(time) {
     pair.forEach((deck,i)=>lanes[i].update(deck.clip,time,span));
+    if (target) markOverlap(waveMark,target,time-span/2,span);
     lastTime=time;
   }
   function draw() {
@@ -412,9 +455,22 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit})
   function update(next) {
     job = next;
     const editor = root.querySelector('[data-editor]');
-    if (edit && job.status==='complete' && job.editable && joins.every(j=>j.automation)) {
-      if (!editor.firstChild) mountEditor(editor,{job,clips,joins,playAt,edit,
+    const pending=job.pendingEdit;
+    const index=(pending?.transition ?? 0)-1;
+    const join=joins[index];
+    if (target!==join) {
+      releasePreview?.();
+      releasePreview=null;
+      target=join;
+      markOverlap(rulerMark,target,0,duration);
+      waveMark.hidden=true;
+      Array.from(numbers).forEach((label,i)=>label.classList.toggle('editing',i===index));
+    }
+    if (edit && job.status==='complete' && (job.editable || join) && joins.every(j=>j.automation)) {
+      if (!editor.firstChild) progress=mountEditor(editor,{job,clips,joins,playAt,edit,
         position:()=>current()?player.audio.currentTime:preview});
+      progress(join ? pending : null,job.editNotice);
+      if (join && !releasePreview) releasePreview=previewOverlap(editor.querySelector('.mv-preview'),clips,index,join);
     } else if (editor.firstChild) editor.replaceChildren();
     menu.update(limit());
     draw();
@@ -431,6 +487,7 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit})
       player.removeEventListener('progress',draw);
       document.removeEventListener('visibilitychange',draw);
       cancelAnimationFrame(raf);
+      releasePreview?.();
       menu.dispose();
       resize.disconnect();
       lanes.forEach(lane=>lane.dispose());

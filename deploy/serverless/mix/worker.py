@@ -83,6 +83,12 @@ def handler(event, context):
             },
         )
 
+    def edit_stage(stage):
+        # Keep the job non-playable until the edited M4A has been verified and uploaded.
+        nonlocal phase
+        phase = stage
+        update(editStage=stage)
+
     last_check = 0
 
     def cancelled():
@@ -138,9 +144,10 @@ def handler(event, context):
             expected = parent["verification"]["hashes"]["mix.m4a"]
             if cancelled():
                 raise RenderError("Mix cancelled.")
-            phase = "interpreting edit"
+            edit_stage("interpreting")
             try:
                 edit = translate(job["prompt"], transition, plan, rows)
+                edit_stage("preparing")
                 compiled = revise(plan, rows, transition, edit)
             except ValueError as error:
                 raise RenderError(str(error)) from error
@@ -277,10 +284,11 @@ def handler(event, context):
 
         deadline = max(1, min(780, context.get_remaining_time_in_millis() / 1000 - 30))
         if editing:
-            phase = "editing transition"
             result = render_edit(
-                source, recording, compiled, out, cancelled=cancelled, deadline_s=deadline
+                source, recording, compiled, out, cancelled=cancelled, deadline_s=deadline,
+                on_stage=edit_stage,
             )
+            edit_stage("saving")
             publish({"event": "complete", "files": ["mix.m4a"], "result": result})
         else:
             phase = "rendering"

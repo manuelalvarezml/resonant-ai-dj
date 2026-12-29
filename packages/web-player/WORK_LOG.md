@@ -942,3 +942,22 @@ repeat visits, missing tracks, ambiguous artists and invalid downbeats. Chrome
 preview on an existing edited mix checked the timeline and section centers,
 reference resolution and the submitted request with the POST intercepted.
 No render or model job was created.
+
+## 2026-12-29 — Edit progress
+
+Resonant 0.4.1 keeps the original decks mounted while the revision is pending.
+The transition number comes from the resolved request. The player intersects
+the original overlap with each waveform viewport and shows both sources in
+a fixed preview. Version comparison resolves the earlier cue independently.
+Session recovery polls by ID on return without posting again.
+
+Chrome checked transition 2 with synthetic decks at 1190, 390 and 320 px,
+including navigation, focus, reduced motion, seeking away and comparison.
+Unit checks cover cancellation, cached completion, interrupted status reads,
+reload, stale responses and the terminal states. Renderer tests check the
+stage order during actual patch encoding, stitching and verification.
+
+The hosted candidate also ran against the existing ten-track tester timeline.
+Chrome checked the transition 5 overlap and both source peak strips, then
+reloaded and cancelled the intercepted edit. A missing row binding initially
+blocked cancellation. The corrected build passed with one intercepted POST.
