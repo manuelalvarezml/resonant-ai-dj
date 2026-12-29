@@ -50,7 +50,8 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
   id:j.id,title:j.title,status:j.status,created:j.created,duration_s:j.duration_s??null,
   available_s:j.available_s??0,error:j.error??null,warnings:j.warnings??[],expiresAt:j.ttl*1000,
   editable:editable(j),
-  ...(j.parentId?{parentId:j.parentId,transition:j.transition,editStage:editStage(j)}:{}),
+  ...(j.parentId?{parentId:j.parentId,rootId:j.rootId,revision:j.revision,
+      transition:j.transition,editStage:editStage(j)}:{}),
   ...(j.status==='complete'&&Number.isFinite(j.editStart_s)?
       {editStart_s:j.editStart_s,editSummary:description(j.edit??{})}:{})
  });
@@ -62,6 +63,21 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
    j=await db.get(j.pk);
   }
   return j;
+ }
+ // Persist ancestry independently of playback lifetime. New branches inherit
+ // this in one step. Older jobs can still have only a parent pointer.
+ async function rootFor(parent){
+   const seen=new Set();
+   let current=parent;
+   while(!current.rootId && current.parentId){
+     if(seen.has(current.id))fail(409,'This version history is unavailable.');
+     seen.add(current.id);
+     const previous=await db.get('MIX#'+current.parentId);
+     if(!previous)return current.parentId;
+     if(previous.owner!==parent.owner)fail(404,'Mix not found.');
+     current=previous;
+   }
+   return current.rootId??current.id;
  }
  async function send(j){if(j.status==='dispatching'){try{await dispatchMix({jobId:j.id,releaseId:j.releaseId});}catch{fail(503,'Mix dispatch was not confirmed. Retry with the same request key.');}}return publicJob(j);}
  return {
@@ -106,7 +122,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
     const revision=(parent.revision??0)+1;
     const baseTitle=parent.revision?parent.title.replace(/ · Edit [0-9]+$/,''):parent.title;
     inputs={
-     parentId:parent.id,transition:body.transition,prompt:body.prompt.trim(),trackIds:parent.trackIds,
+     parentId:parent.id,rootId:await rootFor(parent),transition:body.transition,prompt:body.prompt.trim(),trackIds:parent.trackIds,
      revision,title:baseTitle+' · Edit '+revision
     };
    }else inputs={title:body.title.trim()||'DJ mix',trackIds:body.trackIds};

@@ -975,3 +975,18 @@ verified both passes, stable section positions, continuous incoming time,
 disabled tail and the original prompt on desktop, 390 and 320 px. Synthetic
 audio tests checked four distinct tones, the omitted tail, unchanged AAC
 payloads before and after the edit and zero packet shift for equal lengths.
+
+## 2026-12-29 — Mix versions
+
+Resonant 0.4.3 groups mixes by their original and parent IDs, including
+older parent-only chains. The list opens the newest completed recording.
+The native selector beside the title switches decks, playback, download and
+the source for the next edit. Direct links resolve to one specific version.
+The selected recording shows its own expiry. Comparison requires an available
+parent. Failed and cancelled edits stay out of the picker.
+
+The API and player tests cover legacy histories, branching, expiry, direct
+links, same-name mixes, pending jobs and failed attempts. Chrome preview
+checks at 1320, 768, 390 and 320 px verified the picker and deck changes.
+A simulated browser flow covered edit progress, cancellation, version
+comparison and keyboard focus. These checks used no new audio renders.

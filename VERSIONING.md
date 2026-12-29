@@ -48,6 +48,7 @@ and credentials out of Git.
 Resonant's app version follows the web player package. The transition editor
 shipped in **0.4.0**. **0.4.1** adds live edit progress and version comparison.
 **0.4.2** adds whole-section loops and fixes source waveform playback.
+**0.4.3** groups recordings by mix and shows each version’s expiry.
 Existing engine, catalog and PlaylistIQ
 version numbers remain independent. The revision verification record uses
 `resonant/transition-edit/1`.
