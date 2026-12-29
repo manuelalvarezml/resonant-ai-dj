@@ -58,7 +58,7 @@ other deck and faders keep advancing. The counter shows the current pass
 and total passes. A repeat adds no new section numbers, even in older edits.
 
 - **Replace the ending** with “Instead of sections 5 and 6 of the outgoing track, repeat sections 3 and 4.” This works when 5 and 6 are all the remaining sections. The final pass ends at loop OUT. The skipped ending remains dimmed and cannot be played from the strip.
-- **Set the exit** by ending the request with “then exit” or “then continue”.
+- **Set the exit** with “Loop sections 3 and 4 of the outgoing track once. Cue out at the end of section 4 after the second pass.” The cue-out section must be the last section of the loop. The pass count includes the first play. A conflicting section or pass count stops the edit. “Then exit” and “then continue” also work.
 - **Leave the exit open** and the outgoing track exits after the last pass if the added passes cover the remaining excerpt. A shorter loop continues from OUT. Incoming loops always continue.
 - **Count passes** with “play twice” for two passes total or “repeat twice” for two additional passes. A bare loop request adds one pass. Up to eight additional passes are supported.
 - **Restore the ending** with “Remove the loop.” Replacing an existing loop starts from the same source sections.
@@ -70,6 +70,8 @@ checks. The player offers a numbered example when the displayed excerpt
 has a suitable candidate. Submit a whole-section loop as its own edit.
 An ambiguous range is rejected before bar interpretation. Existing saved
 audio is unchanged. A fresh request bypasses earlier numbered bar results.
+Opening an older revision shows its saved loop. Apply the corrected request
+to that revision to create a new version with the old loop replaced.
 
 ## Vocabulary
 

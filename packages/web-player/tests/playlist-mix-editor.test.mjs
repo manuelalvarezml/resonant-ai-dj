@@ -186,6 +186,8 @@ test('whole-section replacement preserves cue numbers, duration, incoming time a
 test('adjacent section and block requests reach the worker as ranges, never as bar cues',()=>{
   const text='For transition 3, instead of sections 7 and 8 of outgoing track, repeat sections 5 and 6.';
   assert.deepEqual(resolveEdit(text,1,numberedTracks()),{transition:3,prompt:text});
+  const explicit=text+' Cue out at the end of section 6 after the second pass.';
+  assert.deepEqual(resolveEdit(explicit,1,numberedTracks()),{transition:3,prompt:explicit});
   assert.equal(resolveEdit('Loop section 14 of first song',3,numberedTracks()).prompt,'Loop section 14 of outgoing track');
   assert.throws(()=>resolveEdit('Loop blocks 1 and 2',1,numberedTracks()),/one song/);
 });
