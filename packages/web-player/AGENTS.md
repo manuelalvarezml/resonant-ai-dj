@@ -1,5 +1,10 @@
 # Web player takeover
 
+## 2026-12-29 — Loop playback
+
+[Source timing and test coverage](WORK_LOG.md#2026-12-29--loop-playback)
+describe how 0.4.2 separates the deck cursor from elapsed mix time.
+
 ## 2026-12-29 — Edit progress
 
 [Player behavior and checks](WORK_LOG.md#2026-12-29--edit-progress) cover the

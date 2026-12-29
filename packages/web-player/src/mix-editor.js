@@ -7,7 +7,7 @@ export function automationBars({duration_bars:bars, overlap_s, swap_s, hold_s}) 
 }
 
 // Keep the original section inventory. The deck strip only contains the
-// rendered excerpt, and can show the same section multiple times in a loop.
+// original excerpt once, including dimmed sections after an early exit.
 function sections(clip) {
   return (clip.sourceSections ?? []).filter(s => !['start','end'].includes(s.label));
 }
@@ -25,7 +25,8 @@ function firstRepeat(clip, incoming, overlap) {
 // that lead-in and four seconds of context before the first edited bar.
 export function auditionStart(outgoing,join) {
   const p=firstRepeat(outgoing,false,join.automation.overlap_s);
-  const delay=p ? (p.end-p.start)*p.repeats : 0;
+  const skipped=p?.loop?.exit ? outgoing.source.end-p.loop.end : 0;
+  const delay=p ? Math.max(0,(p.end-p.start)*p.repeats-skipped) : 0;
   return Math.max(0,join.start-delay-4);
 }
 
@@ -33,6 +34,10 @@ export function currentLoop(clip, incoming, overlap) {
   const cue=anchor(clip,incoming,overlap);
   const p=firstRepeat(clip,incoming,overlap);
   if (!p) return null;
+  if (p.loop?.first) {
+    const {first,last,exit}=p.loop;
+    return {first,last,exit,repeats:p.repeats};
+  }
   const bars=Math.round((p.end-p.start)*clip.tempo/240);
   const bar=1+Math.round((p.cue-cue)*clip.tempo/(240*clip.rate));
   return {bar,bars,repeats:p.repeats};
@@ -51,6 +56,28 @@ function exampleSection(clip, incoming, overlap) {
   return choice?.label ?? (incoming?'verse':'chorus');
 }
 
+// Offer a range that actually fits the displayed blend. The worker checks
+// the calibrated beat grid before it accepts any suggestion.
+function sectionExample(left,right,overlap) {
+  for (const [clip,incoming] of [[left,false],[right,true]]) {
+    const spans=clip.sections??[];
+    const start=anchor(clip,incoming,overlap), bar=240/clip.sourceBpm;
+    const at=t=>Math.round((t-start)/bar);
+    const aligned=t=>Math.abs(start+at(t)*bar-t)<=.065;
+    for (const count of [2,1]) {
+      for (let i=0;i+count<=spans.length;i++) {
+        const part=spans.slice(i,i+count);
+        if (part.some(s=>s.seekTime==null || ['start','end'].includes(s.label))) continue;
+        const a=part[0].sourceStart,b=part.at(-1).sourceEnd;
+        if (at(a)<0 || at(b)<=at(a) || at(b)*bar>overlap*clip.rate+1/44100 || !aligned(a) || !aligned(b)) continue;
+        const name=count===1?'section '+(i+1):'sections '+(i+1)+' and '+(i+2);
+        return [['Loop sections','Loop '+name+' of the '+(incoming?'incoming':'outgoing')+' track once.']];
+      }
+    }
+  }
+  return [];
+}
+
 export function techniques(left,right,automation) {
   const {bars,swap,fade}=automationBars(automation);
   const incoming=exampleSection(right,true,automation.overlap_s);
@@ -59,6 +86,7 @@ export function techniques(left,right,automation) {
   const last = fade===1 ? 2 : 1;
   return [
     ['Loop · 1, 2, 4 or 8 bars','Loop the first 4 bars of the incoming track once.'],
+    ...sectionExample(left,right,automation.overlap_s),
     ['Remove loop','Remove the loop.'],
     ['Outgoing cue','Start the blend at the last '+outgoing+' of the outgoing track.'],
     ['Incoming cue','Start the incoming track at its first '+incoming+'.'],
@@ -140,6 +168,19 @@ export function resolveEdit(text,selected,clips) {
   const pair=clips.slice(transition-1,transition+1);
   const raw=text.trim();
   const {normalized,sides}=identify(raw,pair);
+  // Preserve whole-section instructions including a second, omitted range.
+  // The worker resolves these against the same source inventory as the deck.
+  if (/\b(?:loop|repeat|replay|replace|play)\b/i.test(normalized) &&
+      /\b(?:sections?|blocks?)\s*#?\s*\d+/i.test(normalized) &&
+      !/\b(?:bars?|downbeats?)\b/i.test(normalized)) {
+    if (sides.size!==1) throw Error('Choose one song for the section loop.');
+    const clip=pair[[...sides][0]];
+    for (const [,start,end] of normalized.matchAll(/\b(?:sections?|blocks?)\s*#?\s*(\d+)(?:\s*(?:and|&|to|through|thru|[-–—])\s*(?:(?:sections?|blocks?)\s*)?#?\s*(\d+))?/gi)) {
+      if (!clip.sections?.length || Number(start)<1 || Number(end??start)<Number(start) ||
+          Number(end??start)>clip.sections.length) throw Error('Choose a numbered range shown on that deck.');
+    }
+    return {transition,prompt:normalized};
+  }
   const blocks=[...normalized.matchAll(/\b(?:block|section)\s*#?\s*(\d+)\b/gi)];
   if (!blocks.length) return {transition,prompt:normalized};
   if (blocks.length!==1 || sides.size!==1) throw Error('Name one block and its song. Use the title, artist, first song or second song.');
@@ -243,7 +284,10 @@ export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
       if(labels.length) deck.append('  '+labels.join(' · '));
       context.append(deck);
       const loop = currentLoop(clip,j,a.overlap_s);
-      if(loop) loopInfo=' · '+(j?'incoming':'outgoing')+' loop from bar '+loop.bar+
+      if(loop?.first) loopInfo=' · '+(j?'incoming':'outgoing')+' loop · '+(loop.first===loop.last ?
+        'section '+loop.first : 'sections '+loop.first+'–'+loop.last)+' × '+(loop.repeats+1)+' passes'+
+        (loop.exit?' · exit after loop':' · continue after loop');
+      else if(loop) loopInfo=' · '+(j?'incoming':'outgoing')+' loop from bar '+loop.bar+
         ' · '+loop.bars+' bar'+(loop.bars===1?'':'s')+' × '+loop.repeats+' extra';
     });
     const sync=a.style==='section_eq_v1'?'':' · unsynced';

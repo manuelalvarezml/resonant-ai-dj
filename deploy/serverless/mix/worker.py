@@ -149,6 +149,11 @@ def handler(event, context):
                 edit = translate(job["prompt"], transition, plan, rows)
                 edit_stage("preparing")
                 compiled = revise(plan, rows, transition, edit)
+                if "sectionLoop" in edit:
+                    spec = edit["sectionLoop"]
+                    deck = transition - 1 if spec["deck"] == "outgoing" else transition
+                    loops = compiled["plan"]["segments"][deck]["loops"]
+                    spec["exit"] = next(item["exit"] for item in loops if item["join"] == transition - 1)
             except ValueError as error:
                 raise RenderError(str(error)) from error
             compiled["duration_s"] = compiled["plan"]["estimated_duration_s"]

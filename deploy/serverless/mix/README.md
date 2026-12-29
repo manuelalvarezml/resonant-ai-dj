@@ -1,5 +1,14 @@
 # Section-aware generated mixes
 
+## Whole-section loops · Resonant 0.4.2
+
+Publish the revised interpreter, worker and transition planner with the API
+and player. The timeline allowlist adds first_section, last_section and
+exit for whole-section loops. Existing bar-only records retain their old
+shape. Preserve stable request keys across releases and use a separate
+cache namespace for new numbered edits. Verify an equal-length replacement
+has zero packet shift. Never replay an owner prompt as a deployment test.
+
 ## Transition edit progress · Resonant 0.4.1
 
 Publish worker.py and transition_render.py together with the mixes.mjs

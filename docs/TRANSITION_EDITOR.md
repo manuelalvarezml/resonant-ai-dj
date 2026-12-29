@@ -1,4 +1,4 @@
-# Resonant 0.4.1 · Edit a transition
+# Resonant 0.4.2 · Edit a transition
 
 Open **DJ mixes**, expand **Edit transition** under the decks of a completed
 section mix and select the pair. **Play transition** starts with four seconds
@@ -43,17 +43,40 @@ entering, even when deck B is leaving. “Track 4” means the fourth track in
 the whole mix. A unique title or artist in this pair also works.
 
 Typing a transition number selects the pair. Review the resolved cue above
-Apply edit. Use one numbered block at a time. Trimmed sections and repeats
-count in playback order. The editor translates the requested cue to a bar
+Apply edit. For a cue change, name one numbered block. The editor translates
+the requested cue to a bar
 and occurrence in the original recording. Start and end markers are
 navigation points only. A valid reference can still fail the renderer’s
 timing, overlap or beat checks.
+
+## Looping whole sections
+
+Try “Loop sections 3 and 4 of the outgoing track once.” Both sections play
+together, then both play together again. The yellow outline stays in one place.
+The deck cursor and scrolling waveform return to loop IN. The mix clock,
+other deck and faders keep advancing. The counter shows the current pass
+and total passes. A repeat adds no new section numbers, even in older edits.
+
+- **Replace the ending** with “Instead of sections 5 and 6 of the outgoing track, repeat sections 3 and 4.” This works when 5 and 6 are all the remaining sections. The final pass ends at loop OUT. The skipped ending remains dimmed and cannot be played from the strip.
+- **Set the exit** by ending the request with “then exit” or “then continue”.
+- **Leave the exit open** and the outgoing track exits after the last pass if the added passes cover the remaining excerpt. A shorter loop continues from OUT. Incoming loops always continue.
+- **Count passes** with “play twice” for two passes total or “repeat twice” for two additional passes. A bare loop request adds one pass. Up to eight additional passes are supported.
+- **Restore the ending** with “Remove the loop.” Replacing an existing loop starts from the same source sections.
+
+A numbered range must be continuous and fit the selected transition.
+Use “through” for longer ranges. Each end must be within 65 ms of the
+calibrated phrase grid and the selected beats must pass the reliability
+checks. The player offers a numbered example when the displayed excerpt
+has a suitable candidate. Submit a whole-section loop as its own edit.
+An ambiguous range is rejected before bar interpretation. Existing saved
+audio is unchanged. A fresh request bypasses earlier numbered bar results.
 
 ## Vocabulary
 
 | Technique | Example | Exact behavior |
 |---|---|---|
-| Loop | “On the incoming deck, loop two bars starting at bar 5. Repeat twice.” | Repeat 1, 2, 4 or 8 bars, with 1 to 8 **additional** passes. Both decks are available. |
+| Whole sections | “Loop sections 3 and 4 of the outgoing track once.” | Repeat a continuous range as one phrase, including ranges longer than eight bars. |
+| Bar loop | “On the incoming deck, loop two bars starting at bar 5. Repeat twice.” | Repeat 1, 2, 4 or 8 bars, with 1 to 8 **additional** passes. Both decks are available. |
 | Loop from a section | “Loop bars 3 and 4 of the last outgoing chorus once.” | Move that deck's cue to bar 3 of that chorus and repeat the two bars once. |
 | Remove loop | “Remove the loop.” | Restore continuous source playback and keep the current cues. |
 | Outgoing cue | “Start the blend at bar 5 of the last verse on the outgoing track.” | Set the outgoing source position where the blend begins. The exit follows the blend length. |
@@ -68,7 +91,9 @@ from the mix. Numbered blocks count only the displayed excerpt. With no section 
 selected deck's original blend cue. A new loop replaces the one on this
 transition. A track can have separate loops at its entry and exit.
 
-Extra passes extend the mix. Outgoing repeats delay entry of the next deck.
+When playback continues after OUT, extra passes extend the mix. An outgoing
+replacement changes duration only by the difference between the added passes
+and the omitted ending. Equal-length replacements preserve the next entry.
 Incoming repeats delay the subsequent handoff. The overlap retains its stated
 length. Move or remove a loop if it would fall outside a resized phrase. A
 bass exchange must follow the entry fade and finish by the start of the
@@ -93,7 +118,7 @@ lost response reuses the request key. A failed or uncertain model call is
 never automatically replayed.
 
 [The interpreter](../deploy/serverless/mix/edit_intent.py) recognizes complete
-example commands locally. For other language it supplies one strict function,
+example commands and numbered section ranges locally. For other language it supplies one strict function,
 `edit_transition`, to the model. Its schema lists the techniques and permits
 combinations, ambiguity and unsupported decisions. Only the prompt, transition
 ordinal, section labels and current controls are sent. Audio and account

@@ -1,5 +1,12 @@
 # Agent takeover — DJ Collection Set Builder
 
+## 2026-12-29 — Resonant 0.4.2
+
+[Numbered loops](docs/TRANSITION_EDITOR.md#looping-whole-sections) use stable
+source sections. Keep labels and waveform geometry fixed when playback wraps.
+An explicit replacement may omit only the verified outgoing tail. Keep the
+original source bounds for undo and truncate just the renderer window.
+
 ## 2026-12-29 — Resonant 0.4.1
 
 [Edit progress](docs/TRANSITION_EDITOR.md#following-an-edit) follows the worker

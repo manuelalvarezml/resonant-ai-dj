@@ -169,3 +169,28 @@ class EditIntent(unittest.TestCase):
                 translate("Give the outgoing track a longer fade.")
             self.assertNotIn("private", str(error.exception))
             request.assert_called_once()
+
+    def test_numbered_sections_never_become_bars(self):
+        with patch.object(intent, "_request") as model:
+            command = translate(
+                "For transition 2, instead of sections 5 and 6 of outgoing track, "
+                "repeat sections 3 and 4. That means: create a loop for sections 3 and 4 of outgoing track"
+            )
+            self.assertEqual(command, dict(sectionLoop=dict(
+                deck="outgoing", first=3, last=4, repeats=1, mode="exit", replaceFirst=5, replaceLast=6
+            )))
+            for text in ["Loop blocks 3–4 on the first song", "Repeat sections 3 through 4 of outgoing track once",
+                         "Play sections 3 and 4 twice on the outgoing track"]:
+                self.assertEqual(translate(text)["sectionLoop"], dict(
+                    deck="outgoing", first=3, last=4, repeats=1, mode="auto"
+                ))
+            self.assertEqual(translate("Loop sections 3 and 4 of outgoing track, end after the second pass")["sectionLoop"],
+                             dict(deck="outgoing", first=3, last=4, repeats=1, mode="exit"))
+            self.assertEqual(translate("Loop section 1 of incoming track twice")["sectionLoop"]["repeats"], 2)
+            for text in ["Loop sections 1 and 3 of outgoing", "Repeat sections 3 and 4",
+                         "Loop sections 5–3 of outgoing", "Loop sections 1 and 2 of incoming then exit",
+                         "Loop section 2 of incoming and swap tracks", "Loop sections 3 and 4 of outgoing 12 times",
+                         "Repeat section 2 of incoming and section 3 of outgoing", "Loop sections 1–3 of outgoing 1.5 times"]:
+                with self.subTest(text=text), self.assertRaises(ValueError):
+                    translate(text)
+            model.assert_not_called()

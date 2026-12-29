@@ -145,3 +145,37 @@ class EditPlan(unittest.TestCase):
                 plan = editor.revise(
                     plan, rows, i, dict(loop=dict(deck="incoming", bars=8, repeats=8))
                 )["plan"]
+
+    def test_whole_sections_replace_outgoing_tail_and_restore(self):
+        plan = self.plan
+        join = plan["transitions"][0]
+        segment = plan["segments"][0]
+        end = segment["end_s"]
+        step = join["overlap_s"] * editor.rate(segment) / 4
+        start = end - 4 * step
+        self.rows[0]["sections"] = [
+            dict(label="intro", start=0, end=start),
+            *[dict(label="inst", start=start+i*step, end=start+(i+1)*step) for i in range(4)]
+        ]
+        def render(**kw):
+            spec = dict(deck="outgoing", first=2, last=3, repeats=1, mode="auto")
+            spec.update(**kw)
+            return editor.revise(plan, self.rows, 1, dict(sectionLoop=spec))
+
+        auto = render()
+        changed = auto["plan"]
+        self.assertEqual(auto["shift"], 0)
+        self.assertEqual(auto, render(mode="exit", replaceFirst=4, replaceLast=5))
+        self.assertEqual(changed["segments"][1:], plan["segments"][1:])
+        self.assertEqual(changed["transitions"][1:], plan["transitions"][1:])
+        self.assertAlmostEqual(auto["window"]["segments"][0]["end_s"], start + 2*step, delta=.0001)
+        loop, = changed["segments"][0]["loops"]
+        self.assertTrue(loop["exit"])
+        self.assertEqual(loop["repeats"], 1)
+        self.assertEqual(editor.revise(changed, self.rows, 1, dict(removeLoop=True))["plan"]["segments"], plan["segments"])
+        self.assertGreater(render(mode="continue")["shift"], 0)
+        self.assertGreater(render(last=2)["shift"], 0)
+        self.assertLess(render(last=2, mode="exit")["shift"], 0)
+        for overrides in [dict(first=1), dict(last=8), dict(last=1), dict(mode="exit",replaceFirst=4,replaceLast=4)]:
+            with self.assertRaises(ValueError):
+                render(**overrides)

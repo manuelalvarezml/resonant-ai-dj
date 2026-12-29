@@ -127,3 +127,18 @@ test('only owned pending edits report a validated worker stage and stay non-play
  h.row.editStage='rendering';
  assert.equal((await h.service.status(h.row.id,'owner')).editStage,undefined);
 });
+
+test('a new section request bypasses cached bar interpretations while acknowledged jobs stay idempotent',async()=>{
+ const h=await fixture(),body={...h.edit,prompt:'Repeat sections 3 and 4 of the outgoing track'};
+ const original=await h.service.submit(body,'owner');
+ const old=complete(h,original.id);
+ const hash=createHash('sha256').update(JSON.stringify(['transition-edit-v1','release','build',body.parentId,1,body.prompt])).digest('hex');
+ old.requestHash=hash;
+ h.rows.set('MIXCACHE#owner#'+hash,{jobId:old.id,ttl:old.ttl});
+ assert.equal((await h.service.submit(body,'owner')).id,original.id);
+ const next=await h.service.submit({...body,idempotencyKey:randomUUID()},'owner');
+ assert.notEqual(next.id,old.id);
+ complete(h,next.id).edit={sectionLoop:{deck:'outgoing',first:3,last:4,exit:true,repeats:1}};
+ h.rows.get('MIX#'+next.id).editStart_s=80;
+ assert.match((await h.service.status(next.id,'owner')).editSummary,/sections 3–4 × 2 passes · exit/);
+});

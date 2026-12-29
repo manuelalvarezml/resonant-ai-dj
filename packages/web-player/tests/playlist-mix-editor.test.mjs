@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {activeSection,beatMarkers,deckFrame,mixTimeline,sectionSpans,transitions} from '../src/mix-timeline.js';
+import {activeSection,beatMarkers,sourceTime,deckFrame,mixTimeline,sectionSpans,transitions} from '../src/mix-timeline.js';
 import {peakWindow} from '../src/mix-waveform.js';
 import {auditionStart,automationBars,currentLoop,techniques,resolveEdit} from '../src/mix-editor.js';
 import {submitMixEdit} from '../src/playlist-mixes.js';
@@ -13,7 +13,7 @@ const plain=()=>({duration:268,transitions:[join,join],segments:tracks.map(t=>({
   track_id:t.id,start_s:10,end_s:110,target_bpm:120,source_bpm:120,gain_db:-3
 }))});
 
-test('incoming repeats revisit beats, waveform peaks and section cues on a forward-moving clock',()=>{
+test('incoming repeats revisit one source waveform and one set of section cues',()=>{
   const plan=plain();
   plan.segments[1].loops=[{start_s:12,length_s:4,repeats:2}];
   plan.duration+=8;
@@ -21,13 +21,16 @@ test('incoming repeats revisit beats, waveform peaks and section cues on a forwa
   assert.deepEqual(joins.map(j=>j.start),[84,176]);
   assert.deepEqual(currentLoop(middle,true,16),{bar:2,bars:2,repeats:2});
   assert.equal(currentLoop(middle,false,16),null);
-  assert.deepEqual(beatMarkers(middle).filter(b=>b.bar).map(b=>b.time),[86,88,90,92,94,96,98]);
+  assert.deepEqual(beatMarkers(middle).filter(b=>b.bar).map(b=>b.time),[86,88,90]);
   const spans=sectionSpans(middle,[{label:'chorus',start:12,end:16}]);
-  assert.deepEqual(spans.map(s=>s.seekTime),[86,90,94]);
-  assert.equal(activeSection(spans,(94-middle.start)/(middle.end-middle.start),middle.end-middle.start),2);
+  assert.deepEqual(spans.map(s=>s.seekTime),[86]);
+  assert.equal(activeSection(spans,deckFrame(clips,joins,94).decks[1].position,100),0);
+  assert.equal(sourceTime(middle,98),90);
+  assert.equal(sectionSpans(middle,[{start:16,end:24,label:'verse'}])[0].seekTime,98);
   for (const [i,time] of [90,94].entries()) {
     const loop=deckFrame(clips,joins,time).decks[1].loop;
     assert.equal(loop.repeat,i+1);
+    assert.equal(sourceTime(middle,time),86);
     const {first,end,x}=peakWindow(loop,{frames:1400,fps:10},time,4,400);
     assert.deepEqual([first,end,x(120)],[120,160,5]);
   }
@@ -149,10 +152,40 @@ test('numbered cues reject ambiguous or invalid references before creating a job
   }
 });
 
-test('a repeated slice counts downbeats from its displayed start',()=>{
+test('a repeat never changes later numbered source cues',()=>{
   const clips=numberedTracks();
   const clip=clips[2];
   clip.pieces=[{start:0,end:8,cue:8,rate:1},{start:8,end:12,cue:12,rate:1,repeat:1}];
   clip.sections=sectionSpans(clip,clip.sourceSections);
-  assert.match(resolveEdit('Start at the second downbeat of block 2 of Clint',3,clips).prompt,/bar 4 of verse occurrence 1/);
+  assert.match(resolveEdit('Start at the second downbeat of block 2 of Clint',3,clips).prompt,/bar 2 of chorus occurrence 2/);
+});
+
+test('whole-section replacement preserves cue numbers, duration, incoming time and waveform geometry',()=>{
+  const plan=plain();
+  const sections=Array.from({length:17},(_,i)=>({
+    start:i<13?10+i*84/13:94+(i-13)*4,end:i<13?10+(i+1)*84/13:98+(i-13)*4,label:'verse'
+  }));
+  const before=sectionSpans(mixTimeline(plan,tracks)[0],sections);
+  plan.segments[0].loops=[{start_s:94,length_s:8,repeats:1,exit:true,first_section:14,last_section:15}];
+  const clips=mixTimeline(plan,tracks),left=clips[0],joins=transitions(clips);
+  assert.deepEqual(joins.map(j=>j.start),[84,168]);
+  assert.equal(auditionStart(left,joins[0]),80);
+  const after=sectionSpans(left,sections);
+  assert.deepEqual(after.map(s=>[s.left,s.right]),before.map(s=>[s.left,s.right]));
+  assert.deepEqual(after.slice(-4).map(s=>s.seekTime),[84,88,null,null]);
+  assert.deepEqual([84,88,92,96].map(t=>activeSection(after,deckFrame(clips,joins,t).decks[0].position,100)+1),
+    [14,15,14,15]);
+  assert.equal(sourceTime(left,92),84);
+  assert.equal(sourceTime(left,100),92);
+  assert.equal(sourceTime(clips[1],92),92);
+  assert.equal(deckFrame(clips,joins,92).decks[0].visit.repeat,1);
+  assert.equal(deckFrame(clips,joins,100).decks[0].state,'Cued');
+  assert.deepEqual(currentLoop(left,false,16),{first:14,last:15,exit:true,repeats:1});
+});
+
+test('adjacent section and block requests reach the worker as ranges, never as bar cues',()=>{
+  const text='For transition 3, instead of sections 7 and 8 of outgoing track, repeat sections 5 and 6.';
+  assert.deepEqual(resolveEdit(text,1,numberedTracks()),{transition:3,prompt:text});
+  assert.equal(resolveEdit('Loop section 14 of first song',3,numberedTracks()).prompt,'Loop section 14 of outgoing track');
+  assert.throws(()=>resolveEdit('Loop blocks 1 and 2',1,numberedTracks()),/one song/);
 });
