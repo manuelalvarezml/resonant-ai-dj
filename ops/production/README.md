@@ -33,3 +33,15 @@ An absent library policy means owner-only. The existing private API membership, 
 After verifying both worker images, the player, the isolated export, object permissions and signed media paths, an operator can bind the private approval to a specific verified receipt. Include `previousRun`, `commit`, `personalReleaseId`, `personalUserId`, `defaultReleaseId`, `manifestSha256` and 100 verified default `tracks` with IDs and hashes. Use a conditional write. Dispatch the production workflow for the same main revision with no code changes. A new merge or a different active run invalidates that approval. Clear the approval after the attempt, including on failure.
 
 The journal carries the immutable default manifest pointer, private library policy, API package and both worker bindings. A failed probe restores all previous versions. A conflict retains the lock. Check the successful receipt and both accounts before announcing availability. Keep the listener probe account free of uploads. A later regression requires a reviewed recovery to the last verified private versions. Never retire the current signer or reenable shared personal access.
+
+## Conflicting hosted player changes
+
+When exact reconciliation fails for a player source module, compare all
+three private build inputs before proceeding. A trusted operator may store a
+reviewed UTF-8 replacement in the private artifact bucket at the exact key
+computed by `build.review_key`. Include the module path as `key`, SHA-256
+values for `original`, `hosted` and `updated`, the reviewed `replacement`
+and its `sha256`. Require a conditional create and verify the whole build
+before promotion. GitHub cannot supply or write these objects. A missing
+resolution, changed input or invalid digest stops the deployment. This
+mechanism does not cover credentials, configuration, login or backend code.

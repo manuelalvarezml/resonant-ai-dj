@@ -53,7 +53,7 @@ def prepare(cloud, before, event):
 
         with ThreadPoolExecutor(max_workers=6) as pool:
             files = dict(pool.map(load, before["assets"]))
-        ident, hashes = build.app(files, delta["web"], event["sha"])
+        ident, hashes = build.app(files, delta["web"], event["sha"], lambda k: cloud.read(k)[0])
         after.update(app=ident, assets=hashes)
         if "src/profile-model.js" in delta["web"]:
             profile = files["src/profile-model.js"]

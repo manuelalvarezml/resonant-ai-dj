@@ -89,3 +89,27 @@ class Catalog(unittest.TestCase):
     def test_worker_helper_in_both_images(self):
         delta = build.changes({}, {"deploy/serverless/runtime/catalogs.py": b"pass"})
         self.assertEqual(delta["worker"]["runtime/catalogs.py"], delta["mix"]["catalogs.py"])
+
+    def test_private_resolution_is_scoped_to_all_input_bytes(self):
+        key = "src/player.js"
+        inputs = (b"deployed", b"base", b"proposed")
+        path = build.review_key(key, *inputs)
+        doc = dict(key=key, hosted=sha(inputs[0]), original=sha(inputs[1]), updated=sha(inputs[2]),
+                   replacement="both", sha256=sha(b"both"))
+
+        def read(name):
+            self.assertEqual(path, name)
+            return encode(doc)
+        self.assertEqual(build.resolved(key, *inputs, read), b"both")
+        with self.assertRaises(ValueError):
+            build.resolved(key, *inputs, None)
+        for index in range(3):
+            changed = list(inputs)
+            changed[index] += b"!"
+            with self.assertRaises(ValueError):
+                build.resolved(key, *changed, lambda name: encode(doc))
+        doc["replacement"] = "tampered"
+        with self.assertRaises(ValueError):
+            build.resolved(key, *inputs, read)
+        with self.assertRaises(ValueError):
+            build.resolved("config.json", *inputs, read)
