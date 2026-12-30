@@ -95,3 +95,48 @@ def test_serialized_key_intervals_remain_compatible_after_json_roundtrip():
     assert bridge.compatible(a)
     a['values']['key_intervals'][0][1]=float('nan')
     assert not bridge.compatible(a)
+
+
+def test_verified_mixed_runtime_preserves_identity_and_subset():
+    a, b = source(), source('two', .3)
+    a['sha256'], b['sha256'] = 'a' * 64, 'b' * 64
+    stage = 'instrument_passt'
+    trusted = {key: s.identity(key) for key in s.LABELS}
+    other = stage + '-v1:' + 'f' * 64
+    b['features']['algorithms'][-1]['values']['model_id'] = other
+    trusted[stage] = {a['sha256']: s.identity(stage), b['sha256']: other}
+    local, _ = catalog_from_features([a, b], estimator_profile='quality')
+    assert all('openmic:banjo' not in t.preference_scores for t in local.tracks)
+    for items in ([a, b], [b], [b, a]):
+        cat, _ = catalog_from_features(items, estimator_profile='quality',
+                                       published_specialist_identities=trusted)
+        for row, track in zip(items, cat.tracks):
+            evidence = track.preference_scores['openmic:banjo']
+            assert evidence.source == trusted[stage][row['sha256']] + '/' + s.POLICY
+            assert evidence.value == (.7 if row is a else .3)
+
+
+@pytest.mark.parametrize('fault', ['missing', 'malformed', 'swapped', 'wrong_feature', 'blank'])
+def test_verified_bindings_fail_closed_for_the_entire_axis(fault):
+    a, b = source(), source('two')
+    a['sha256'], b['sha256'] = 'a' * 64, 'b' * 64
+    trusted = {key: s.identity(key) for key in s.LABELS}
+    stage = 'instrument_passt'
+    trusted[stage] = {x['sha256']: s.identity(stage) for x in [a, b]}
+    if fault == 'missing':
+        del trusted[stage][b['sha256']]
+    elif fault == 'malformed':
+        b['sha256'] = 'bad'
+        trusted[stage]['bad'] = s.identity(stage)
+    elif fault == 'swapped':
+        trusted[stage][b['sha256']] = s.identity('vocal_musicnn')
+    elif fault == 'wrong_feature':
+        b['features']['sha256'] = a['sha256']
+    else:
+        b['features']['algorithms'][-1]['values']['model_id'] = ''
+        trusted[stage][b['sha256']] = ''
+    cat, _ = catalog_from_features([a, b], estimator_profile='quality',
+                                   published_specialist_identities=trusted)
+    assert all('openmic:banjo' not in t.preference_scores for t in cat.tracks)
+    assert all(t.preference_scores['vocals:vocal'].source.startswith('vocal_musicnn-')
+               for t in cat.tracks)
