@@ -97,3 +97,51 @@ test('same-account matches are free, repeated paths retain both memberships',asy
  assert.equal(ctrl.heldMicros,0);
 });
 export {setup,owner,file,part};
+
+import {collectionAcceptance} from '../accept.mjs';
+function accepting(){
+ const h=setup(collectionAcceptance({manifest:async(key,raw,sha256)=>({key,sha256,versionId:'m'})}));
+ h.prepared=async()=>{
+  await h.post('part',part);await h.post('complete',part);
+  const prep=h.rows.get('PREP#'+owner+'#'+h.id+'#'+file.sha256);
+  const key='accepted/'+owner+'/'+h.id+'/'+file.sha256+'.mp3';
+  Object.assign(prep,{status:'ready',result:{...file,sourceKey:key,originalKey:key,versionId:'v',originalVersionId:'v'}});
+ };
+ return h;
+}
+test('acceptance publishes a single playable revision and one outbox even after a lost response',async()=>{
+ const h=accepting();
+ await h.begin([file,{...file,name:'Other.mp3',sha256:'b'.repeat(64)}]);
+ await h.prepared();
+ await assert.rejects(h.post('accept'),{status:409});
+ assert.equal(h.rows.has('LIBRARY#'+owner),false);
+ await h.post('skip',{sha256:'b'.repeat(64)});
+ const results=await Promise.all([h.post('accept'),h.post('accept')]);
+ assert.ok(results.every(r=>r.draft.state==='accepted'));
+ assert.equal((await h.post('cancel')).draft.state,'accepted');
+ assert.equal(h.rows.get('LIBRARY#'+owner).tracks[0].status,'analyzing');
+ assert.equal(h.rows.get('LIBRARY#'+owner).used.tracks,1);
+ assert.equal(h.rows.get('ANALYSIS#'+owner+'#'+h.id).job.tracks.length,1);
+ assert.equal([...h.rows.keys()].filter(k=>k.startsWith('ANALYSIS#QUEUE')).length,1);
+});
+test('cancel wins a race with final confirmation, later preparation cannot publish',async()=>{
+ const h=accepting();await h.begin();await h.prepared();
+ const [cancel,late]=await Promise.all([h.post('cancel'),h.post('accept')]);
+ assert.equal(cancel.draft.state,'cancelled');assert.equal(late.draft.state,'cancelled');
+ assert.equal(h.rows.has('LIBRARY#'+owner),false);
+ assert.equal(h.ctrl.heldMicros,0);
+});
+test('cancel 30 out of 100, abandon physical transfers, release all capacity',async()=>{
+ const h=accepting();await h.post('begin');
+ const files=Array.from({length:100},(_,n)=>({...file,sha256:n.toString(16).padStart(64,'0')}));
+ for(let i=0;i<100;i+=20)await h.post('append',{files:files.slice(i,i+20)});
+ await h.post('seal');
+ for(const f of files.slice(0,30)){
+  await h.post('part',{...part,sha256:f.sha256});
+  await h.post('complete',{sha256:f.sha256});
+ }
+ await h.post('cancel');
+ assert.equal(h.rows.has('LIBRARY#'+owner),false);
+ assert.equal(h.ctrl.heldMicros,0);
+ assert.equal(h.calls.filter(x=>x==='abort').length,30);
+});

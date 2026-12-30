@@ -1,3 +1,4 @@
+import {collectionAcceptance} from './accept.mjs';
 import {uploads} from './uploads.mjs';
 import {land,submission,authenticated,milestones,profileSignals} from './funnel.mjs';
 import {createMixJobs} from './mixes.mjs';
@@ -42,7 +43,7 @@ export function createHandler({db,objects,uploadStore,dispatch,dispatchMix,secre
  }
  const allowedOrigins=new Set([config.origin,...(config.additionalOrigins??[])]);
  const accounts=createAccounts(db,now);
- const upload=uploads({db,store:uploadStore,now});
+ const upload=uploads({db,store:uploadStore,now,accept:collectionAcceptance(uploadStore)});
  const cookieValue=(event,headers,name)=>(event.cookies??[headers.cookie??'']).join(';').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1);
  async function sessionFor(user,origin,values){
   const token=randomBytes(32).toString('base64url'),csrf=randomBytes(32).toString('base64url'),expires=now()+30*86400;

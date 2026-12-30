@@ -11,7 +11,7 @@ const root=path.resolve(__dirname,'../..');
   page.setDefaultTimeout(6000);
   const errors=[],requests=[];
   page.on('pageerror',e=>errors.push(e.message));
-  let owner=true;
+  let owner=true,enabled=false;
   const scoped=(id,key)=>{
    const releaseId=key.repeat(64),basePath=id==='personal'?'/library/':'/library/catalogs/'+releaseId+'/';
    return {id,releaseId,trackCount:1,basePath,manifestPath:basePath+'current.json',mediaPath:id==='personal'?'/media/':basePath+'media/'};
@@ -27,6 +27,7 @@ const root=path.resolve(__dirname,'../..');
    const scope=req.headers()['x-resonant-library'];
    requests.push({p,scope});
    if(p==='/api/session')return route.fulfill({json:{user:{id:owner?'owner':'guest',role:owner?'owner':'listener'},libraryAccess:true,libraryId:'default',libraries,csrf:'test',expiresAt:Date.now()+86400000}});
+   if(p==='/api/uploads')return route.fulfill({json:{enabled}});
    if(p==='/api/events')return route.fulfill({json:{}});
    if(p==='/api/profile'){
     if(!libraries.some(row=>row.id===scope))errors.push('Invalid profile scope');
@@ -45,6 +46,10 @@ const root=path.resolve(__dirname,'../..');
   const picker=page.getByRole('combobox',{name:'Music library'});
   await page.getByRole('button',{name:'Play default track',exact:true}).waitFor();
   assert.equal(await picker.inputValue(),'default');
+  assert.equal(await page.locator('#add-music').isVisible(),false);
+  enabled=true;
+  await page.reload();
+  await page.locator('#add-music').waitFor();
   for(const width of [320,390,700,768,1024,1440]){
    await page.setViewportSize({width,height:844});
    const layout=await page.evaluate(()=>{
