@@ -57,9 +57,33 @@ def reconcile(hosted, original, updated):
     return b"".join(out + live[offset:])
 
 
-def app(files, delta, commit):
+def review_key(key, hosted, original, updated):
+    # Only a trusted operator can install resolutions. Pin *all* three
+    # versions, including the previous verified hosted bytes.
+    require(key.startswith("src/") and key.endswith((".js", ".css")) and
+            all(isinstance(v, bytes) for v in (hosted, original, updated)), "Unsupported resolution")
+    digests = [sha(raw) for raw in (hosted, original, updated)]
+    return "production/reviewed/" + sha(encode([key, *digests])) + ".json"
+
+
+def resolved(key, hosted, original, updated, read):
+    try:
+        return reconcile(hosted, original, updated)
+    except ValueError:
+        if not read:
+            raise
+    record = json.loads(read(review_key(key, hosted, original, updated)))
+    require(record["key"] == key and record["hosted"] == sha(hosted) and
+            record["original"] == sha(original) and record["updated"] == sha(updated),
+            "Resolution does not match all input versions")
+    raw = record["replacement"].encode("utf-8")
+    require(0 < len(raw) <= 1024**2 and sha(raw) == record["sha256"], "Invalid private resolution")
+    return raw
+
+
+def app(files, delta, commit, read=None):
     for key, pair in delta.items():
-        raw = reconcile(files.get(key), *pair)
+        raw = resolved(key, files.get(key), *pair, read)
         if raw is None:
             files.pop(key, None)
         else:
