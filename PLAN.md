@@ -1,5 +1,9 @@
 # DJ Collection Analyzer & Set Builder — Product Plan
 
+## 2026-12-30 — Private hosted library
+
+Keep the hosted personal catalog restricted until a separately authorized demo catalog and scoped permissions pass isolation tests.
+
 ## 2026-12-30 — DJ tempo dynamics
 
 [Beat matching and smooth tempo changes](docs/TEMPO_DYNAMICS.md) take priority over playlist order for new DJ mixes. Review the tradeoff between aligned phrases and excerpt length by ear. Storytelling remains deferred.

@@ -2,9 +2,11 @@
 
 [Open Resonant](https://resonant.lat) · [Project overview](https://manuelalvarez.cc/project-resonant) · [Manuel Alvarez](https://manuelalvarez.cc/)
 
-Describe the music you want, find tracks in a shared library, and turn a playlist into a continuous DJ mix. Your playlists, search results, and listening history stay tied to your account.
+Describe the music you want, find tracks in your library, and turn a playlist into a continuous DJ mix. Your playlists, search results, and listening history stay tied to your account.
 
-## Try a mix
+The hosted catalog is currently private to its owner. Other accounts can sign in while a separate demo library is being prepared. Developers can still run the player locally with their own music.
+
+## Try a mix with library access
 
 1. Sign in with Google or email. In **PlaylistIQ**, try “Give me 10 deep house tracks that start mellow and build energy.”
 2. Select **Find tracks**. Listen to the matches, see why they fit, then choose **Save playlist** or **Create mix**.

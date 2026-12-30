@@ -18,6 +18,10 @@ export function signedCookies(origin,keyPairId,privateKey,expires){
  const signature=createSign('RSA-SHA1').update(policy).sign(privateKey);
  return [cookie('CloudFront-Policy',encode(policy)),cookie('CloudFront-Signature',encode(signature)),cookie('CloudFront-Key-Pair-Id',keyPairId)];
 }
+// The current hosted release contains the operator's personal library.
+// Read authorization from the stored account on every request, never the client.
+const libraryAccess=user=>user.role==='owner';
+const clearMedia=()=>['CloudFront-Policy','CloudFront-Signature','CloudFront-Key-Pair-Id'].map(name=>cookie(name,'',0));
 export function playlistRequest(body,member){
  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['prompt','tracks','clarifications','estimator_profile','releaseId','idempotencyKey'].includes(k))||typeof body.prompt!=='string'||!body.prompt.trim()||body.prompt.length>4000||!uuid.test(body.idempotencyKey??'')||!Array.isArray(body.tracks)||!body.tracks.length||body.tracks.length>member.size)fail(400,'Invalid playlist request.');
  const ids=new Set();const tracks=body.tracks.map(row=>{const saved=member.get(row?.id);if(!saved||row.sha256!==saved.sha256||ids.has(row.id))fail(400,'Invalid library selection.');ids.add(row.id);return{id:row.id,sha256:saved.sha256};});
@@ -34,7 +38,9 @@ export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,go
  async function sessionFor(user,origin,values){
   const token=randomBytes(32).toString('base64url'),csrf=randomBytes(32).toString('base64url'),expires=now()+30*86400;
   await db.put({pk:'SESSION#'+sha(token),sk:'META',userId:user.id,authVersion:user.authVersion??0,csrf,expires,ttl:expires});
-  return response(200,{csrf,expiresAt:expires*1000,user:publicUser(user)},[cookie('__Host-resonant_session',token,30*86400),...signedCookies(origin,config.keyPairId,values.signingKey,now()+86400)]);
+  const allowed=libraryAccess(user);
+  const media=allowed?signedCookies(origin,config.keyPairId,values.signingKey,now()+86400):clearMedia();
+  return response(200,{csrf,expiresAt:expires*1000,user:publicUser(user),libraryAccess:allowed},[cookie('__Host-resonant_session',token,30*86400),...media]);
  }
  const response=(status,body,cookies)=>({statusCode:status,headers:{'content-type':'application/json','cache-control':'private,no-store','x-content-type-options':'nosniff'},...(cookies?{cookies}:{}),body:JSON.stringify(body)});
  async function googleIdentity(event,headers,body){
@@ -175,13 +181,16 @@ export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,go
    if(!mixManifest&&!path.startsWith('/api/session')&&!equal(headers['x-resonant-user'],user.id))fail(401,'Account changed. Sign in to continue.');
    const owner=user.id,profileMembers=new Set(members.keys()),profile=createProfileStore(db,profileMembers,'PROFILE#'+owner);
    if(method==='POST'&&!equal(headers['x-resonant-csrf'],session.csrf))fail(403,'Refresh the page before retrying.');
-   if(method==='GET'&&path==='/api/session')return response(200,{csrf:session.csrf,expiresAt:session.expires*1000,user:publicUser(user)});
+   if(method==='GET'&&path==='/api/session')return response(200,{csrf:session.csrf,expiresAt:session.expires*1000,user:publicUser(user),libraryAccess:libraryAccess(user)});
+   if(method==='POST'&&path==='/api/session/logout'){
+    await db.delete(session.pk);return response(200,{signedOut:true},[cookie('__Host-resonant_session','',0),...clearMedia()]);
+   }
+   // Deny legacy sessions before issuing new credentials or reading library data,
+   // including historical job results, profiles, manifests and download URLs.
+   if(!libraryAccess(user))return response(403,{error:'The current music library is private.'},clearMedia());
    if(method==='POST'&&path==='/api/session/refresh'){
     const expires=now()+30*86400;await db.update({pk:session.pk,sk:'META'},'SET expires = :expiry, #ttl = :expiry','expires > :now',{'#ttl':'ttl'},{':expiry':expires,':now':now()});
     return response(200,{csrf:session.csrf,expiresAt:expires*1000,user:publicUser(user)},[cookie('__Host-resonant_session',raw,30*86400),...signedCookies(headers.origin,config.keyPairId,values.signingKey,now()+86400)]);
-   }
-   if(method==='POST'&&path==='/api/session/logout'){
-    await db.delete(session.pk);return response(200,{signedOut:true},['__Host-resonant_session','CloudFront-Policy','CloudFront-Signature','CloudFront-Key-Pair-Id'].map(n=>cookie(n,'',0)));
    }
    if(path==='/api/session/link-google'&&method==='POST'){
     // A failed provider challenge must not invalidate a valid app session.

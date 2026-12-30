@@ -95,8 +95,16 @@ async function run(task,progress){
  }
 }
 async function authenticate(method,body){
- await send(method,body);
+ const session=await send(method,body);
  try{localStorage.setItem('resonant:account-change',crypto.randomUUID());}catch{}
+ if(session.libraryAccess===false){
+  challenge=null;
+  clearInterval(timer);
+  $('#new-password').value=$('#password').value=$('#code').value='';
+  show(available?'start':'login');
+  status('Your account is ready. The current music library is private.');
+  return;
+ }
  location.replace('/index.html');
 }
 $('#resend').onclick=()=>void run(requestCode,'Sending a new code…');

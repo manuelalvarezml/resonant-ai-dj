@@ -1,5 +1,9 @@
 # Agent takeover — DJ Collection Set Builder
 
+## 2026-12-30 — Private hosted library
+
+The hosted catalog is owner-only. Read the private-library section of [the runbook](deploy/serverless/RUNBOOK.md) before any release. Retain the rotated signer, verify a denied listener and never roll back to shared credentials.
+
 ## 2026-12-30 — DJ tempo dynamics
 
 [Tempo dynamics](docs/TEMPO_DYNAMICS.md) keeps both decks steady during each overlap and permits gradual changes between them. Keep the rendered order, source versions, edit windows and deck clocks aligned. A GitHub merge alone does not publish the player or workers.
