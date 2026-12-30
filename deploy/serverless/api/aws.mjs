@@ -1,3 +1,4 @@
+import {uploadStore} from './upload-store.mjs';
 import {DynamoDBClient} from '@aws-sdk/client-dynamodb';
 import {DynamoDBDocumentClient,GetCommand,QueryCommand,PutCommand,UpdateCommand,DeleteCommand,TransactWriteCommand} from '@aws-sdk/lib-dynamodb';
 import {S3Client,GetObjectCommand,PutObjectCommand} from '@aws-sdk/client-s3';
@@ -33,7 +34,7 @@ export function awsDependencies(env){
  let cached,until=0;
  const names={originSecret:env.RESONANT_SECRET_PREFIX+'/origin',passwordHash:env.RESONANT_SECRET_PREFIX+'/password-hash',signingKey:env.RESONANT_SECRET_PREFIX+'/signing-key'};
  async function secrets(){if(Date.now()<until)return cached;const result=await ssm.send(new GetParametersCommand({Names:Object.values(names),WithDecryption:true}));if(result.InvalidParameters?.length)throw Error('Missing secret');const values=new Map(result.Parameters.map(p=>[p.Name,p.Value]));cached=Object.fromEntries(Object.entries(names).map(([key,name])=>[key,values.get(name)]));if(Object.values(cached).some(v=>typeof v!=='string'||!v))throw Error('Missing secret');until=Date.now()+60000;return cached;}
- return{db,objects,secrets,async dispatchMix(event){const result=await lambda.send(new InvokeCommand({FunctionName:env.RESONANT_MIX_ALIAS,InvocationType:'Event',Payload:Buffer.from(JSON.stringify(event))}));if(result.StatusCode!==202)throw Error('Mix dispatch not accepted');},async dispatch(event){const result=await lambda.send(new InvokeCommand({FunctionName:env.RESONANT_WORKER_ALIAS,InvocationType:'Event',Payload:Buffer.from(JSON.stringify(event))}));if(result.StatusCode!==202)throw Error('Dispatch not accepted');}};
+ return{db,objects,secrets,uploadStore:uploadStore(s3,lambda,env),async dispatchMix(event){const result=await lambda.send(new InvokeCommand({FunctionName:env.RESONANT_MIX_ALIAS,InvocationType:'Event',Payload:Buffer.from(JSON.stringify(event))}));if(result.StatusCode!==202)throw Error('Mix dispatch not accepted');},async dispatch(event){const result=await lambda.send(new InvokeCommand({FunctionName:env.RESONANT_WORKER_ALIAS,InvocationType:'Event',Payload:Buffer.from(JSON.stringify(event))}));if(result.StatusCode!==202)throw Error('Dispatch not accepted');}};
 }
 let handler;
 export async function main(event){
