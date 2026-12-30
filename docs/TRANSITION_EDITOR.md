@@ -1,4 +1,4 @@
-# Resonant 0.4.3 · Edit a transition
+# Resonant 0.6.1 · Edit a transition
 
 Open **DJ mixes**, expand **Edit transition** under the decks of a completed
 section mix and select the pair. **Play transition** starts with four seconds
@@ -48,6 +48,23 @@ New edits carry a server-derived root ID and their immediate parent ID. The
 player also follows parent links on older recordings. Titles never decide
 membership. A missing or expired version drops out of the menu. The menu
 disappears when one version remains.
+
+## Reusing a prompt
+
+Select the edit you want to revisit and choose **View prompt** beside the mix
+title. **Copy prompt** copies the text. **Tweak from Edit 3**, for example,
+opens the version that Edit 4 actually used, even when another branch has
+the same edit number. The editor selects the same transition and fills in
+the prompt. Change the wording and press **Apply edit** to try it. Opening
+a prompt or draft makes no render request. The existing versions stay intact.
+An equivalent engine request can reopen the cached result with its original
+wording. The unsent draft lasts only while this editor is open on the page.
+
+The button reads the prompt from the selected recording. It has the same
+seven-day lifetime. If the previous recording has expired or is playback
+only, the text can still be copied into another editor. The original mix has
+no transition prompt. Older edits only retained the input sent to the engine,
+which can differ from the text you typed. Those show **Saved engine prompt**.
 
 ## Using the numbers
 
@@ -130,7 +147,9 @@ A cached identical request returns the existing result.
 ## How the prompt reaches the engine
 
 The [API](../deploy/serverless/api/mixes.mjs) takes a parent ID, transition
-number, prompt, release and idempotency key through the existing mix route.
+number, resolved prompt, release and idempotency key through the existing mix
+route. Updated clients also send the unmodified textarea as `originalPrompt`.
+The worker and cache continue to use the resolved prompt.
 It verifies ownership and eligibility. It refuses client-supplied track lists,
 plans and paths for edits. Each accepted request gets its own job. The
 [worker](../deploy/serverless/mix/worker.py) claims it once, rechecks the
@@ -145,7 +164,11 @@ combinations, ambiguity and unsupported decisions. Only the prompt, transition
 ordinal, section labels and current controls are sent. Audio and account
 details stay out of the request. The prompt is stored on the private job
 under the usual expiry. The model request sets `store` to false. The client
-receives a summary of the validated changes.
+receives a summary of the validated changes. Only an explicit authenticated
+`GET /api/mixes/{id}?view=prompt` returns the wording and whether it is original.
+This private, non-cacheable read requires an unexpired, completed edit belonging
+to the current account and library. The prompt stays out of listing, playback,
+status and timeline responses, browser storage, URL fragments and dispatch events.
 
 A direct function fits one worker and one versioned vocabulary. It avoids
 running a separate MCP service or making a discovery request for every edit.

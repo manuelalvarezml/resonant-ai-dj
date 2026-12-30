@@ -225,3 +225,42 @@ test('fresh mixes bypass fixed-tempo recordings but lost acknowledgements recove
  job.plan.segments.reverse();
  assert.equal((await h.service.status(job.id,'owner')).editable,true);
 });
+
+test('private edit wording survives normalization, cache hits and independent parent expiry',async()=>{
+ const h=await fixture(), originalPrompt='  Please blend\nfor eight bars 🎚  ';
+ for(const value of [false,{},null,'    ','a'.repeat(1001),'\ud811']){
+   await assert.rejects(h.service.submit({...h.edit,originalPrompt:value},'owner'),{status:400});
+ }
+ await assert.rejects(h.service.submit({...h.body(),originalPrompt},'owner'),{status:400});
+ await assert.rejects(h.service.editPrompt(h.row.id,'owner'),{status:404});
+ h.advance(60);
+ const job=await h.service.submit({...h.edit,originalPrompt},'owner');
+ await assert.rejects(h.service.editPrompt(job.id,'owner'),{status:404});
+ const child=complete(h,job.id);
+ assert.equal(child.prompt,h.edit.prompt.trim());
+ const saved=()=>h.service.editPrompt(job.id,'owner');
+ assert.deepEqual(await saved(),{prompt:originalPrompt,original:true});
+ await assert.rejects(h.service.editPrompt(job.id,'other'),{status:404});
+ h.rows.set('MIXCACHE#owner#'+child.requestHash,{jobId:job.id,ttl:child.ttl});
+ const cached=await h.service.submit({...h.edit,originalPrompt:'Equivalent request',idempotencyKey:randomUUID()},'owner');
+ assert.equal(cached.id,job.id);
+ assert.deepEqual(await saved(),{prompt:originalPrompt,original:true});
+ const projections=[job,cached,await h.service.status(job.id,'owner'),await h.service.list('owner'),
+   await h.service.playback(job.id,'owner',{signingKey:pair.privateKey}),h.sent];
+ assert.doesNotMatch(JSON.stringify(projections),/prompt|Please blend|Blend over/i);
+ h.advance(7*86400-60);
+ await assert.rejects(h.service.status(h.row.id,'owner'),{status:404});
+ assert.deepEqual(await saved(),{prompt:originalPrompt,original:true});
+ h.advance(60);
+ await assert.rejects(saved(),{status:404});
+});
+
+test('legacy edits identify the stored engine text and never fabricate lost wording',async()=>{
+ const h=await fixture(), job=await h.service.submit(h.edit,'owner');
+ const child=complete(h,job.id);
+ assert.deepEqual(await h.service.editPrompt(job.id,'owner'),{prompt:h.edit.prompt.trim(),original:false});
+ for(const override of [{status:'failed'},{status:'cancelled'},{lab:true},{releaseId:'other'},{prompt:''}]){
+   h.rows.set('MIX#'+job.id,{...child,...override});
+   await assert.rejects(h.service.editPrompt(job.id,'owner'),{status:404});
+ }
+});

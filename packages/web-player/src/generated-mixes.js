@@ -3,6 +3,7 @@ import {editLabel, editing} from './edit-progress.js';
 import {auditionStart} from './mix-editor.js';
 import {mixTimeline, transitions} from './mix-timeline.js';
 import {timeLabel, versionGroups, versionName, versionOption, visibleVersion} from './mix-versions.js';
+import {mountPrompt} from './mix-prompt.js';
 import {mountDecks} from './mix-visualization.js';
 
 const terminal = new Set(['complete','failed','cancelled','expired']);
@@ -22,14 +23,16 @@ function overview(job) {
     ${details.length ? `<details><summary>Transition details and listening review</summary><ul>${details.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></details>` : order ? '' : '<p>Mix follows the playlist order.</p>'}`;
 }
 
-function mixRow(node, {player, tracks, request, refresh, report, edits, choose}) {
+function mixRow(node, {player, tracks, request, refresh, report, edits, choose, draft}) {
   let decks, job, closed = false;
   const $ = selector => node.querySelector(selector);
   node.className = 'created-mix';
   node.innerHTML = `<div class="mv-title"><h3 tabindex="-1"></h3>
     <label class="mv-version" hidden><b aria-hidden="true"></b>
       <select data-mix-version aria-label="Mix version"></select>
-    </label></div><div><p role="status"></p>
+    </label>
+    <button type="button" data-view-prompt aria-expanded="false" hidden>View prompt</button>
+    </div><div><p role="status"></p>
     <div class="mv-revision" hidden>
       <span></span><button type="button" data-hear-edit>Hear edit</button>
       <button type="button" data-compare aria-expanded="false">Compare versions</button>
@@ -41,8 +44,9 @@ function mixRow(node, {player, tracks, request, refresh, report, edits, choose})
     <button class="button primary" data-mix-play>Play mix</button>
     <button class="button secondary" data-mix-download>Download M4A</button>
     <button class="button secondary" data-mix-cancel>Cancel</button>
-    </div><div data-panels></div>`;
+    </div><div class="mv-prompt" hidden></div><div data-panels></div>`;
   const play = $('[data-mix-play]'), download = $('[data-mix-download]'), cancel = $('[data-mix-cancel]');
+  const prompt=mountPrompt($('.mv-prompt'),{toggle:$('[data-view-prompt]'),request,choose});
   const current = () => player.current?.mixId === job.id;
   function sync() {
     play.textContent = current() && player.wantPlay ? 'Pause mix' :
@@ -140,6 +144,7 @@ function mixRow(node, {player, tracks, request, refresh, report, edits, choose})
       $('.mv-version b').textContent=versionName(job);
     }
     choices=available;
+    prompt.update(job,choices);
     node.classList.toggle('mv-pending',!!active);
     const status = job.editNotice ?? (active ? 'Transition '+active.transition+' · '+editLabel(active) :
       job.parentId && job.status==='failed' ? 'Edit failed. The previous version is unchanged' :
@@ -171,8 +176,9 @@ function mixRow(node, {player, tracks, request, refresh, report, edits, choose})
       decks = null;
       $('[data-panels]').replaceChildren();
     } else if (!decks) {
-      decks = mountDecks($('[data-panels]'), {job, player, playAt, edit:edits?.start, overview:overview(job),
+      decks = mountDecks($('[data-panels]'), {job, player, playAt, edit:edits?.start, draft, overview:overview(job),
         load:async () => mixTimeline(await request('/api/mixes/'+job.id+'?view=timeline'),tracks)});
+      draft=null;
     } else decks.update(job);
   }
   return {update, node, focusVersion() { picker.focus({preventScroll:true}); }, reveal() {
@@ -180,12 +186,16 @@ function mixRow(node, {player, tracks, request, refresh, report, edits, choose})
     node.scrollIntoView({block:'start'});
   }, dispose() {
     closed = true;
+    prompt.dispose();
     player.removeEventListener('change',sync);
     decks?.dispose();
     node.remove();
   }};
 }
 
+// A direct link changes the hash and remounts the view. Hand a draft only
+// to the next mount of that parent in the same signed-in edit session.
+const linkedDrafts=new WeakMap();
 export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, initial, pending, focusId, edits}) {
   const rows = new Map();
   let closed = false, timer, revision = 0;
@@ -199,18 +209,27 @@ export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, 
   const error = root.querySelector('[data-mix-error]');
   function report(message) { error.textContent = message; }
   const selections=new Map();
+  let draft=linkedDrafts.get(edits);
+  linkedDrafts.delete(edits);
+  if (draft?.parentId!==mixId) draft=null;
   let history=[];
-  function choose(id) {
+  function choose(id,retry=null) {
     if (closed) return;
-    if (mixId) {
-      location.hash='mix/'+encodeURIComponent(id);
+    if (retry && (!edits || editing(edits.job))) {
+      report('Wait for the current edit to finish before trying another prompt.');
       return;
     }
     const group=versionGroups(history).find(g=>g.versions.some(j=>j.id===id));
     if (!group) { void refresh(); return; }
+    if (mixId) {
+      if (retry) linkedDrafts.set(edits,retry);
+      location.hash='mix/'+encodeURIComponent(id);
+      return;
+    }
+    draft=retry;
     selections.set(group.key,id);
     void refresh(history);
-    rows.get(id)?.focusVersion();
+    if (!retry) rows.get(id)?.focusVersion();
   }
   function show(job) {
     if (closed) return;
@@ -289,11 +308,15 @@ export function mountGeneratedMixes(root, {player, tracks, request, mixId=null, 
         rows.delete(id);
       }
       // The selected recording owns the decks, editor, playback and download
-      // actions. Never transfer loaded timing or a draft to another version.
+      // actions. Transfer only an explicit retry to its exact parent.
       visible.forEach(({job,versions},index)=>{
         if (!rows.has(job.id)) {
           const node=document.createElement('article');
-          rows.set(job.id,mixRow(node,{player,tracks,request,refresh,report,edits,choose}));
+          const retry=draft?.parentId===job.id ? draft : null;
+          rows.set(job.id,mixRow(node,{player,tracks,request,refresh,report,edits,choose,
+            draft:job.editable ? retry : null}));
+          if (retry && !job.editable) report('The previous version is no longer editable.');
+          if (retry) draft=null;
         }
         const row=rows.get(job.id);
         if (list.children[index]!==row.node) list.insertBefore(row.node,list.children[index]??null);

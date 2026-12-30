@@ -1,5 +1,11 @@
 # Agent takeover — DJ Collection Set Builder
 
+## 2026-12-30 — Resonant 0.6.1
+
+[Prompt history](docs/TRANSITION_EDITOR.md#reusing-a-prompt) restores the
+exact source version and transition on request. Keep the unmodified wording
+private and separate from the resolved worker input. Never submit on load.
+
 ## 2026-12-30 — Private hosted library
 
 The hosted catalog is owner-only. Read the private-library section of [the runbook](deploy/serverless/RUNBOOK.md) before any release. Retain the rotated signer, verify a denied listener and never roll back to shared credentials.

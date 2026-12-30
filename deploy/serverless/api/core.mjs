@@ -236,6 +236,8 @@ export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,go
    if(path==='/api/mixes'&&method==='GET')return response(200,await mixJobs.list(owner,event.queryStringParameters?.view==='lab'));
    const mixMatch=path?.match(/^\/api\/mixes\/([a-f0-9-]{36})(?:\/(cancel|playback|manifest))?$/);
    if(mixMatch){const [,id,action]=mixMatch;
+    if(method==='GET'&&!action&&event.queryStringParameters?.view==='prompt')
+     return response(200,await mixJobs.editPrompt(id,owner));
     if(method==='GET'&&!action)return response(200,await mixJobs.status(id,owner));
     if(method==='POST'&&action==='cancel')return response(200,await mixJobs.cancel(id,owner));
     if(method==='GET'&&action==='playback')return response(200,await mixJobs.playback(id,owner,values));

@@ -292,3 +292,28 @@ test('only the stored owner receives media access, including on existing session
  assert.equal(h.events.length,0);
  assert.equal((await h.handler(h.event('/api/session/logout','POST',{},h.cookie,h.csrf))).statusCode,200);
 });
+
+test('only a deliberate private prompt read discloses wording to the active owner',async()=>{
+ const h=await harness(),id=randomUUID(),path='/api/mixes/'+id;
+ const job={id,parentId:randomUUID(),transition:2,owner:'listener',releaseId:h.config.releaseId,
+   status:'complete',ttl:2000000040,originalPrompt:'My private text',prompt:'Resolved text',prefix:'private/path'};
+ h.db.rows.set('MIX#'+id,job);
+ const view=cookie=>h.handler({...h.event(path,'GET',null,cookie),queryStringParameters:{view:'prompt'}});
+ assert.equal((await view()).statusCode,401);
+ const standard=await h.handler(h.event(path,'GET',null,h.cookie));
+ assert.equal(standard.statusCode,200);
+ assert.doesNotMatch(standard.body,/prompt|private text|Resolved text/i);
+ const result=await view(h.cookie);
+ assert.equal(result.statusCode,200);
+ assert.equal(result.headers['cache-control'],'private,no-store');
+ assert.deepEqual(JSON.parse(result.body),{prompt:job.originalPrompt,original:true});
+ h.db.rows.get('USER#listener').role='listener';
+ assert.equal((await view(h.cookie)).statusCode,403);
+ h.db.rows.get('USER#listener').role='owner';
+ job.owner='other';
+ assert.equal((await view(h.cookie)).statusCode,404);
+ job.owner='listener';
+ h.advance(40);
+ assert.equal((await view(h.cookie)).statusCode,404);
+ assert.equal(h.events.length,0);
+});

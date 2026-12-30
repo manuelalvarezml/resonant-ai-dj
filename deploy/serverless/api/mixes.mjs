@@ -15,6 +15,7 @@ export function mixSignature(origin,prefix,keyPairId,key,expires){
  const policy=JSON.stringify({Statement:[{Resource:origin+'/'+prefix+'*',Condition:{DateLessThan:{'AWS:EpochTime':expires}}}]});
  return new URLSearchParams({Policy:encode(policy),Signature:encode(createSign('RSA-SHA1').update(policy).sign(key)),'Key-Pair-Id':keyPairId}).toString();
 }
+const validPrompt=value=>typeof value==='string' && value.length<=1000 && !!value.trim() && value.isWellFormed();
 // Only describe validated operations. Do not echo a private prompt or raw model response.
 function description(edit) {
  const changes=[];
@@ -88,14 +89,14 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
    if(body.releaseId!==config.releaseId)fail(409,'The library changed. Reload before creating a mix.');
    const editing=Object.hasOwn(body,'parentId');
    const lab=body.lab===true&&!editing;
-   const allowed=editing?['parentId','transition','prompt']:lab?['lab','trackIds','title']:['trackIds','title'];
+   const allowed=editing?['parentId','transition','prompt','originalPrompt']:lab?['lab','trackIds','title']:['trackIds','title'];
    if(Object.keys(body).some(k=>!['releaseId','idempotencyKey',...allowed].includes(k))||
       typeof body.idempotencyKey!=='string'||!uuid.test(body.idempotencyKey))fail(400,'Invalid mix request.');
    let requestHash,previousHash,legacyHash;
    if(editing){
     if(typeof body.parentId!=='string'||!uuid.test(body.parentId)||
        !Number.isInteger(body.transition)||body.transition<1||body.transition>9||
-       typeof body.prompt!=='string'||!body.prompt.trim()||body.prompt.length>1000||!body.prompt.isWellFormed())
+       !validPrompt(body.prompt)||(Object.hasOwn(body,'originalPrompt')&&!validPrompt(body.originalPrompt)))
      fail(400,'Choose a transition and describe your edit in up to 1000 characters.');
     const params=[config.releaseId,config.mixBuild,body.parentId,body.transition,body.prompt.trim()];
     requestHash=sha(JSON.stringify(['transition-edit-v1',...params]));
@@ -132,6 +133,9 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
     const baseTitle=parent.revision?parent.title.replace(/ · Edit [0-9]+$/,''):parent.title;
     inputs={
      parentId:parent.id,rootId:await rootFor(parent),transition:body.transition,prompt:body.prompt.trim(),trackIds:parent.trackIds,
+     // Preserve the user's wording independently of the resolved engine input.
+     // Equivalent engine requests still reuse the first immutable recording.
+     ...(body.originalPrompt!==undefined?{originalPrompt:body.originalPrompt}:{}),
      revision,title:baseTitle+' · Edit '+revision
     };
    }else inputs={...(lab?{lab:true}:{}),title:body.title.trim()||'DJ mix',trackIds:body.trackIds};
@@ -143,6 +147,15 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
    return send(job);
   },
   async list(owner,lab=false){const page=await db.profilePage((lab?'LABINDEX#':'MIXINDEX#')+owner,'','',false);const jobs=await Promise.all(page.items.map(async row=>{try{return publicJob(await get(row.id,owner));}catch(e){if(e.status===404)return null;throw e;}}));return {mixes:jobs.filter(Boolean)};},
+  async editPrompt(id,owner){
+   const j=await get(id,owner);
+   if(!j.parentId||j.lab||j.status!=='complete'||!(j.ttl>now())||j.releaseId!==config.releaseId)
+    fail(404,'Edit prompt unavailable.');
+   const original=validPrompt(j.originalPrompt);
+   const prompt=original?j.originalPrompt:j.prompt;
+   if(!validPrompt(prompt))fail(404,'Edit prompt unavailable.');
+   return {prompt,original};
+  },
   async status(id,owner){return publicJob(await get(id,owner));},
   async cancel(id,owner){const j=await get(id,owner);if(!terminal.has(j.status)){try{await db.update({pk:j.pk,sk:'META'},'SET #s = :cancel','#s = :old',{'#s':'status'},{':cancel':'cancelled',':old':j.status});}catch(e){if(!db.conditional(e))throw e;}}return publicJob(await get(id,owner));},
   async playback(id,owner,values){
