@@ -4,7 +4,11 @@ const validId=s=>typeof s==='string'&&/^[\w-]{1,128}$/.test(s);
 const fail=message=>{throw Object.assign(Error(message),{status:400});};
 export function validateProfileOperation(op,members){
  if(!op||!(typeof op.id==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(op.id))||!Number.isSafeInteger(op.at)||op.at<0)fail('Invalid save operation.');
- const track=id=>{if(!validId(id)||(members&&!members.has(id)&&id!=='mix-house-example'))fail('Unknown track.');};
+ const track=id=>{
+  // Only the service can add an owned recording to this library's listen set.
+  const recording=op.type==='listen'&&members?.has(id)&&/^mix:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id);
+  if(!recording&&(!validId(id)||(members&&!members.has(id))))fail('Unknown track.');
+ };
  if(op.type==='favorite'){track(op.trackId);if(typeof op.value!=='boolean')fail('Invalid love value.');}
  else if(op.type==='playlist'){
   if(!validId(op.playlistId)||!['create','rename','add','remove','order','delete'].includes(op.action))fail('Invalid playlist change.');

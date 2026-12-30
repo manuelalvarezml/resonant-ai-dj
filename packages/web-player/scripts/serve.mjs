@@ -18,7 +18,7 @@ const artworkService=createArtworkService({webEdition});
 const webData=webEdition?await buildWebLibrary():null;
 const webService=webData?createWebService(webData):null;
 const profileMembers=webData?new Set(webData.manifest.tracks.map(t=>t.id)):null;
-const profiles=webData?profileService(fileProfileStore(path.resolve(root,'../../output/web-profile/account.json'),profileMembers)):null;
+const profiles=webData?profileService(fileProfileStore(path.resolve(root,'../../output/web-profile/account.json'),new Set([...profileMembers,'mix-house-example']))):null;
 if(webData)console.log(`Web catalog: ${webData.manifest.tracks.length} fully analyzed MP3s`);
 const csp="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.ttf':'font/ttf','.txt':'text/plain; charset=utf-8'};

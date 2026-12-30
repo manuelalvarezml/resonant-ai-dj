@@ -127,7 +127,7 @@
           "Comment": "Sign-in navigation for expired document sessions",
           "Runtime": "cloudfront-js-2.0"
         },
-        "FunctionCode": "function handler(event) { var r=event.request; if(r.uri!=='/' && r.uri!=='/index.html') return r; var p=r.cookies['CloudFront-Policy']; var valid=false; try { var raw=p.value.replace(/-/g,'+').replace(/_/g,'=').replace(/~/g,'/'); var policy=JSON.parse(Buffer.from(raw,'base64').toString()); valid=policy.Statement[0].Condition.DateLessThan['AWS:EpochTime']>Date.now()/1000; } catch(e) {} if(!valid) return {statusCode:302,headers:{location:{value:'/login/index.html'},'cache-control':{value:'no-store'}}}; return r; }"
+        "FunctionCode": "function handler(event) {\n  var r = event.request;\n  if (r.uri !== '/' && r.uri !== '/index.html') return r;\n  // Navigation only. The API checks the session and CloudFront validates\n  // signed media separately. Library-scoped cookies never reach this path.\n  var session = r.cookies['__Host-resonant_session'];\n  if (session && /^[a-zA-Z0-9_-]{43}$/.test(session.value)) return r;\n  return {statusCode:302, headers:{location:{value:'/login/index.html'}, 'cache-control':{value:'no-store'}}};\n}"
       }
     },
     "Distribution": {

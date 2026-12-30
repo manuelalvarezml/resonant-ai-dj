@@ -38,3 +38,17 @@ test('long background progress is split without dropping listened seconds',async
 test('track details immediately shows five ranked characters and cosine values without provenance',()=>{const descriptors=Object.fromEntries(Array.from({length:8},(_,i)=>['d'+i,{label:'Character '+i,mean:i/10}]));const html=characterFeatures({features:{algorithms:[{algorithm_id:'semantic_audio',values:{descriptors}}]}});assert.equal((html.match(/<li>/g)||[]).length,5);assert.ok(html.indexOf('Character 7')<html.indexOf('Character 6'));assert.match(html,/0\.700/);assert.doesNotMatch(html,/<details|<summary|provenance|Character 0/);});
 test('preference summaries weight BPM and artists by actual listening time',()=>{const rows=[{kind:'track-stats',id:'a',seconds:60,starts:1,qualified:1,completed:0,skipped:0},{kind:'track-stats',id:'b',seconds:180,starts:1,qualified:1,completed:0,skipped:0}];const tracks=[100,140].map((bpm,i)=>({id:i?'b':'a',title:'Track'+i,artist:'Artist'+i,features:{algorithms:[{algorithm_id:'rhythm',values:{bpm}}]}}));const s=listeningSummary(rows,tracks);assert.equal(s.averageBpm,130);assert.equal(s.artists[0][0],'Artist1');assert.equal(s.unique,2);});
 test('UI edits after sync cannot mutate the saved baseline and disappear',async t=>{const{store}=await fixture(t);let visible;const client=new UserProfile({storage:memory(),onChange:p=>{visible=p;},request:async(url,options)=>Response.json(options.method==='POST'?await store.apply(JSON.parse(options.body).operations):await store.list())});t.after(()=>clearTimeout(client.timer));await client.sync();visible.playlists.push({id:'new-playlist',name:'New playlist',trackIds:['a']});client.savePreferences(visible);assert.equal(client.pending().length,1);await client.sync();assert.equal((await store.list()).items[0].name,'New playlist');});
+
+test('only a catalog with the example can record playback of it',()=>{
+ const listen=op({type:'listen',trackId:'mix-house-example',seconds:5});
+ assert.throws(()=>validateProfileOperation(listen,new Set(['a'])),/Unknown track/);
+ assert.equal(validateProfileOperation(listen,new Set(['mix-house-example'])),listen);
+});
+
+test('a rendered mix is listenable only with explicit ownership in this library',()=>{
+ const trackId='mix:'+randomUUID(),listen=op({type:'listen',trackId,seconds:5});
+ assert.throws(()=>validateProfileOperation(listen,new Set(['a'])),/Unknown track/);
+ assert.throws(()=>validateProfileOperation(listen),/Unknown track/);
+ assert.throws(()=>validateProfileOperation(op({type:'favorite',trackId,value:true}),new Set([trackId])),/Unknown track/);
+ assert.equal(validateProfileOperation(listen,new Set([trackId])),listen);
+});

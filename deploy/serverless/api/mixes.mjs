@@ -1,4 +1,5 @@
 import {createHash,createSign} from 'node:crypto';
+import {stateOwner,jobScope,ownsJob} from './libraries.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const terminal=new Set(['complete','failed','cancelled','expired']);
@@ -57,12 +58,20 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
   ...(j.status==='complete'&&Number.isFinite(j.editStart_s)?
       {editStart_s:j.editStart_s,editSummary:description(j.edit??{})}:{})
  });
+ function readable(j,id,owner){
+  if(!ownsJob(config,j,owner)||!(j.ttl>now()))return false;
+  if(!config.dualLibrary)return true;
+  // Never sign a prefix from another user's render or another attempt.
+  return j.id===id&&validTracks(j.trackIds)&&
+   (!j.prefix||(uuid.test(j.attempt)&&j.prefix==='mixes/'+owner+'/'+id+'/'+j.attempt+'/'));
+ }
  async function get(id,owner){
   if(typeof id!=='string'||!uuid.test(id))fail(404,'Mix not found.');
-  let j=await db.get('MIX#'+id);if(!j||j.owner!==owner||j.ttl<=now())fail(404,'Mix not found.');
+  let j=await db.get('MIX#'+id);if(!readable(j,id,owner))fail(404,'Mix not found.');
   if(!terminal.has(j.status)&&j.deadline<=now()){
    try{await db.update({pk:j.pk,sk:'META'},'SET #s = :expired','#s = :old',{'#s':'status'},{':expired':'expired',':old':j.status});}catch(e){if(!db.conditional(e))throw e;}
    j=await db.get(j.pk);
+   if(!readable(j,id,owner))fail(404,'Mix not found.');
   }
   return j;
  }
@@ -76,7 +85,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
      seen.add(current.id);
      const previous=await db.get('MIX#'+current.parentId);
      if(!previous)return current.parentId;
-     if(previous.owner!==parent.owner)fail(404,'Mix not found.');
+     if(!ownsJob(config,previous,parent.owner))fail(404,'Mix not found.');
      current=previous;
    }
    return current.rootId??current.id;
@@ -119,9 +128,10 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
      requestHash=sha(JSON.stringify(['tempo-dynamics-v1',legacyHash]));
     }
    }
-   const hex=sha(owner+'\n'+body.idempotencyKey).slice(0,32),id=`${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+   const partition=stateOwner(config,owner);
+   const hex=sha(partition+'\n'+body.idempotencyKey).slice(0,32),id=`${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
    const existing=await db.get('MIX#'+id);
-   if(existing){if(existing.owner!==owner||![requestHash,previousHash,legacyHash].filter(Boolean).includes(existing.requestHash))fail(409,'This request key belongs to different inputs.');return send(await get(id,owner));}
+   if(existing){if(!ownsJob(config,existing,owner)||![requestHash,previousHash,legacyHash].filter(Boolean).includes(existing.requestHash))fail(409,'This request key belongs to different inputs.');return send(await get(id,owner));}
    const cached=await db.get('MIXCACHE#'+owner+'#'+requestHash);
    if(cached?.ttl>now()){const j=await get(cached.jobId,owner);if(j.status==='complete')return publicJob(j);}
    let inputs;
@@ -139,14 +149,14 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
      revision,title:baseTitle+' · Edit '+revision
     };
    }else inputs={...(lab?{lab:true}:{}),title:body.title.trim()||'DJ mix',trackIds:body.trackIds};
-   const stamp=now(),job={pk:'MIX#'+id,sk:'META',id,owner,...inputs,releaseId:config.releaseId,requestHash,status:'dispatching',created:stamp,deadline:stamp+900,ttl:stamp+7*86400};
+   const stamp=now(),job={pk:'MIX#'+id,sk:'META',id,owner,...jobScope(config),...inputs,releaseId:config.releaseId,requestHash,status:'dispatching',created:stamp,deadline:stamp+900,ttl:stamp+7*86400};
    const slot=await db.get('MIXSLOT');if(slot?.deadline>stamp){const old=await db.get('MIX#'+slot.jobId);if(old&&!terminal.has(old.status))fail(429,'A mix is rendering. Try again when it finishes.');}
    const day=new Date(stamp*1000).toISOString().slice(0,10);
-   const ops=[{Put:{Item:job,ConditionExpression:'attribute_not_exists(pk)'}},{Put:{Item:{pk:(lab?'LABINDEX#':'MIXINDEX#')+owner,sk:String(stamp)+'#'+id,data:{id,created:stamp},ttl:job.ttl}}},{Update:{Key:{pk:'MIXSLOT',sk:'META'},UpdateExpression:'SET jobId = :id, deadline = :deadline',ConditionExpression:slot?'jobId = :old':'attribute_not_exists(jobId)',ExpressionAttributeValues:{':id':id,':deadline':job.deadline,...(slot?{':old':slot.jobId}:{})}}},...[[day,10,172800],[day.slice(0,7),100,5356800]].map(([period,limit,life])=>({Update:{Key:{pk:'MIXLIMIT#'+period,sk:'META'},UpdateExpression:'SET #n = if_not_exists(#n,:zero) + :one, #ttl = :ttl',ConditionExpression:'attribute_not_exists(#n) OR #n < :limit',ExpressionAttributeNames:{'#n':'count','#ttl':'ttl'},ExpressionAttributeValues:{':zero':0,':one':1,':ttl':stamp+life,':limit':limit}}}))];
-   try{await db.transact(ops);}catch(e){if(!db.conditional(e))throw e;const j=await db.get(job.pk);if(j?.requestHash===requestHash&&j.owner===owner)return send(j);fail(429,'The mix queue or render allowance is full. Try later.');}
+   const ops=[{Put:{Item:job,ConditionExpression:'attribute_not_exists(pk)'}},{Put:{Item:{pk:(lab?'LABINDEX#':'MIXINDEX#')+partition,sk:String(stamp)+'#'+id,data:{id,created:stamp},ttl:job.ttl}}},{Update:{Key:{pk:'MIXSLOT',sk:'META'},UpdateExpression:'SET jobId = :id, deadline = :deadline',ConditionExpression:slot?'jobId = :old':'attribute_not_exists(jobId)',ExpressionAttributeValues:{':id':id,':deadline':job.deadline,...(slot?{':old':slot.jobId}:{})}}},...[[day,10,172800],[day.slice(0,7),100,5356800]].map(([period,limit,life])=>({Update:{Key:{pk:'MIXLIMIT#'+period,sk:'META'},UpdateExpression:'SET #n = if_not_exists(#n,:zero) + :one, #ttl = :ttl',ConditionExpression:'attribute_not_exists(#n) OR #n < :limit',ExpressionAttributeNames:{'#n':'count','#ttl':'ttl'},ExpressionAttributeValues:{':zero':0,':one':1,':ttl':stamp+life,':limit':limit}}}))];
+   try{await db.transact(ops);}catch(e){if(!db.conditional(e))throw e;const j=await db.get(job.pk);if(j?.requestHash===requestHash&&readable(j,id,owner))return send(j);fail(429,'The mix queue or render allowance is full. Try later.');}
    return send(job);
   },
-  async list(owner,lab=false){const page=await db.profilePage((lab?'LABINDEX#':'MIXINDEX#')+owner,'','',false);const jobs=await Promise.all(page.items.map(async row=>{try{return publicJob(await get(row.id,owner));}catch(e){if(e.status===404)return null;throw e;}}));return {mixes:jobs.filter(Boolean)};},
+  async list(owner,lab=false){const page=await db.profilePage((lab?'LABINDEX#':'MIXINDEX#')+stateOwner(config,owner),'','',false);const jobs=await Promise.all(page.items.map(async row=>{try{return publicJob(await get(row.id,owner));}catch(e){if(e.status===404)return null;throw e;}}));return {mixes:jobs.filter(Boolean)};},
   async editPrompt(id,owner){
    const j=await get(id,owner);
    if(!j.parentId||j.lab||j.status!=='complete'||!(j.ttl>now())||j.releaseId!==config.releaseId)
@@ -166,7 +176,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
     return {...publicJob(j),expiresAt:expires*1000,
      previewUrls:j.previews.map((_,i)=>origin+'/'+j.prefix+'preview-'+i+'.m4a?'+signature)};
    }
-   return {...publicJob(j),manifestUrl:'/api/mixes/'+id+'/manifest',downloadUrl:j.status==='complete'?origin+'/'+j.prefix+'mix.m4a?'+signature:null,expiresAt:expires*1000};
+   return {...publicJob(j),manifestUrl:'/api/mixes/'+id+'/manifest'+(config.dualLibrary?'?libraryId='+config.libraryId:''),downloadUrl:j.status==='complete'?origin+'/'+j.prefix+'mix.m4a?'+signature:null,expiresAt:expires*1000};
   },
   async manifest(id,owner,values){
    const j=await get(id,owner);if(!['playable','verifying','complete'].includes(j.status)||!j.prefix)fail(409,'The mix is unavailable.');
