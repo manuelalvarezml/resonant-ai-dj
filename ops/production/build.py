@@ -31,6 +31,9 @@ def changes(old, new):
         require(service in result, "Runtime base needs a reviewed rebuild")
         require(service == "web" or name in new, "Unsafe removal from private runtime")
         result[service][key] = (old.get(name), new.get(name))
+        if service == "worker" and key == "runtime/catalogs.py":
+            require("deploy/serverless/mix/catalogs.py" not in new, "Conflicting catalog helper")
+            result["mix"]["catalogs.py"] = result[service][key]
     return result
 
 
@@ -74,10 +77,12 @@ def shell(html, ident):
     return result
 
 
-def api_package(raw, delta, source, profile):
+def api_package(raw, delta, source, profile, membership=None):
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         files = {name: z.read(name) for name in z.namelist() if not name.endswith("/")}
     require("membership.json" in files, "Missing membership")
+    if membership is not None:
+        files["membership.json"] = membership
     if "package-lock.json" in delta or "package.json" in delta:
         files = {k: v for k, v in files.items() if not k.startswith("node_modules/")}
         modules = {"node_modules/" + k[len(MODULES):]: v for k, v in source.items() if k.startswith(MODULES)}
@@ -106,7 +111,10 @@ def overlay(manifest, config, delta):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
         for key, (_, raw) in sorted(delta.items()):
-            compile(raw, key, "exec")
+            if key == "library-policy.json":
+                json.loads(raw)
+            else:
+                compile(raw, key, "exec")
             info = tarfile.TarInfo("opt/resonant/" + key)
             info.size = len(raw)
             tar.addfile(info, io.BytesIO(raw))

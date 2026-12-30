@@ -50,7 +50,8 @@ class Release(unittest.TestCase):
         self.cloud = Memory()
         self.event = dict(sha="a"*40, digest="b"*64, run="r10-1")
         self.old = dict(aliases=self.cloud.aliases.copy(), run="seed", pointers={})
-        self.new = dict(aliases=dict(api="28", worker="14", mix="13"), run="r10-1", pointers={})
+        self.new = dict(libraryPolicy={"mode":"default-personal", "defaultReleaseId":"a"*64,
+                        "probe":"c"*64, "manifestSha256":"b"*64}, release="e"*64, probe="d"*64, aliases=dict(api="28", worker="14", mix="13"), run="r10-1", pointers={})
         pending = {}
         for key in ("index.html", "library/current.json"):
             version = self.cloud.write(key, b"old")
@@ -71,6 +72,7 @@ class Release(unittest.TestCase):
             self.assertEqual(b"old", self.cloud.read(k)[0])
         self.assertIsNone(json.loads(self.cloud.read(controller.LOCK)[0]))
         self.assertEqual("seed", json.loads(self.cloud.read(controller.ACTIVE)[0])["run"])
+        self.assertNotIn("libraryPolicy", json.loads(self.cloud.read(controller.ACTIVE)[0]))
 
     def test_partial_write_and_idempotent_recovery(self):
         write = self.cloud.write
