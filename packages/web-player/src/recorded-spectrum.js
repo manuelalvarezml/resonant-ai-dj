@@ -14,10 +14,14 @@ export function recordedSpectrum(audio){
  let data=null,request=null,url='';const cache=new Map();
  async function load(){
   const source=audio.currentSrc||audio.src;if(!source||source===url)return;url=source;request?.abort();request=new AbortController();data=null;
-  const path=new URL(source,location.href).pathname,id=path.match(/(?:audio\/|media\/)([a-f0-9]{64})(?:\.mp3)?$/)?.[1]??(/mix/.test(path)?'mix-house-example':null);
+  const cloud=serverlessTransport();
+  if(cloud&&!cloud.legacy&&!cloud.manifest.spectra)return;
+  const path=new URL(source,location.href).pathname;
+  if(cloud?.library&&!path.startsWith(cloud.library.mediaPath))return;
+  const id=path.match(/(?:audio\/|media\/)([a-f0-9]{64})(?:\.mp3)?$/)?.[1]??(!cloud&&/mix/.test(path)?'mix-house-example':null);
   if(!id)return;if(cache.has(id)){data=cache.get(id);return;}
   const signal=request.signal;
-  try{const response=await fetch(serverlessTransport()?`/library/spectra/v1/${id}.json`:`/api/web/spectrum/${id}`,{signal,credentials:'same-origin'});if(!response.ok)throw Error('Spectrum unavailable');const value=decodeSpectrum(await response.json());if(signal.aborted)return;data=value;cache.set(id,value);if(cache.size>3)cache.delete(cache.keys().next().value);}catch(error){if(error.name!=='AbortError')console.warn('Display spectrum unavailable; native playback continues.');}
+  try{const response=await fetch(cloud?`${cloud.basePath}spectra/v1/${id}.json`:`/api/web/spectrum/${id}`,{signal,credentials:'same-origin'});if(!response.ok)throw Error('Spectrum unavailable');const value=decodeSpectrum(await response.json());if(signal.aborted)return;data=value;cache.set(id,value);if(cache.size>3)cache.delete(cache.keys().next().value);}catch(error){if(error.name!=='AbortError')console.warn('Display spectrum unavailable; native playback continues.');}
  }
  audio.addEventListener('loadstart',()=>void load());audio.addEventListener('loadedmetadata',()=>void load());
  return time=>spectrumAt(data,time);

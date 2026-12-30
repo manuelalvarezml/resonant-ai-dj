@@ -15,9 +15,10 @@ const banks = new WeakMap();
 async function loadSections(clips) {
   const transport = serverlessTransport();
   const path = transport?.manifest?.sectionsUrl;
-  if (!/^\/library\/sections\/[a-f0-9]{64}\.json$/.test(path)) return;
+  const prefix=transport?.basePath+'sections/';
+  if (typeof path!=='string'||!path.startsWith(prefix)||!/^[a-f0-9]{64}\.json$/.test(path.slice(prefix.length))) return;
   try {
-    if (!banks.has(transport)) banks.set(transport, transport.fetchJSON(path));
+    if (!banks.has(transport)) banks.set(transport, transport.libraryJSON(path));
     const bank = await banks.get(transport);
     if (bank.model !== 'harmonix-all') return;
     for (const clip of clips) {
@@ -132,7 +133,7 @@ function waveLane(node, index) {
       controller?.abort();
       controller=new AbortController();
       const {signal}=controller;
-      loadPeaks(clip.track.fileHash,!!serverlessTransport(),signal).then(result=>{
+      loadPeaks(clip.track.fileHash,serverlessTransport(),signal).then(result=>{
         if (signal.aborted) return;
         data=result??null;
         if (data) beats=beatMarkers(clip,data.gridOffset);

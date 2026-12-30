@@ -65,7 +65,7 @@ export async function submitPair(cloud, pair, send=request) {
   const trackIds=pair.map(t=>t.id);
   if (trackIds.length!==2 || trackIds[0]===trackIds[1]) throw Error('Choose two different tracks.');
   const releaseId=cloud.manifest.releaseId;
-  const key=['resonant:lab',cloud.user.id,releaseId,...trackIds].join(':');
+  const key=['resonant:lab',cloud.scope??cloud.user.id,releaseId,...trackIds].join(':');
   let saved;
   try { saved=JSON.parse(sessionStorage.getItem(key)); } catch {}
   const idempotencyKey=saved?.until>Date.now()?saved.idempotencyKey:crypto.randomUUID();

@@ -10,7 +10,7 @@ export async function request(path,body){
 }
 export async function createPlaylistMix(trackIds,title){
  if(trackIds.length<2||trackIds.length>10||new Set(trackIds).size!==trackIds.length)throw Error('Choose 2–10 different tracks.');
- const cloud=serverlessTransport(),key='resonant:mix-submit:'+ (cloud?.user?.id??'local');
+ const cloud=serverlessTransport(),key='resonant:mix-submit:'+ (cloud?.scope??cloud?.user?.id??'local');
  const fingerprint=JSON.stringify(trackIds);let saved;try{saved=JSON.parse(sessionStorage.getItem(key));}catch{}
  const idempotencyKey=saved?.fingerprint===fingerprint&&saved.until>Date.now()?saved.idempotencyKey:crypto.randomUUID();
  sessionStorage.setItem(key,JSON.stringify({fingerprint,idempotencyKey,until:Date.now()+900000}));
@@ -26,7 +26,7 @@ export async function submitMixEdit({parentId,transition,prompt,originalPrompt},
    throw Error('Choose a transition and describe the change in up to 1,000 characters.');
  const bytes=new TextEncoder().encode(JSON.stringify(body));
  const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');
- const key='resonant:edit:'+cloud.user.id+':'+digest;
+ const key='resonant:edit:'+(cloud.scope??cloud.user.id)+':'+digest;
  let saved;
  try{saved=JSON.parse(sessionStorage.getItem(key));}catch{}
  const idempotencyKey=saved?.until>Date.now()?saved.idempotencyKey:crypto.randomUUID();
@@ -49,7 +49,7 @@ export async function resolveCreatedMix(track,{position=0}={}){
    if(!url)throw Error('This preview is unavailable.');
    return {url,expiresAt:p.expiresAt,release:()=>{}};
  }
- const hls=new URL(p.manifestUrl,location.origin);if(hls.origin!==location.origin||hls.pathname!=='/api/mixes/'+track.mixId+'/manifest')throw Error('Invalid mix playback address.');
+ const hls=new URL(p.manifestUrl,location.origin);if((serverlessTransport()?.library&&hls.searchParams.get('libraryId')!==serverlessTransport().library.id)||hls.origin!==location.origin||hls.pathname!=='/api/mixes/'+track.mixId+'/manifest')throw Error('Invalid mix playback address.');
  let release=()=>{};
  return {url:hls.href,expiresAt:p.expiresAt,attach:async (audio,{signal}={})=>{
   signal?.throwIfAborted();
@@ -72,7 +72,7 @@ const progressBySession=new WeakMap();
 export function mountPlaylistMixes(root, options){
  const session=serverlessTransport();
  if(session && !progressBySession.has(session)){
-   const sessionKey='resonant:pending-edit:'+session.user.id+':'+session.manifest.releaseId;
+   const sessionKey='resonant:pending-edit:'+session.scope+':'+session.manifest.releaseId;
    progressBySession.set(session,editProgress({request,submit:submitMixEdit,sessionKey}));
  }
  return mountGeneratedMixes(root, {...options,request,edits:progressBySession.get(session)});
