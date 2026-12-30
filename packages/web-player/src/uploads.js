@@ -2,7 +2,7 @@ import {escapeHTML as esc} from './model.js';
 import {extensions,bytesLabel,describeFile,etaLabel,readyToAccept,sourceHash,totals,transferProgress,uniqueFiles} from './upload-model.js';
 import {UploadService} from './upload-service.js';
 
-const terminal=new Set(['complete','ready','failed','cancelled','paused','blocked']);
+const terminal=new Set(['complete','ready','failed','cancelled','paused','blocked','review']);
 const activeDraft=draft=>draft&&['draft','uploading'].includes(draft.state);
 const plural=n=>n===1?'track':'tracks';
 const button=(action,label,other='')=>`<button type="button" class="button secondary" data-upload="${action}" ${other}>${label}</button>`;
@@ -14,18 +14,39 @@ const picker=resume=>`<div class="upload-actions">
  <input type="file" id="upload-folder" multiple webkitdirectory hidden>
 </div>`;
 
+// Times are measured from the worker snapshot, not from the last poll.
+// Avoid a countdown to a promise when a heartbeat or forecast has expired.
+function estimate(range,seconds,age){
+ if(Array.isArray(range)&&range.length===2&&range.every(Number.isFinite)&&range[0]>=0&&range[1]>=range[0]){
+  const [low,high]=range.map(n=>Math.max(0,Math.ceil((n-age)/60)));
+  if(!high)return '';
+  if(!low||low===high)return low?etaLabel(high*60):'up to '+etaLabel(high*60);
+  if(high<60)return 'about '+low+'–'+high+' min';
+  return etaLabel(low*60)+' to '+etaLabel(high*60).replace(/^about /,'');
+ }
+ return Number.isFinite(seconds)&&seconds>age?etaLabel(seconds-age):'';
+}
+
+function forecast(row,now){
+ const age=now-row.updatedAt;
+ if(!Number.isFinite(row.updatedAt)||age>180||age< -60)return 'Updating estimate…';
+ const since=Math.max(0,age);
+ const ten=row.total>10&&row.ready<10?estimate(row.firstTenRange,row.firstTenSeconds,since):'';
+ const all=estimate(row.remainingRange,row.remainingSeconds,since);
+ if(!ten&&!all)return row.state==='queued'?'Waiting for an analysis slot.':row.state==='publishing'?'Making results available…':'Estimating time remaining…';
+ return [ten&&'First 10 in '+ten,all&&'All ready in '+all].filter(Boolean).join(' · ');
+}
+
 export function importSummary(row,now=Date.now()/1000){
  const ready=Number(row.ready)||0,total=Number(row.total)||0;
- const done=total>0&&ready===total;
+ const done=total>0&&ready===total&&row.state!=='publishing';
  const progress=total?` · ${ready} of ${total} ready`:'';
- const states={failed:'Needs attention',paused:'Paused',cancelled:'Cancelled',queued:'Queued',blocked:'Waiting for capacity'};
+ const states={failed:'Needs attention',review:'Needs review',paused:'Paused',cancelled:'Cancelled',queued:'Queued',blocked:'Waiting for capacity',publishing:'Publishing results'};
  const state=row.state==='complete'&&!total?'Organization updated':done?'Ready':states[row.state]??'Analyzing';
- const stale=!row.updatedAt||now-row.updatedAt>180;
- const eta=done||terminal.has(row.state)?'':stale?'Updating estimate…':
-   [total>10&&ready<10&&row.firstTenSeconds>0?'First 10 in '+etaLabel(row.firstTenSeconds):'',
-    row.remainingSeconds>0?'All ready in '+etaLabel(row.remainingSeconds):'Estimating time remaining…'].filter(Boolean).join(' · ');
- return `<li><strong>${state}${progress}</strong><progress value="${ready}" max="${Math.max(1,total)}"></progress>
- ${eta?`<span>${eta}</span>`:''}<small>Uploaded ${esc(date(row.uploadedAt)??'recently')}</small></li>`;
+ const eta=done||terminal.has(row.state)?'':forecast(row,now);
+ const detail=row.state==='review'?'Some tracks need review before PlaylistIQ and DJMix can use them.':eta;
+ return `<li><strong>${state}${progress}</strong>${total?`<progress aria-label="Tracks ready for PlaylistIQ and DJMix" value="${ready}" max="${total}"></progress>`:''}
+ ${detail?`<span>${detail}</span>`:''}<small>Uploaded ${esc(date(row.uploadedAt)??'recently')}</small></li>`;
 }
 
 function quota({limits,used}){
@@ -93,7 +114,8 @@ export function mountUploads({cloud,trigger,openDialog,notice,onCatalogChange}){
  }
  let root,activity='',task=null,draftId='',timer,revision=0,error='',rateStart,eta;
  const current=()=>activeDraft(status.draft)?status.draft:null;
- const pendingImports=()=>status.imports?.some(row=>!terminal.has(row.state)&&row.ready<row.total);
+ const activeImport=row=>!terminal.has(row.state)&&(row.ready<row.total||row.state==='publishing');
+ const pendingImports=()=>status.imports?.some(activeImport);
  const storageKey=id=>'resonant:account:v1:'+cloud.user.id+':upload:'+id;
  const forget=id=>{try{localStorage.removeItem(storageKey(id));}catch{}};
  const reset=()=>{
@@ -103,10 +125,13 @@ export function mountUploads({cloud,trigger,openDialog,notice,onCatalogChange}){
   const draft=current();
   trigger.hidden=!status.enabled&&!draft&&!activity;
   trigger.querySelector('span').textContent=activity||draft||pendingImports()?'Uploads':'Add music';
-  trigger.setAttribute('aria-label',trigger.querySelector('span').textContent);
+  const active=status.imports?.find(activeImport);
+  const label=trigger.querySelector('span').textContent;
+  trigger.title=active?label+' · '+active.ready+' of '+active.total+' ready · '+forecast(active,Date.now()/1000):label;
+  trigger.setAttribute('aria-label',trigger.title);
   if(document.querySelector('#library-source'))document.querySelector('#library-source').disabled=Boolean(task&&activity);
   if(!root?.isConnected||!root.closest('dialog').open)return;
-  const imports=status.imports??[];
+  const imports=[...(status.imports??[])].sort((a,b)=>Number(activeImport(b))-Number(activeImport(a)));
   const reviewing=!draft&&!activity&&selection.files.length;
   const oldForm=reviewing&&root.querySelector('form');
   if(oldForm){
@@ -124,7 +149,7 @@ export function mountUploads({cloud,trigger,openDialog,notice,onCatalogChange}){
    ${!activity&&draft?.state==='draft'?button('resume','Resume import'):''}
    ${activity==='Cancelling upload…'||activity==='Starting analysis…'?'':activity||draft?button('cancel',draftId||draft?'Cancel upload':'Cancel selection'):status.enabled?form(selection,status.groups):''}
    ${!activity&&draft&&error?button('refresh','Check progress'):''}
-   ${imports.length?`<h3>Recent imports</h3><ul class="upload-history">${imports.map(row=>importSummary(row)).join('')}</ul>`:''}`;
+   ${imports.length?`<h3>Recent imports</h3>${active?'<p class="muted">Play uploaded tracks in Personal now. PlaylistIQ and DJMix use ready tracks. Estimates change as analysis progresses.</p>':''}<ul class="upload-history" aria-live="polite">${imports.map(row=>importSummary(row)).join('')}</ul>`:''}`;
   const list=root.querySelector('.upload-files');
   if(list&&scroll)list.scrollTop=scroll;
   if(root.querySelector('#upload-folder')&&!('webkitdirectory' in root.querySelector('#upload-folder')))root.querySelector('[data-upload=folder]').hidden=true;

@@ -3,7 +3,7 @@ import os
 import time
 
 from . import artifacts as a
-from . import queue
+from . import queue, timing
 from .controller import funded
 
 
@@ -50,11 +50,16 @@ def acknowledge(db, s3, bucket, pool, row, slot, lease, track, t, now, error=Non
     if result:
         error = None
         if not receipt:
+            row["workerMs"] = row.get("workerMs", 0) + result[1]["metrics"]["wallMs"]
+            row["peakRssBytes"] = max(row.get("peakRssBytes", 0), result[1]["metrics"]["peakRssBytes"])
             pk, sk = ref_key(t)
             ref, evidence = result
             extra.append(db.put(dict(pk=pk, sk=sk, **ref, status=evidence["status"],
                                      metrics=evidence["metrics"], finishedAt=evidence["finishedAt"])))
     queue.finish(pool, row, slot, lease["token"], now, error=error)
+    if row["state"] == "running":
+        current = [row if r["pk"] == row["pk"] else r for r in db.jobs()]
+        timing.summarize(current, pool, now)
     db.commit(pool, row, extra=extra)
     return True
 

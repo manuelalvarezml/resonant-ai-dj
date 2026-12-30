@@ -1,18 +1,16 @@
 """Four account-fair leases. The durable queue is the acceptance transaction."""
-import math
 from collections import Counter
 from decimal import Decimal
 from uuid import uuid4
 
-from .artifacts import DRAIN, PLAYLIST, SHA, STAGES, UUID, require, task
+from . import timing
+from .artifacts import DRAIN, SHA, STAGES, UUID, require, task
 
 POINTERS = "ANALYSIS#QUEUE"
 POOL = "ANALYSIS#POOL"
 CONTROL = "UPLOAD#CONTROL"
-SLOTS = 4
+SLOTS = timing.SLOTS
 MAX_ATTEMPTS = 3
-# Mean stage seconds in the prior four-slot CPU run.
-SECONDS = dict(zip(STAGES, (.65, 5.15, 10, 4.19, 16.14, 15.25, 26.46, 2.87, 4.86, 21, 115, 139)))
 
 
 def validate_job(row):
@@ -40,18 +38,13 @@ def complete(row):
 def candidates(row, occupied):
     if row["state"] not in ("queued", "running"):
         return
-    # Advance the first ten in acceptance order. A long structure task can
-    # overlap the same track's ordered PlaylistIQ chain on a free slot.
-    for track in row["job"]["tracks"]:
+    for track, stage, _ in timing.chains(row):
         h = track["sha256"]
-        saved = row.get("completed", {}).get(h, [])
-        for chain in (PLAYLIST, ("allin1",)):
-            stage = next((s for s in chain if s not in saved), None)
-            if not stage or (row["job"]["owner"], h, stage) in occupied:
-                continue
-            if row.get("failures", {}).get(h, {}).get(stage, {}).get("attempts", 0) >= MAX_ATTEMPTS:
-                continue
-            yield track, stage
+        if (row["job"]["owner"], h, stage) in occupied:
+            continue
+        if row.get("failures", {}).get(h, {}).get(stage, {}).get("attempts", 0) >= MAX_ATTEMPTS:
+            continue
+        yield track, stage
 
 
 def eligible(control, now):
@@ -100,31 +93,8 @@ def current(pool, row, slot, token, now):
     return lease
 
 
-def progress(row, now, slots=None):
-    tracks = row["job"]["tracks"]
-    published = set(row.get("published", []))
-    remaining = []
-    for track in tracks:
-        h = track["sha256"]
-        if h in published:
-            continue
-        saved = row.get("completed", {}).get(h, [])
-        fraction = sum(SECONDS[s] for s in STAGES if s not in saved) / sum(SECONDS.values())
-        remaining.append((104.08 + 1.086 * track["durationMs"] / 1000) * fraction)
-    ready = len(published)
-
-    def estimate(count):
-        if not count:
-            return 0
-        if (not slots or row["state"] != "running" or row.get("failures")
-                or not sum(remaining[:count])):
-            return None
-        return math.ceil(max(sum(remaining[:count]) / slots, max(remaining[:count]) * .6) * 1.05)
-
-    row["progress"] = dict(ready=ready, total=len(tracks), state=row["state"], updatedAt=now,
-                           firstTenSeconds=estimate(max(0, min(10, len(tracks)) - ready)),
-                           remainingSeconds=estimate(len(remaining)))
-    return row["progress"]
+def progress(row, now):
+    return timing.record(row, now)
 
 
 def finish(pool, row, slot, token, now, *, error=None):
@@ -149,7 +119,7 @@ def finish(pool, row, slot, token, now, *, error=None):
         row["state"] = "publishing"
     elif not any(x["pk"] == row["pk"] for x in pool["leases"].values()) and not next(candidates(row, set()), None):
         row["state"] = "review"
-    progress(row, now, 1 + sum(x["pk"] == row["pk"] for x in pool["leases"].values()))
+    progress(row, now)
 
 
 class Ledger:
@@ -216,7 +186,7 @@ def claim(db, pool, slot, now):
     chosen = choose(pool, rows, slot, now)
     if chosen:
         row, lease, t, track = chosen
-        progress(row, now, sum(x["pk"] == row["pk"] for x in pool["leases"].values()))
+        timing.summarize(rows, pool, now)
         guard = dict(TableName=db.table, Key=db.encode(dict(pk=CONTROL, sk="META")),
                      ConditionExpression="#e=:yes AND #d=:yes AND expiry > :stop",
                      ExpressionAttributeNames={"#e": "enabled", "#d": "dispatch"},

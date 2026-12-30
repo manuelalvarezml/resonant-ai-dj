@@ -1,6 +1,7 @@
 """Minute-tick capacity controller. Finalize billing only after VM and disk absence."""
 from uuid import uuid4
 
+from . import timing
 from .artifacts import DRAIN, require
 from .queue import CONTROL, POOL, eligible, candidates
 
@@ -50,6 +51,7 @@ def reserve(previous, rows, control, now):
         pool["revision"] = previous["revision"]
     for row in selected:
         row["reservedMicros"] = 0
+    timing.summarize(selected, pool, now)
     return pool, selected, hold - covered
 
 
@@ -110,12 +112,25 @@ def tick(db, cloud, now):
         return "deleting"
     if pool["state"] == "running":
         healthy = instance and cloud.valid(instance, pool)
-        pending = any(next(candidates(row, set()), None) for row in db.jobs())
+        jobs = db.jobs()
+        pending = any(next(candidates(row, set()), None) for row in jobs)
         if healthy and not should_stop(pool, now, pending, funded(control, now)):
+            # Refresh queued owners and long, uninterrupted stage estimates.
+            stale = [r for r in jobs if r["state"] in ("running", "queued")
+                     and now - r.get("progress", {}).get("updatedAt", 0) >= 60]
+            if stale:
+                timing.summarize(jobs, pool, now)
+                for row in stale:
+                    db.commit(row)
             return "running"
-        pool.update(state="deleting", unhealthy=bool(not healthy or
-                    (pending and now - pool.get("heartbeatAt", pool["started"]) > 240)))
+        unhealthy = bool(not healthy or (pending and now - pool.get("heartbeatAt", pool["started"]) > 240))
+        pool.update(state="deleting", unhealthy=unhealthy)
         db.commit(pool)
+        # Persist retirement first. Concurrent status changes must never delay deletion.
+        for row in jobs:
+            if row["state"] in ("running", "queued"):
+                timing.record(row, now, reason="offline" if unhealthy else "paused")
+                db.commit(row)
         return "deleting"
     require(pool["state"] == "deleting")
     if instance or disk:
