@@ -9,11 +9,12 @@ Pull requests and pushes to main run synthetic checks. The trusted reporter runs
 3. Confirm three test messages, including the AWS simulated alarm, and check any alarms already active. Check the Actions report job and the monitor log group if delivery fails. Retain existing email until verified. Do not retry failed music jobs to test alerts.
 4. On a temporary PR add a failing synthetic assertion and fix it. Confirm failure and recovery in Slack. Close without merging the test change. A public repository can receive unsolicited PRs, so keep webhook access restricted to the trusted reporter.
 
-## Release only on explicit request
+## Production releases
 
-Use a clean checkout of merged main with the private release inputs available. Run `python3 ops/release.py` for read-only preflight. To release, supply the reviewed publisher executable and arguments after the script name. The publisher must implement the [release runbook](../deploy/serverless/RUNBOOK.md), validate private inputs and verify the live version against the selected build before updating the private active deployment receipt and exiting zero. There is no generic publisher for every component. Never rerun the one-time activation script.
-
-The wrapper backs up the receipt, checks for an updated receipt and probes the public site and API. On failure inspect the actual live versions and use the paired rollback procedure before retrying. If Slack alone fails, verify delivery separately without repeating a deployment.
+A checked PR merged to main automatically starts [Resonant production](production/README.md).
+The authoritative deployment receipt is now in the private AWS artifact bucket.
+The old local release wrapper and its receipt are historical. Do not run a parallel
+publisher or rerun the one-time activation script.
 
 ## Monitoring
 
