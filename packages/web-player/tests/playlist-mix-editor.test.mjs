@@ -98,7 +98,7 @@ test('failed acknowledgements can resume privately without repeating a request u
     if(before)Object.defineProperty(globalThis,'sessionStorage',before);
     else delete globalThis.sessionStorage;
   });
-  const input={parentId:'job',transition:2,prompt:'  Swap the bass after 4 bars.  '};
+  const input={parentId:'job',transition:2,prompt:'  Swap the bass after 4 bars.  ',originalPrompt:'  My wording\nfor this handoff.  '};
   async function send(path,body){
     assert.equal(path,'/api/mixes');
     calls.push(body);
@@ -109,7 +109,7 @@ test('failed acknowledgements can resume privately without repeating a request u
   await assert.rejects(submitMixEdit(input,cloud,send),/same prompt/);
   await assert.rejects(submitMixEdit({...input,transition:1},cloud,send),/same prompt/);
   assert.equal(store.size,2);
-  assert.ok(!JSON.stringify([...store]).includes('bass'));
+  assert.doesNotMatch(JSON.stringify([...store]),/bass|My wording/);
   assert.deepEqual(await submitMixEdit(input,cloud,send),{id:'child'});
   assert.equal(store.size,1);
   assert.equal(calls.length,3);

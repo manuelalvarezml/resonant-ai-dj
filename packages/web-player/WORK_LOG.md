@@ -1000,3 +1000,19 @@ Local checks passed for 233 player tests, 57 API tests, 35 operations tests and 
 ## 2026-12-30 — DJ tempo dynamics
 
 The owner requested beat matching and seamless tempo changes. The player follows the rendered order and reports unsynced transitions. All 237 player tests and 118 syntax checks passed. The offline Chrome preview checked nine transitions, 24 points inside tempo changes and widths of 1320, 768, 390 and 320 pixels. [Details and limits](../../docs/TEMPO_DYNAMICS.md).
+
+## 2026-12-30 — Reusing DJ edit prompts
+
+Resonant 0.6.1 adds **View prompt** beside the version menu. The player
+requests the wording only when opened. Copy works independently of parent
+availability. Tweak loads the exact parent by ID and preselects the transition
+in a one-time draft. Opening, revisiting or refreshing never submits a job.
+Older edits identify the available engine input. New requests preserve the
+original wording separately from the resolved request and its retry key.
+
+The web build, 240 player tests, 62 API tests and 40 operations tests passed.
+Chrome used intercepted requests at 1200, 768, 390 and 320 px. Checks covered
+same-number branches, selecting the original, restoring text and transition,
+copying, explicit submission, direct links, reload, source expiry, progress
+and cancellation. No existing job, model request or audio render was run.
+These are local checks. Physical device and production acceptance remain open.

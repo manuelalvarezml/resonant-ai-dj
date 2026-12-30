@@ -20,7 +20,7 @@ export async function createPlaylistMix(trackIds,title){
 
 // Retry a lost acknowledgement with the same request key. Only the digest
 // and opaque key survive a reload of this tab, never the prompt.
-export async function submitMixEdit({parentId,transition,prompt}, cloud=serverlessTransport(), send=request) {
+export async function submitMixEdit({parentId,transition,prompt,originalPrompt}, cloud=serverlessTransport(), send=request) {
  const body={parentId,transition,prompt:prompt.trim(),releaseId:cloud.manifest.releaseId};
  if(!body.prompt||body.prompt.length>1000||!Number.isInteger(transition)||transition<1||transition>9)
    throw Error('Choose a transition and describe the change in up to 1,000 characters.');
@@ -33,7 +33,8 @@ export async function submitMixEdit({parentId,transition,prompt}, cloud=serverle
  try{sessionStorage.setItem(key,JSON.stringify({idempotencyKey,until:Date.now()+86400000}));}catch{}
  let job;
  try {
-   job=await send('/api/mixes',{...body,idempotencyKey});
+   // The resolved request still owns the retry key. Never persist the text.
+   job=await send('/api/mixes',{...body,...(originalPrompt!==undefined?{originalPrompt}:{}),idempotencyKey});
  } catch(error) {
    if(!error.status||error.status>=500)throw Error('Could not confirm this edit. Check DJ mixes or send the same prompt again in this tab to reconnect.');
    throw error;

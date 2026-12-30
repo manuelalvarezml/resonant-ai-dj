@@ -101,7 +101,7 @@ export function techniques(left,right,automation) {
 }
 
 // The API selects one pair before interpreting the prompt. Resolve the same
-// one-based numbers the listener sees, without sending catalog names.
+// one-based numbers the listener sees, keeping catalog names out of the engine input.
 function promptTransition(text, selected, count) {
   const targets = new Set(Array.from(text.matchAll(/\btransition\s*#?\s*(\d+)\b/gi), m=>Number(m[1])));
   if (targets.size>1) throw Error('Edit one transition at a time.');
@@ -219,7 +219,7 @@ export function resolveEdit(text,selected,clips) {
 }
 
 
-export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
+export function mountEditor(root,{job,clips,joins,playAt,position,edit,draft}) {
   root.innerHTML = `<details class="mv-editor">
     <summary><strong>Edit transition</strong><span>Loops, cue points, blend length, bass and fade</span></summary>
     <form>
@@ -227,6 +227,7 @@ export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
         <strong></strong><span></span>
         <div class="mv-preview" aria-hidden="true"></div>
       </div>
+      <p class="mv-draft" hidden></p>
       <div class="mv-edit-target">
         <select aria-label="Transition to edit"></select>
         <button type="button" class="button secondary" data-audition>Play transition</button>
@@ -234,7 +235,7 @@ export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
       <div class="mv-edit-context"></div>
       <div class="mv-techniques" role="group" aria-label="Try a technique"></div>
       <label><span class="sr-only">Describe your transition edit</span>
-        <textarea rows="2" maxlength="1000" placeholder="Describe a change or choose a technique above…" required></textarea>
+        <textarea autocomplete="off" rows="2" maxlength="1000" placeholder="Describe a change or choose a technique above…" required></textarea>
       </label>
       <div role="status" aria-live="polite"></div>
       <div class="mv-edit-actions">
@@ -340,10 +341,22 @@ export function mountEditor(root,{job,clips,joins,playAt,position,edit}) {
     event.preventDefault();
     if (busy || send.disabled || !prompt.value.trim()) return;
     try {
-      await edit({parentId:job.id,...resolveEdit(prompt.value,Number(picker.value),clips)});
+      await edit({parentId:job.id,originalPrompt:prompt.value,...resolveEdit(prompt.value,Number(picker.value),clips)});
     } catch(error) { status.textContent=error.message; }
   };
-  select();
+  if (draft && draft.parentId===job.id && joins[draft.transition-1] && !job.pendingEdit) {
+    picker.value=String(draft.transition);
+    prompt.value=draft.prompt;
+    const note=$('.mv-draft');
+    note.textContent='Prompt from '+draft.from+' · Editing '+draft.base+'. Apply to save a separate version.';
+    note.hidden=false;
+    details.open=true;
+    select();
+    input();
+    prompt.focus({preventScroll:true});
+    prompt.setSelectionRange(prompt.value.length,prompt.value.length);
+    prompt.scrollIntoView({block:'center'});
+  } else select();
   return (active,notice)=>{
     if (!active && !busy) return;
     if (active && !busy) {

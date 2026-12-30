@@ -1,5 +1,11 @@
 # Web player takeover
 
+## 2026-12-30 — Edit prompts
+
+[Prompt history](../../docs/TRANSITION_EDITOR.md#reusing-a-prompt) uses a
+private read on demand and an in-memory draft tied to the source recording.
+Keep the version picker and direct links consistent.
+
 ## 2026-12-30 — DJ tempo dynamics
 
 Resonant 0.6.0 shares the [tempo curve](../../docs/TEMPO_DYNAMICS.md) across deck readouts, waveforms, beat markers, section seeks and loop visits. Keep old timelines readable.

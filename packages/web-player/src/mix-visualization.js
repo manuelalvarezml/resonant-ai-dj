@@ -377,7 +377,7 @@ function markOverlap(node, join, start, span) {
   }
 }
 
-export function mountVisualization(root, clips, {player, id, job, playAt, edit}) {
+export function mountVisualization(root, clips, {player, id, job, playAt, edit, draft}) {
   const joins = transitions(clips), duration = clips.at(-1).end;
   root.innerHTML = `<div class="mv" aria-live="off">
     <div class="mv-bar"><span></span><div class="mv-tools">
@@ -499,8 +499,11 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit})
       Array.from(numbers).forEach((label,i)=>label.classList.toggle('editing',i===index));
     }
     if (edit && job.status==='complete' && (job.editable || join) && joins.every(j=>j.automation)) {
-      if (!editor.firstChild) progress=mountEditor(editor,{job,clips,joins,playAt,edit,
-        position:()=>current()?player.audio.currentTime:preview});
+      if (!editor.firstChild) {
+        progress=mountEditor(editor,{job,clips,joins,playAt,edit,draft,
+          position:()=>current()?player.audio.currentTime:preview});
+        draft=null;
+      }
       progress(join ? pending : null,job.editNotice);
       if (join && !releasePreview) releasePreview=previewOverlap(editor.querySelector('.mv-preview'),clips,index,join);
     } else if (editor.firstChild) editor.replaceChildren();
@@ -529,7 +532,7 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit})
 
 // Load history rows as they approach the viewport. Hidden rows have no
 // animation loops, and navigation leaves the shared player running.
-export function mountDecks(root, {job, player, load, overview, playAt, edit, trackId='mix:'+job.id}) {
+export function mountDecks(root, {job, player, load, overview, playAt, edit, draft, trackId='mix:'+job.id}) {
   root.innerHTML = `<div data-visual></div><div class="mv-details">${overview}</div>`;
   const panel = root.querySelector('[data-visual]');
   panel.textContent='Loading decks…';
@@ -543,7 +546,8 @@ export function mountDecks(root, {job, player, load, overview, playAt, edit, tra
       if (!clips) throw Error();
       if (!closed) await loadSections(clips);
       if (closed) return;
-      view=mountVisualization(panel,clips,{player,id:trackId,job,playAt,edit});
+      view=mountVisualization(panel,clips,{player,id:trackId,job,playAt,edit,draft});
+      draft=null;
       view.visible(visible);
     } catch {
       if (!closed) {
@@ -562,6 +566,7 @@ export function mountDecks(root, {job, player, load, overview, playAt, edit, tra
     if (visible) void activate();
   });
   observer.observe(root);
+  if (draft) void activate();
   return {
     update(next) { job=next; view?.update(job); },
     position:()=>view?.position() ?? job.previewStart ?? 0,

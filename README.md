@@ -11,7 +11,7 @@ The hosted catalog is currently private to its owner. Other accounts can sign in
 1. Sign in with Google or email. In **PlaylistIQ**, try “Give me 10 deep house tracks that start mellow and build energy.”
 2. Select **Find tracks**. Listen to the matches, see why they fit, then choose **Save playlist** or **Create mix**.
 3. Open **DJ mixes** to listen while the mix renders. Select a section on either deck to jump to it once it’s ready. Download the finished mix as an M4A within seven days.
-4. Open **Edit transition** below the decks. Try “Loop the first 4 bars of the incoming track once.” Watch the selected transition while it renders. Use **Compare versions** to hear the [new handoff](docs/TRANSITION_EDITOR.md) and the previous version. Switch recordings from the menu beside the mix title.
+4. Open **Edit transition** below the decks. Try “Loop the first 4 bars of the incoming track once.” Watch the selected transition while it renders. Use **Compare versions** to hear the [new handoff](docs/TRANSITION_EDITOR.md) and the previous version. Switch recordings beside the mix title. Choose **View prompt** to [tweak an earlier edit](docs/TRANSITION_EDITOR.md#reusing-a-prompt).
 
 The mixer checks the beats at every transition and can [adjust tempo gradually](docs/TEMPO_DYNAMICS.md). It may reorder the mix for smoother transitions. Your saved playlist stays unchanged.
 
