@@ -1,5 +1,5 @@
 import {artworkThumbnail} from './artwork.js';
-import {escapeHTML as esc} from './model.js';
+import {canPlay,escapeHTML as esc} from './model.js';
 import {descriptorName} from './match-explanation.js';
 const pct=n=>Number.isFinite(n)?(n*100).toFixed(1):'—';
 const values=(t,id)=>t.features?.algorithms?.find(a=>a.algorithm_id===id&&a.status!=='failed')?.values??{};
@@ -9,7 +9,7 @@ export function trackFacts(track){
  return [Number.isFinite(bpm)?`${Math.round(bpm)} BPM`:'Tempo unavailable',key||'Key unavailable',character?(character[1].label??character[0].replaceAll('_',' ')):'Character unavailable'];
 }
 export function trackCardHTML(track){
- return `<button class="web-track-card" data-action="play-track" data-id="${esc(track.id)}" aria-label="Play ${esc(track.title)}" ${track.status!=='ready'?'disabled':''}>${artworkThumbnail(track)}<strong class="track-title">${esc(track.title)}</strong><span class="track-artist">${esc(track.artist)}</span><span class="web-track-facts"><span class="web-genres">${(track.features?.genres??[]).slice(0,3).map(g=>`<span>${esc(g.genre.replace('---',' / '))}</span>`).join('')}</span><span class="web-measures">${trackFacts(track).map(v=>`<span>${esc(v)}</span>`).join('')}</span></span></button>`;
+ return `<button class="web-track-card" data-action="play-track" data-id="${esc(track.id)}" aria-label="Play ${esc(track.title)}" ${!canPlay(track)?'disabled':''}>${artworkThumbnail(track)}<strong class="track-title">${esc(track.title)}</strong><span class="track-artist">${esc(track.artist)}</span>${track.status==='analyzing'?'<span class="web-track-facts"><span class="pending-analysis">Analyzing · Playable now</span></span>':`<span class="web-track-facts"><span class="web-genres">${(track.features?.genres??[]).slice(0,3).map(g=>`<span>${esc(g.genre.replace('---',' / '))}</span>`).join('')}</span><span class="web-measures">${trackFacts(track).map(v=>`<span>${esc(v)}</span>`).join('')}</span></span>`}</button>`;
 }
 export function upcomingQueue(player){return player.queue.slice(Math.max(0,player.index)).map((track,n)=>({track,index:Math.max(0,player.index)+n,current:Math.max(0,player.index)+n===player.index}));}
 export function queueHTML(player){return upcomingQueue(player).map(({track,index,current})=>`<div class="queue-item ${current?'active':''}"><button class="queue-track" data-action="queue-play" data-index="${index}" aria-label="${current?'Playing':'Play queued'} ${esc(track.title)}" ${current?'aria-current="true"':''}>${artworkThumbnail(track)}<span class="track-text"><strong>${esc(track.title)}</strong><span>${esc(track.artist)}</span></span></button></div>`).join('')||'<p class="muted">An empty queue. Very avant-garde.</p>';}

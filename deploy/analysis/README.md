@@ -69,3 +69,17 @@ leases, deletes the VM and checks both resources before settlement. Check
 through the deadline. Two consecutive unhealthy runs block replacement until
 the underlying failure and cleanup are reviewed. Do not release the hold or
 reset the pool while any resource or unconfirmed launch remains.
+
+## Engine publication
+
+Include `deploy/serverless/export_default.py`, the pinned
+`prompt_to_playlist` source package (including JSON vocabularies), and its
+Python 3.12 Linux Pydantic dependencies in the Lambda ZIP. The separate
+Publisher role reads immutable stage versions and writes private per-account
+catalogs. A minute tick reconciles completely verified tracks, up to eight
+per collection per pass. The library revision, ready statuses and job progress
+move together only after readback. Use the versioned keys in `engineHistory`
+when reopening prior jobs. Never deliver raw objects under `catalogs/` by
+CloudFront. The authenticated API reads the specific ready display object
+after checking its SHA-256. Only the mix role needs version-specific access to
+the new bucket's accepted MP3s and the `RESONANT_UPLOAD_BUCKET` variable.

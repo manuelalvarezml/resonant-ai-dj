@@ -60,7 +60,10 @@ def account(credential, owner, selected=None, personal_id=None):
                     and libraries["default"]["trackCount"] == 100 and "/" not in grants,
                     "Unexpected default access")
             if owner:
-                require(libraries["personal"]["releaseId"] == personal_id, "Wrong personal library")
+                personal = libraries["personal"]
+                require(personal["releaseId"] == personal_id or
+                        (personal.get("manifestPath") == "/api/personal" and personal["readyCount"] >= 187),
+                        "Wrong personal library")
             else:
                 require(personal_id not in {entry["releaseId"] for entry in auth["libraries"]},
                         "Owner catalog disclosed")
@@ -92,6 +95,10 @@ def verify(state, credentials):
     edit = None
     with account(credentials["owner"], True, selected, state["release"]) as session:
         request(media, session, head=True)
+        if selected:
+            legacy = json.loads(request("/library/current.json", session)[0])
+            require(legacy["releaseId"] == state["release"] and legacy["trackCount"] == 187,
+                    "Private catalog changed")
         files = {"app/releases/" + state["app"] + "/" + k: v for k, v in state["assets"].items()}
         files.update({k: v["sha"] for k, v in state["pointers"].items()})
 

@@ -22,13 +22,13 @@ export function overlay(previous,live){
  return [...map.values()];
 }
 
-export async function organize({owner,d,library,db,next,collection,uploadedAt,store}){
+export async function organize({owner,d,library,db,next,collection,uploadedAt,store,personalUserId}){
  const before=await db.get(versionKey(owner).pk);
  const previous=await importedFolders(store,library);
  const live=[];
  let cursor;
  do{
-  const page=await db.profilePage('PROFILE#'+owner,'state#playlist#',cursor,true);
+  const page=await db.profilePage('PROFILE#'+owner+(owner===personalUserId?'':'#personal'),'state#playlist#',cursor,true);
   live.push(...page.items);cursor=page.cursor;
  }while(cursor);
  const files=d.files.filter(v=>d.entries[v.sha256].status!=='skipped').map(v=>{

@@ -13,7 +13,18 @@ export const stagingKey=(owner,id,sha256)=>'staging/'+owner+'/'+id+'/'+sha256+'/
 export function uploadStore(s3,lambda,env){
  const Bucket=env.RESONANT_UPLOAD_BUCKET,FunctionName=env.RESONANT_PREPARE_ALIAS;
  if(!/^resonant-uploads-[a-z0-9-]+$/.test(Bucket)||!FunctionName)return null;
+ async function readJSON(Bucket,Key,checksum){
+  const obj=await s3.send(new GetObjectCommand({Bucket,Key}));
+  if(obj.ContentLength>5*1024**2){obj.Body.destroy();throw Error('Display object too large');}
+  const bytes=await obj.Body.transformToByteArray();
+  if(checksum&&createHash('sha256').update(bytes).digest('hex')!==checksum)throw Error('Display checksum mismatch');
+  return JSON.parse(Buffer.from(bytes).toString());
+ }
  return {
+  resultOrigin:'https://'+env.RESONANT_STATE_BUCKET+'.s3.us-east-2.amazonaws.com',
+  features:row=>readJSON(env.RESONANT_STATE_BUCKET,row.featuresKey,row.featuresSha256),
+  page:(release,n)=>readJSON(env.RESONANT_MEDIA_BUCKET,'library/releases/'+release+'/page-'+n+'.json'),
+  play:row=>getSignedUrl(s3,new GetObjectCommand({Bucket,Key:row.sourceKey,VersionId:row.versionId}),{expiresIn:1800}),
   origin:'https://'+Bucket+'.s3.us-east-2.amazonaws.com',
   async readManifest(ref,owner){
    if(!ref.key.startsWith('accepted/'+owner+'/')||!ref.key.endsWith('/manifests/'+ref.sha256+'.json')||!ref.versionId)

@@ -35,13 +35,16 @@ class Policy:
         return cls(personal, doc["defaultReleaseId"], doc["personalUserId"])
 
     def admits(self, release):
-        return release == self.personal or bool(self.default and release == self.default)
+        return release == self.personal or bool(self.default and isinstance(release, str) and SHA.fullmatch(release))
 
     def bind(self, job):
         release = job["releaseId"]
         if self.default and USER.fullmatch(job.get("owner") or ""):
             if release == self.default and job.get("libraryId") == "default":
                 return "default"
+            if (release not in (self.personal, self.default) and self.admits(release)
+                    and job.get("libraryId") == "personal"):
+                return "uploaded"
             if (release == self.personal and job["owner"] == self.owner
                     and job.get("libraryId", "personal") == "personal"):
                 return "personal"
@@ -108,3 +111,34 @@ def default_mix(client, bucket, release, cache="/tmp"):
             raise ValueError("Mix evidence source mismatch")
         result[h] = dict(row, bytes=audio[h], object_key=f"library/catalogs/{release}/media/{h}.mp3")
     return result
+
+
+def personal_engine(client, bucket, release, owner, engine, cache="/tmp"):
+    if (not SHA.fullmatch(release) or not USER.fullmatch(owner) or engine not in ("planner", "dj")):
+        raise ValueError("Invalid account binding")
+    base = "catalogs/" + release + "/"
+    index = _read(client, bucket, base + "index.json", release, 65536, cache)
+    if (index["schema"] != "resonant/personal-index/1" or index["libraryId"] != "personal"
+            or index["owner"] != owner or not 0 < len(index["audio"]) <= 100):
+        raise ValueError("Invalid personal engine index")
+    ref = index["engines"][engine]
+    if not SHA.fullmatch(ref["sha256"]) or not 0 < ref["bytes"] <= 32 * 1024**2:
+        raise ValueError("Invalid engine reference")
+    # Personal revisions change frequently. Never leave a sequence of private
+    # snapshots accumulating on a reused Lambda filesystem.
+    with tempfile.TemporaryDirectory(dir=cache) as temp:
+        rows = _read(client, bucket, base + engine + ".json", ref["sha256"], ref["bytes"], temp)
+    if len(rows) != len(index["audio"]) or {r["id"] for r in rows} != index["audio"].keys():
+        raise ValueError("Invalid private inventory")
+    for row in rows:
+        h = row["id"]
+        if not SHA.fullmatch(h) or row["sha256"] != h:
+            raise ValueError("Invalid track identity")
+        if engine == "dj":
+            parts = row["object_key"].split("/")
+            if (len(parts) != 4 or not USER.fullmatch(parts[2])
+                    or parts != ["accepted", owner, parts[2], h + ".mp3"]
+                    or index["audio"][h] != row["bytes"] or not row["sections"]
+                    or not row["version_id"] or row["version_id"] == "null"):
+                raise ValueError("Invalid private media binding")
+    return index, {r["id"]: r for r in rows}

@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 
 from .catalogs import Policy
 from .default_planner import DefaultPlanner
+from .personal_planner import PersonalPlanner
 from .state import Jobs, Objects, canonical
 from .encoder import WarmEncoder
 
@@ -99,6 +100,8 @@ class Worker:
                         self.objects.client, self.objects.bucket, self.policy.default,
                         self.snapshot.planner_settings, self.scratch)
                 snapshot = self.default_snapshot
+            elif binding == 'uploaded':
+                snapshot = PersonalPlanner(self.objects, job, self.policy, self.snapshot, self.scratch)
             request = self.objects.get_json('requests/' + job_id + '.json', 65536)
             if hashlib.sha256(canonical(request)).hexdigest() != job['requestSha256']:
                 raise ValueError('Stored request changed')
@@ -133,7 +136,7 @@ class Worker:
                 stage = 'audit'
                 self.objects.put_json('audits/' + job_id + '.json', {
                     'request': request, 'result': result,
-                    'libraryId': binding, 'releaseId': event['releaseId'],
+                    'libraryId': job.get('libraryId', 'personal'), 'releaseId': event['releaseId'],
                     'planner_snapshot_sha256': snapshot.snapshot_sha256,
                     'catalog': catalog.model_dump(mode='json', by_alias=True),
                     'vocabulary': vocabulary.model_dump(mode='json', by_alias=True)})

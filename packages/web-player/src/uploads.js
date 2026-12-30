@@ -79,10 +79,18 @@ export function draftPanel(draft,completed,failures,transferSeconds,blocked=fals
 
 // One active transfer per account. Only the server can confirm readiness.
 // A closed panel keeps transferring. A new browser reselects missing sources.
-export function mountUploads({cloud,trigger,openDialog,notice}){
+export function mountUploads({cloud,trigger,openDialog,notice,onCatalogChange}){
  const api=new UploadService(cloud);
  const sources=new Map(),completed=new Map();
  let status={},selection={files:[],warnings:[]},failures=new Set();
+ let previousImports='',retryCatalog=false;
+ async function publication(){
+  const fingerprint=JSON.stringify((status.imports??[]).map(r=>[r.id,r.ready,r.state]));
+  if(!onCatalogChange||(!retryCatalog&&fingerprint===previousImports))return;
+  if(!previousImports&&fingerprint==='[]'){previousImports=fingerprint;return;}
+  try{await onCatalogChange();previousImports=fingerprint;retryCatalog=false;}
+  catch{retryCatalog=true;}
+ }
  let root,activity='',task=null,draftId='',timer,revision=0,error='',rateStart,eta;
  const current=()=>activeDraft(status.draft)?status.draft:null;
  const pendingImports=()=>status.imports?.some(row=>!terminal.has(row.state)&&row.ready<row.total);
@@ -125,7 +133,7 @@ export function mountUploads({cloud,trigger,openDialog,notice}){
   clearTimeout(timer);
   if(task||selection.files.length&&!current())return;
   const watching=current()?.files.some(f=>f.status==='preparing')||error==='Could not refresh uploads. Trying again when connected.';
-  if(watching||pendingImports())timer=setTimeout(refresh,document.hidden?30000:watching?4000:15000);
+  if(watching||pendingImports()||retryCatalog)timer=setTimeout(refresh,document.hidden?30000:watching?4000:15000);
  }
  async function refresh(){
   if(task||selection.files.length&&!current())return;
@@ -139,6 +147,7 @@ export function mountUploads({cloud,trigger,openDialog,notice}){
    if(error==='Could not refresh uploads. Trying again when connected.')error='';
    if(draft?.state==='uploading'&&readyToAccept(draft.files)&&!error)return run('Starting analysis…',accept);
    if(!draft&&draftId)reset();
+   await publication();
   }catch{
    if(stamp!==revision)return;
    if(status.enabled||current())error='Could not refresh uploads. Trying again when connected.';
@@ -179,6 +188,7 @@ export function mountUploads({cloud,trigger,openDialog,notice}){
   forget(id);reset();
   notice('Upload complete. Follow analysis progress in Uploads.');
   status=await api.get(signal);
+  await publication();
  }
  async function reconcile(signal){
   const next=await api.get(signal);

@@ -96,3 +96,38 @@ def test_offline_default_engine_replay(tmp_path):
     mix = default_mix(store, "state", assets["releaseId"], tmp_path)
     assert len([render_coordinates(row) for row in mix.values()]) == 100
     assert len(store.requests) == 3
+
+
+def test_uploaded_mix_claim_matches_persisted_personal_id(monkeypatch):
+    from importlib.util import module_from_spec, spec_from_file_location
+    from unittest.mock import Mock
+    import time
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root / "mix"))
+    monkeypatch.syspath_prepend(str(root / "runtime"))
+    monkeypatch.syspath_prepend(str(root.parents[1] / "src"))
+    boto = Mock()
+    for module, stub in {"boto3": boto, "botocore": Mock(), "botocore.config": Mock()}.items():
+        monkeypatch.setitem(sys.modules, module, stub)
+    spec = spec_from_file_location("mix_checker", root / "mix/worker.py")
+    worker = module_from_spec(spec)
+    spec.loader.exec_module(worker)
+    policy = Policy("a" * 64, "b" * 64, str(uuid4()))
+    monkeypatch.setattr(worker.Policy, "load", lambda _: policy)
+    for name in ("RESONANT_MEDIA_BUCKET", "RESONANT_STATE_TABLE", "RESONANT_RELEASE_ID"):
+        monkeypatch.setenv(name, "stub")
+    row = dict(id=str(uuid4()), owner=str(uuid4()), libraryId="personal",
+               releaseId="c" * 64, status="dispatching", deadline=time.time() + 1000)
+    assert policy.bind(row) == "uploaded"
+    table = boto.resource.return_value.Table.return_value
+    table.get_item.return_value = {"Item": row}
+    # Stop at the conditional claim. A real table would reject a value of
+    # "uploaded" because the persisted library ID remains "personal".
+    class LostClaim(Exception):
+        pass
+    table.meta.client.exceptions.ConditionalCheckFailedException = LostClaim
+    table.update_item.side_effect = LostClaim
+    assert worker.handler(dict(jobId=row["id"], releaseId=row["releaseId"]), None) == {"ignored": True}
+    claim = table.update_item.call_args.kwargs
+    assert "#l=:library" in claim["ConditionExpression"]
+    assert claim["ExpressionAttributeValues"][":library"] == row["libraryId"]

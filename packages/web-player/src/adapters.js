@@ -1,3 +1,4 @@
+import {recordingAliases} from './recording-identity.js';
 import {notifyStoredArtwork,artworkDelivery} from './artwork.js';
 import {configureServerless} from './serverless.js';
 import {readAudioTags,featureTags,applyAudioTags} from './audio-tags.js';
@@ -216,6 +217,7 @@ export class HttpLibrary {
     for(let page=0;page<50;page++) {
       const data = await this.json(`v1/tracks?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,{signal});
       if (data.contract_version !== 'resonant-player/library/1' || !Array.isArray(data.tracks) || data.tracks.length>100 || typeof data.revision !== 'string') throw new Error('The library contract is invalid.');
+      if(!page)recordingAliases(data.aliases);
       if (revision && revision !== data.revision) throw new Error('The library changed while loading. Refresh to try again.');
       revision = data.revision;
       for(const raw of data.tracks) { const t = validateTrack({...raw,kind:'cloud'}); if(seen.has(t.id)) throw new Error('The library returned duplicate track identifiers.'); seen.add(t.id); tracks.push(t); }

@@ -159,7 +159,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
   async list(owner,lab=false){const page=await db.profilePage((lab?'LABINDEX#':'MIXINDEX#')+stateOwner(config,owner),'','',false);const jobs=await Promise.all(page.items.map(async row=>{try{return publicJob(await get(row.id,owner));}catch(e){if(e.status===404)return null;throw e;}}));return {mixes:jobs.filter(Boolean)};},
   async editPrompt(id,owner){
    const j=await get(id,owner);
-   if(!j.parentId||j.lab||j.status!=='complete'||!(j.ttl>now())||j.releaseId!==config.releaseId)
+   if(!j.parentId||j.lab||j.status!=='complete'||!(j.ttl>now())||(!config.dualLibrary&&j.releaseId!==config.releaseId))
     fail(404,'Edit prompt unavailable.');
    const original=validPrompt(j.originalPrompt);
    const prompt=original?j.originalPrompt:j.prompt;

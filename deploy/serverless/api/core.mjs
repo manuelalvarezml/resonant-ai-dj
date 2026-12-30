@@ -1,3 +1,4 @@
+import {personalCatalog,personalView} from './personal.mjs';
 import {organize,importedFolders} from './folder-service.mjs';
 import {collectionAcceptance} from './accept.mjs';
 import {uploads} from './uploads.mjs';
@@ -37,20 +38,28 @@ export function createHandler({db,objects,uploadStore,dispatch,dispatchMix,secre
   mixJobs:createMixJobs({db,objects,dispatchMix,config:c,now})
  }]));
  const clearMedia=()=>directory.paths.flatMap(clearPath);
- function issueMedia(origin,access,values){
-  const grants=directory.grants(access);
+ async function accessFor(user){
+  const original=directory.access(user);
+  const record=directory.dual&&uploadStore?await db.get('LIBRARY#'+user.id):null;
+  const personal=personalCatalog(user,record,config,original);
+  const access=personal?{...original,libraries:[original.libraries[0],personal.descriptor]}:original;
+  return {access,personal,original};
+ }
+ function issueMedia(origin,access,values,user){
+  const grants=directory.grants(access,user);
   return directory.paths.flatMap(path=>grants.includes(path)
    ?signedCookies(origin,config.keyPairId,values.signingKey,now()+86400,path):clearPath(path));
  }
  const allowedOrigins=new Set([config.origin,...(config.additionalOrigins??[])]);
  const accounts=createAccounts(db,now);
- const upload=uploads({db,store:uploadStore,now,preview:organize,accept:collectionAcceptance(uploadStore,organize)});
+ const upload=uploads({db,store:uploadStore,now,preview:args=>organize({...args,personalUserId:config.personalUserId}),
+  accept:collectionAcceptance(uploadStore,args=>organize({...args,personalUserId:config.personalUserId}))});
  const cookieValue=(event,headers,name)=>(event.cookies??[headers.cookie??'']).join(';').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1);
  async function sessionFor(user,origin,values){
   const token=randomBytes(32).toString('base64url'),csrf=randomBytes(32).toString('base64url'),expires=now()+30*86400;
   await db.put({pk:'SESSION#'+sha(token),sk:'META',userId:user.id,authVersion:user.authVersion??0,csrf,expires,ttl:expires});
-  const access=directory.access(user);
-  const media=issueMedia(origin,access,values);
+  const {access,original}=await accessFor(user);
+  const media=issueMedia(origin,original,values,user);
   return response(200,{csrf,expiresAt:expires*1000,user:publicUser(user),...access},[cookie('__Host-resonant_session',token,30*86400),...media]);
  }
  const response=(status,body,cookies)=>({statusCode:status,headers:{'content-type':'application/json','cache-control':'private,no-store','x-content-type-options':'nosniff'},...(cookies?{cookies}:{}),body:JSON.stringify(body)});
@@ -190,12 +199,12 @@ export function createHandler({db,objects,uploadStore,dispatch,dispatchMix,secre
    const user=await db.get('USER#'+session.userId);if(!user||user.disabled||(session.authVersion??0)!==(user.authVersion??0))fail(401,'Sign in to continue.');
    const mixManifest=method==='GET'&&/^\/api\/mixes\/[a-f0-9-]{36}\/manifest$/.test(path);
    if(!mixManifest&&!path.startsWith('/api/session')&&!equal(headers['x-resonant-user'],user.id))fail(401,'Account changed. Sign in to continue.');
-   const owner=user.id,access=directory.access(user);
    if(method==='POST'&&!equal(headers['x-resonant-csrf'],session.csrf))fail(403,'Refresh the page before retrying.');
-   if(method==='GET'&&path==='/api/session')return response(200,{csrf:session.csrf,expiresAt:session.expires*1000,user:publicUser(user),...access});
    if(method==='POST'&&path==='/api/session/logout'){
     await db.delete(session.pk);return response(200,{signedOut:true},[cookie('__Host-resonant_session','',0),...clearMedia()]);
    }
+   const owner=user.id,{access,personal,original}=await accessFor(user);
+   if(method==='GET'&&path==='/api/session')return response(200,{csrf:session.csrf,expiresAt:session.expires*1000,user:publicUser(user),...access});
    // Deny legacy sessions before issuing new credentials or reading library data,
    // including historical job results, profiles, manifests and download URLs.
    if(!access.libraryAccess)return response(403,{error:'The current music library is private.'},clearMedia());
@@ -212,7 +221,7 @@ export function createHandler({db,objects,uploadStore,dispatch,dispatchMix,secre
    }
    if(method==='POST'&&path==='/api/session/refresh'){
     const expires=now()+30*86400;await db.update({pk:session.pk,sk:'META'},'SET expires = :expiry, #ttl = :expiry','expires > :now',{'#ttl':'ttl'},{':expiry':expires,':now':now()});
-    return response(200,{csrf:session.csrf,expiresAt:expires*1000,user:publicUser(user),...access},[cookie('__Host-resonant_session',raw,30*86400),...issueMedia(headers.origin,access,values)]);
+    return response(200,{csrf:session.csrf,expiresAt:expires*1000,user:publicUser(user),...access},[cookie('__Host-resonant_session',raw,30*86400),...issueMedia(headers.origin,original,values,user)]);
    }
    if(path==='/api/session/link-google'&&method==='POST'){
     // A failed provider challenge must not invalidate a valid app session.
@@ -229,21 +238,27 @@ export function createHandler({db,objects,uploadStore,dispatch,dispatchMix,secre
     const legacy=owner===config.personalUserId?config.tracks:[];
     return response(200,await upload(owner,method,body,event.queryStringParameters??{},legacy));
    }
-   const scope=scopes.get(directory.dual?selection??'default':undefined);
+   if(path==='/api/personal'||path.startsWith('/api/personal/')){
+    if(method!=='GET'||selection!=='personal'||!personal)fail(403,'Personal library unavailable.');
+    return response(200,await personalView(path,owner,personal,uploadStore));
+   }
+   const dynamic=selection==='personal'&&personal;
+   const scope=dynamic?{config:personal.catalog,members:new Map(personal.catalog.tracks.map(t=>[t.id,t])),
+    mixJobs:createMixJobs({db,objects,dispatchMix,config:personal.catalog,now})}:scopes.get(directory.dual?selection??'default':undefined);
    const {mixJobs,members,config:catalog}=scope;
    const personalProfile=path==='/api/profile'&&catalog.libraryId==='personal';
-   const personalLibrary=personalProfile?await db.get('LIBRARY#'+owner):null;
+   const personalLibrary=personalProfile?personal?.record:null;
    const folders=personalProfile?await importedFolders(uploadStore,personalLibrary):null;
-   const profileMembers=new Set(members.keys()),profile=createProfileStore(db,profileMembers,'PROFILE#'+stateOwner(catalog,owner),
+   const profileMembers=new Set(dynamic?personal.ids:members.keys()),profile=createProfileStore(db,profileMembers,'PROFILE#'+stateOwner(catalog,owner),
     personalProfile?{owner,folders,revision:personalLibrary?.revision}:null);
-   if(catalog.libraryId!=='default')profileMembers.add('mix-house-example');
+   if(!directory.dual||catalog.libraryId==='personal'&&owner===config.personalUserId)profileMembers.add('mix-house-example');
    // Explicit projection for the owner's deck view. Keep the plan, storage
    // keys, verification hashes and source versions out of public responses.
    if(method==='GET'&&path.startsWith('/api/mixes/')&&event.queryStringParameters?.view==='timeline'){
     const id=path.slice('/api/mixes/'.length);
     if(!uuid.test(id))fail(404,'Mix not found.');
     const job=await db.get('MIX#'+id);
-    if(!ownsJob(catalog,job,owner)||!(job.ttl>now())||job.releaseId!==catalog.releaseId||
+    if(!ownsJob(catalog,job,owner)||!(job.ttl>now())||(!directory.dual&&job.releaseId!==catalog.releaseId)||
        !['complete','playable','verifying'].includes(job.status)||
        (job.status!=='complete'&&!(job.deadline>now())))fail(404,'Mix not found.');
     function timeline(plan){

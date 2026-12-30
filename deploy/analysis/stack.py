@@ -67,6 +67,20 @@ def template():
     resources["Permission"] = dict(Type="AWS::Lambda::Permission", Properties=dict(
         FunctionName=ref("Controller"), Action="lambda:InvokeFunction", Principal="events.amazonaws.com",
         SourceArn=arn("Tick")))
+    publish_access = allow("dynamodb:GetItem dynamodb:Query dynamodb:UpdateItem dynamodb:PutItem dynamodb:DeleteItem", table)
+    publish_access["Condition"] = {"ForAllValues:StringLike": {"dynamodb:LeadingKeys": [
+        "ANALYSIS#*", "LIBRARY#*", "EVIDENCE#*", "UPLOAD#CONTROL"]}}
+    catalogs = sub("arn:${AWS::Partition}:s3:::${StateBucket}/catalogs/*")
+    role("PublisherRole", trust, [logs, publish_access, allow("s3:GetObjectVersion", results),
+                                  allow("s3:PutObject s3:GetObject", catalogs)])
+    resources["Publisher"] = dict(Type="AWS::Lambda::Function", Properties=dict(
+        Code=dict(S3Bucket=ref("CodeBucket"), S3Key=ref("CodeKey"), S3ObjectVersion=ref("CodeVersion")),
+        Role=arn("PublisherRole"), Handler="deploy.analysis.publish.handler", Runtime="python3.12",
+        MemorySize=1536, Timeout=180, Environment=dict(Variables=common)))
+    resources["Tick"]["Properties"]["Targets"].append(dict(Id="Publish", Arn=arn("Publisher")))
+    resources["PublishPermission"] = dict(Type="AWS::Lambda::Permission", Properties=dict(
+        FunctionName=ref("Publisher"), Action="lambda:InvokeFunction", Principal="events.amazonaws.com",
+        SourceArn=arn("Tick")))
     return dict(AWSTemplateFormatVersion="2010-09-09", Parameters=params, Resources=resources)
 
 

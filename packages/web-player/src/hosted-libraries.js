@@ -20,6 +20,12 @@ export function authorizedLibraries(session){
  return libraries.map(row=>{
   if(!row||!ids.includes(row.id)||!/^[a-f0-9]{64}$/.test(row.releaseId)||
      !Number.isInteger(row.trackCount)||row.trackCount<0||row.trackCount>5000)invalid();
+  if(row.id==='personal'&&row.manifestPath==='/api/personal'){
+   if(row.basePath!=='/api/personal/'||row.mediaPath!=='/api/personal/media/'||
+      !Number.isSafeInteger(row.revision)||row.revision<0||
+      !Number.isInteger(row.readyCount)||row.readyCount<0||row.readyCount>row.trackCount)invalid();
+   return {...row,personalApi:true,legacy:false};
+  }
   const legacy=row.id==='personal'&&session.user.role==='owner'&&row.basePath==='/library/';
   const basePath=legacy?'/library/':'/library/catalogs/'+row.releaseId+'/';
   const mediaPath=legacy?'/media/':basePath+'media/';
@@ -46,6 +52,7 @@ export function validateManifest(manifest,grant){
  const prefix=scoped?grant.basePath:'/library/releases/'+releaseId+'/';
  if(contract_version!=='resonant-player/static-library/1'||!/^[a-f0-9]{64}$/.test(releaseId)||
     (grant&&(releaseId!==grant.releaseId||trackCount!==grant.trackCount))||
+    (grant?.personalApi&&manifest.revision!==grant.revision)||
     !Number.isInteger(trackCount)||trackCount<(grant?.id==='personal'?0:1)||trackCount>5000||
     !Array.isArray(pages)||pages.length>200||Boolean(trackCount)!==Boolean(pages.length)||
     new Set(pages).size!==pages.length||pages.some(path=>typeof path!=='string'||!path.startsWith(prefix)||!/^page-[0-9]+\.json$/.test(path.slice(prefix.length))))

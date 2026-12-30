@@ -1,3 +1,5 @@
+import {recordingAliases} from './recording-identity.js';
+import {personalMedia,personalPlayback} from './personal-library.js';
 import {authorizedLibraries,chooseLibrary,validateManifest} from './hosted-libraries.js';
 import {validateTrack} from './model.js';
 let active=null;
@@ -56,6 +58,7 @@ export class ServerlessTransport{
  // A media credential can expire or be replaced while the account session
  // remains valid. Only retry a static catalog read, never a job submission.
  async libraryJSON(path,{signal}={}){
+  if(path==='/api/personal'||/^\/api\/personal\/page-[0-9]+\.json$/.test(path))return this.fetchJSON(path,{signal});
   if(!path.startsWith('/library/'))throw Error('Invalid catalog path.');
   try{return await this.fetchJSON(path,{signal});}
   catch(error){
@@ -72,6 +75,7 @@ export class ServerlessTransport{
   const session=await this.session();
   this.libraries=authorizedLibraries(session);
   this.library=chooseLibrary(this.libraries,session);
+  recordingAliases(session.user.role!=='owner'||this.library?.id==='default'?[]:this.library?.aliases??session.aliases);
   const path=this.library?.manifestPath??'/library/current.json';
   this.manifest=validateManifest(await this.libraryJSON(path),this.library);
   this.pendingKey='resonant:pending-cloud-jobs:'+this.scope;
@@ -81,25 +85,71 @@ export class ServerlessTransport{
    window.addEventListener('pagehide',()=>clearInterval(this.timer),{once:true});
   }
  }
- async listTracks({signal}={}){
+ async readCatalog(manifest,library,signal){
   const tracks=[],rows=new Map();
-  for(const path of this.manifest.pages){
+  for(const path of manifest.pages){
    const page=await this.libraryJSON(path,{signal});
-   if(page.releaseId!==this.manifest.releaseId||!Array.isArray(page.tracks)||page.tracks.length>25)throw Error('The library changed. Refresh to try again.');
-   for(const raw of page.tracks){const t=validateTrack({...raw,kind:'cloud'});if(rows.has(t.id)||(this.library&&t.status!=='ready')||!/^[a-f0-9]{64}$/.test(raw.fileHash))throw Error('Invalid library track.');rows.set(t.id,{...t,fileHash:raw.fileHash});tracks.push(t);}
+   if(page.releaseId!==manifest.releaseId||(library?.personalApi&&page.revision!==manifest.revision)||
+      !Array.isArray(page.tracks)||page.tracks.length>25)throw Error('The library changed. Refresh to try again.');
+   for(const raw of page.tracks){
+    const t=validateTrack({...raw,kind:'cloud'});
+    if(rows.has(t.id)||(library&&t.status!=='ready'&&!(library.personalApi&&t.status==='analyzing'))||
+       !/^[a-f0-9]{64}$/.test(raw.fileHash))throw Error('Invalid library track.');
+    const entry={sourceVersion:t.sourceVersion,fileHash:raw.fileHash};
+    if(library?.personalApi){
+     const legacyPath='/media/'+raw.fileHash+'.mp3';
+     if(raw.mediaUrl===legacyPath&&this.user.role==='owner'&&t.status==='ready')entry.legacyPath=legacyPath;
+     else if(raw.mediaUrl)entry.media=personalMedia(raw.mediaUrl,this.user.id,raw.fileHash,manifest.uploadOrigin);
+    }
+    rows.set(t.id,entry);tracks.push(t);
+   }
   }
-  if(tracks.length!==this.manifest.trackCount)throw Error('The library is incomplete. Refresh to try again.');
+  if(tracks.length!==manifest.trackCount||
+     (library?.personalApi&&tracks.filter(row=>row.status==='ready').length!==library.readyCount))
+   throw Error('The library is incomplete. Refresh to try again.');
+  return {tracks,rows};
+ }
+ async listTracks({signal}={}){
+  const {tracks,rows}=await this.readCatalog(this.manifest,this.library,signal);
   this.tracks=rows;
   return tracks;
  }
- async resolvePlayback(track){
-  const row=this.tracks.get(track.id);if(!row||row.sourceVersion!==track.sourceVersion)throw Error('Track is not in the published library.');
-  if(this.expiresAt&&this.expiresAt<Date.now()+10000)await this.refresh();
-  return{url:new URL((this.library?.mediaPath??'/media/')+row.fileHash+'.mp3',this.config.origin).href,expiresAt:this.expiresAt||Date.now()+900000,release:()=>{}};
+ async updatePersonal(){
+  // Do not swap partial pages into a playing library. If a publication
+  // races these reads, keep the previous snapshot until the next check.
+  const session=await this.fetchJSON('/api/session');
+  if(this.user.id!==session.user?.id)this.checkAccess(session);
+  const libraries=authorizedLibraries(session);
+  const selected=libraries.find(row=>row.id===this.library?.id);
+  if(!selected)throw Error('This library is no longer available.');
+  if(selected.id==='default'){
+   this.libraries=libraries;return;
+  }
+  if(!selected.personalApi||selected.revision===this.library.revision&&selected.releaseId===this.library.releaseId&&selected.readyCount===this.library.readyCount)return;
+  const manifest=validateManifest(await this.libraryJSON(selected.manifestPath),selected);
+  const {tracks,rows}=await this.readCatalog(manifest,selected);
+  recordingAliases(session.user.role==='owner'?selected.aliases:[]);
+  this.library=selected;this.libraries=libraries;this.manifest=manifest;this.tracks=rows;
+  return tracks;
  }
- async readPlaylistResult(state){
+ async resolvePlayback(track,{signal}={}){
+  const row=this.tracks.get(track.id);
+  if(!row||row.sourceVersion!==track.sourceVersion)throw Error('Track is not in the published library.');
+  if(this.library?.personalApi&&!row.legacyPath){
+   if(!row.media||row.media.expiresAt<Date.now()+10000){
+    const {url}=await this.fetchJSON(this.library.mediaPath+encodeURIComponent(track.id),{signal});
+    row.media=personalMedia(url,this.user.id,row.fileHash,this.manifest.uploadOrigin);
+   }
+   if(row.media.expiresAt<Date.now()+5000)throw Error('Playback link expired. Try again.');
+   return personalPlayback(row.media);
+  }
+  if(this.expiresAt&&this.expiresAt<Date.now()+10000)await this.refresh();
+  const url=new URL(row.legacyPath??(this.library?.mediaPath??'/media/')+row.fileHash+'.mp3',this.config.origin);
+  return{url:url.href,expiresAt:this.expiresAt||Date.now()+900000,release:()=>{}};
+ }
+ async readPlaylistResult(state,manifest=this.manifest){
   const url=new URL(state.resultUrl);
-  if(url.protocol!=='https:'||url.username||url.password||url.origin!==this.manifest.resultOrigin)throw Error('Invalid playlist result address.');
+  if(url.protocol!=='https:'||url.username||url.password||url.origin!==manifest.resultOrigin)throw Error('Invalid playlist result address.');
   const response=await this.request(url,{credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
   if(!response.ok){
    // A signed URL can expire while the device is asleep. Only the authenticated
@@ -129,14 +179,15 @@ export class ServerlessTransport{
   };
   await recover(()=>this.session());
   if(this.expiresAt<Date.now()+60000)await this.refresh();
-  const raw=new TextEncoder().encode(JSON.stringify({...body,releaseId:this.manifest.releaseId}));
+  const manifest=this.manifest;
+  const raw=new TextEncoder().encode(JSON.stringify({...body,releaseId:manifest.releaseId}));
   const fingerprint=[...new Uint8Array(await crypto.subtle.digest('SHA-256',raw))].map(b=>b.toString(16).padStart(2,'0')).join('');
   const saved=this.pending.get(fingerprint);
   const pending=saved?.until>Date.now()?saved:{key:crypto.randomUUID(),until:Date.now()+86400000};
   this.pending.set(fingerprint,pending);
   const persist=()=>{for(const [key,row]of this.pending)if(row.until<=Date.now())this.pending.delete(key);while(this.pending.size>10)this.pending.delete(this.pending.keys().next().value);try{globalThis.sessionStorage?.setItem(this.pendingKey,JSON.stringify([...this.pending]));}catch{}};
   const clear=()=>{this.pending.delete(fingerprint);persist();};persist();
-  const payload={...body,releaseId:this.manifest.releaseId,idempotencyKey:pending.key};
+  const payload={...body,releaseId:manifest.releaseId,idempotencyKey:pending.key};
   // A network retry within this submission must retain its key. Never restart
   // a completed/ambiguous paid attempt with a new key automatically.
   const submit=()=>this.fetchJSON('/api/playlist',{method:'POST',headers:{'Content-Type':'application/json','X-Resonant-CSRF':this.csrf},body:JSON.stringify(payload)});
@@ -160,7 +211,7 @@ export class ServerlessTransport{
    const finalCheck=Date.now()>=deadline;
    const {state,result}=await recover(async()=>{
     const state=await this.fetchJSON('/api/jobs/'+encodeURIComponent(pending.jobId));
-    return {state,result:state.status==='complete'?await this.readPlaylistResult(state):null};
+    return {state,result:state.status==='complete'?await this.readPlaylistResult(state,manifest):null};
    });
    if(state.status==='failed'){
     clear();

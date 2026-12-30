@@ -1,6 +1,7 @@
 import {mountMixLab} from './mix-lab.js';
 import {mixFlow,mountPlaylistMixes} from './playlist-mixes.js';
 import {artworkThumbnail,artworkDetails,startArtwork} from './artwork.js';
+import {playlistRows,uploadDetails} from './personal-library.js';
 import {mountUploads} from './uploads.js';
 import {rememberLibrary} from './hosted-libraries.js';
 import {serverlessTransport} from './serverless.js';
@@ -30,7 +31,7 @@ let disposeWebMix=null;
 document.body.classList.toggle('radio-layout',front!=='studio');
 import {LocalLibrary,HttpLibrary,validateConfig,fileHash,duplicateMatch} from './adapters.js';
 import {Player} from './player.js';
-import {filterTracks,formatTime,escapeHTML as esc,cleanPreferences,moveItem,playlistExport,uniqueAudioTracks,deduplicateCollection} from './model.js';
+import {canPlay,filterTracks,formatTime,escapeHTML as esc,cleanPreferences,moveItem,playlistExport,uniqueAudioTracks,deduplicateCollection} from './model.js';
 import {icon} from './icons.js';
 import {attachSpectrogram} from './spectrogram.js';
 import {mountMobilePlayer,isIOSWebKit} from './mobile-player.js';
@@ -79,16 +80,39 @@ function displayed() {
   const results=filterTracks(view==='analysis'||config.edition==='web'?uniqueAudioTracks(pool):pool,{search,sort: p && sort==='recent' ? 'playlist' : sort, favorites:view==='favorites'?prefs.favorites:undefined,ids:p?.trackIds});
   return ['library','analysis'].includes(view)?queryLibrary(results,{filters:libraryFilters,sort,direction:orderDirection,favorites:prefs.favorites,randomOrder:libraryOrder}):results;
 }
+function libraryPicker(cloud){
+ if(cloud.libraries.length<2)return '';
+ return `<label class="library-picker"><span class="sr-only">Music library</span><select id="library-source" aria-describedby="library-switch-hint">
+    ${cloud.libraries.map(({id})=>`<option value="${id}" ${id===cloud.library.id?'selected':''}>${id==='default'?'Default':'Personal'}</option>`).join('')}
+   </select>${icon('down')}</label><span id="library-switch-hint" class="sr-only">Switching libraries stops playback and clears the queue.</span>`;
+}
+
+let refreshingLibrary=false,refreshCandidates;
+async function updatePersonal(){
+ if(refreshingLibrary)return;
+ refreshingLibrary=true;
+ const cloud=serverlessTransport();
+ try{
+  const next=await cloud.updatePersonal();
+  if(cloud.libraries.length>1&&!$('#library-source')){
+   $('.account-controls').insertAdjacentHTML('afterbegin',libraryPicker(cloud));
+   $('#library-source').onchange=event=>void switchLibrary(event.currentTarget);
+  }
+  if(!next)return;
+  tracks=deduplicateCollection(next,prefs).tracks;
+  for(const t of tracks)if(!libraryOrder.has(t.id))libraryOrder.set(t.id,libraryOrder.size);
+  if(view==='playlistiq')refreshCandidates?.(tracks.filter(t=>t.status==='ready'&&t.features?.genres?.length));
+  else if(view!=='mixes'&&(view!=='lab'||!$('#library-state [data-results]')?.childElementCount))renderLibrary();
+  void profile?.sync();
+ }finally{refreshingLibrary=false;}
+}
+
 function accountControls(){
  if(config.edition!=='web')return '';
  const cloud=serverlessTransport();
  const account='<button class="text-button account-button" data-action="account">Account</button>';
  if(!cloud?.library)return account;
- const picker=cloud.libraries.length>1?
-  `<label class="library-picker"><span class="sr-only">Music library</span><select id="library-source" aria-describedby="library-switch-hint">
-    ${cloud.libraries.map(({id})=>`<option value="${id}" ${id===cloud.library.id?'selected':''}>${id==='default'?'Default':'Personal'}</option>`).join('')}
-   </select>${icon('down')}</label><span id="library-switch-hint" class="sr-only">Switching libraries stops playback and clears the queue.</span>`:'';
- return `<div class="account-controls">${picker}<button type="button" class="text-button" id="add-music" aria-label="Add music" aria-haspopup="dialog" hidden>${icon('plus')}<span>Add music</span></button>${account}</div>`;
+ return `<div class="account-controls">${libraryPicker(cloud)}<button type="button" class="text-button" id="add-music" aria-label="Add music" aria-haspopup="dialog" hidden>${icon('plus')}<span>Add music</span></button>${account}</div>`;
 }
 
 async function switchLibrary(select){
@@ -101,7 +125,7 @@ async function switchLibrary(select){
   notice('Allow site storage to switch libraries.',true);
   return;
  }
- // Keep one immutable catalog per document. An in-flight save or search
+ // Keep one library per document. An in-flight save or search
  // must finish under its original scope even while switching.
  select.disabled=true;
  player.clear();
@@ -225,9 +249,18 @@ function renderLibrary() {
   $('#add-files').hidden=index || view==='analysis' || config.mode!=='local';
   $('.track-scroll').setAttribute('aria-label',index?'Playlists':'Tracks');
   if(index){
+    const folders=serverlessTransport()?.manifest?.folders;
     $('#view-title').textContent=$('#breadcrumb-current').textContent='Playlists';
     $('#view-description').textContent='';
-    $('#library-state').innerHTML=`<div class="playlist-index"><button class="button secondary" data-action="new-playlist">${icon('plus')}Create playlist</button>${config.edition==='web'?`<a class="nav-link liked-songs" href="#favorites">${icon('heart')}<span>Liked Songs</span><span>${prefs.favorites.length} ${prefs.favorites.length===1?'track':'tracks'}</span></a>`:''}${prefs.playlists.map(p=>`<a class="nav-link" href="#playlist/${p.id}">${icon('music')}<span>${esc(p.name)}</span><span>${p.trackIds.length} ${p.trackIds.length===1?'track':'tracks'}</span></a>`).join('')}</div>`;
+    $('#library-state').innerHTML=`<div class="playlist-index"><button class="button secondary" data-action="new-playlist">${icon('plus')}Create playlist</button>${config.edition==='web'?`<a class="nav-link liked-songs" href="#favorites">${icon('heart')}<span>Liked Songs</span><span>${prefs.favorites.length} ${prefs.favorites.length===1?'track':'tracks'}</span></a>`:''}${playlistRows(prefs.playlists,folders)}</div>`;
+    const folderSearch=$('#folder-search');
+    if(folderSearch)folderSearch.oninput=()=>{
+      const terms=folderSearch.value.trim().toLocaleLowerCase().split(/[\s/]+/);
+      for(const link of document.querySelectorAll('[data-library-playlist]')){
+        const label=link.textContent.toLocaleLowerCase();
+        link.hidden=!terms.every(term=>label.includes(term));
+      }
+    };
     $('#track-table').innerHTML='';
     $('#result-count').textContent=`${prefs.playlists.length} ${prefs.playlists.length===1?'playlist':'playlists'}`;
     restoreFocus();return;
@@ -235,16 +268,17 @@ function renderLibrary() {
   $('#toggle-features').hidden=view==='analysis'||config.edition==='web';
   $('#toggle-features').setAttribute('aria-pressed',String(featureColumns));
   const p=playlist(), demo=view==='demo';
+  if(serverlessTransport()?.library?.personalApi)$('#search').placeholder='Search music, tags or dates';
   const title=p?.name ?? (view==='analysis'?'Analysis':demo?'Demo collection':view==='favorites'?'Liked Songs':config.edition==='web'?'Library':'Your library');
   $('#view-title').textContent=title;$('#breadcrumb-current').textContent=p?'Playlist':demo?'Demo collection':view==='favorites'?'Liked Songs':'Library';
   $('#eyebrow').textContent=p?'YOUR PLAYLIST':demo?'DEMO COLLECTION':view==='favorites'?'FAVORITES':'YOUR COLLECTION';
   $('#view-description').textContent=demo?'Generated demo audio':'';
   $('#collection-options').hidden=!p; $('#sort option[value="recent"]').textContent=p?'Playlist order':'Date added';
   const results=displayed();
-  $('#play-all').disabled=$('#shuffle-all').disabled=!results.some(t=>t.status==='ready') || loading;
+  $('#play-all').disabled=$('#shuffle-all').disabled=!results.some(canPlay) || loading;
   $('#result-count').textContent=`${results.length} ${results.length===1?'track':'tracks'}${search||(['library','analysis'].includes(view)&&activeFilterCount(libraryFilters))?' found':''}`;
   $('#library-state').innerHTML=loading?'<div class="empty-state"><span class="spinner"></span><h2>Opening your library</h2></div>':loadError?`<div class="empty-state"><h2>We couldn’t open the library</h2><p>${esc(loadError)}</p><button class="button secondary" data-action="reload">${icon('refresh')}Try again</button></div>`:!results.length?`<div class="empty-state">${icon(search?'search':'music')}<h2>${search||activeFilterCount(libraryFilters)?'No tracks found':p?'Empty playlist':view==='favorites'?'Nothing loved. Yet.':'No tracks'}</h2>${['library','analysis'].includes(view)&&activeFilterCount(libraryFilters)?'<button class="button secondary" data-action="clear-library-filters">Clear filters</button>':search?'<button class="button secondary" data-action="clear-search">Clear search</button>':config.mode==='local'&&!p&&view==='library'?'<button class="button primary" data-action="add-files">Add your music</button>':''}</div>`:'';
-  $('#track-table').innerHTML=loading||loadError||!results.length?'':`<table class="tracks"><thead><tr><th class="number">#</th><th>Title</th><th class="album-column">Collection</th><th class="source-column">Source</th><th class="duration-column"><span class="sr-only">Duration</span>${icon('clock')}</th><th><span class="sr-only">Favorite</span></th><th><span class="sr-only">Options</span></th></tr></thead><tbody>${results.map((track,i)=>`<tr data-track-id="${track.id}" class="${player.current?.id===track.id?'current':''}"><td class="number"><button class="row-play" data-action="play-track" data-id="${track.id}" aria-label="Play ${esc(track.title)}" ${track.status!=='ready'?'disabled':''}><span class="row-number">${player.current?.id===track.id&&player.wantPlay?icon('brand'):i+1}</span><span class="row-play-icon">${icon('play')}</span></button></td><td><div class="track-title-cell">${artworkThumbnail(track)}<div class="track-text"><button class="track-title" data-action="play-track" data-id="${track.id}" ${track.status!=='ready'?'disabled':''}>${esc(track.title)}</button><span>${esc(track.artist)}</span>${genreSummary(track)}</div></div></td><td class="album-column">${esc(track.album || '—')}</td><td class="source-column"><span class="source-tag ${track.status==='ready'?'':'unavailable'}">${track.status!=='ready'?esc(track.status):track.kind==='demo'?'Demo audio':track.kind==='local'?'On device':'Cloud'}</span></td><td class="duration-column">${formatTime(track.duration)}</td><td>${button('favorite',`${prefs.favorites.includes(track.id)?'Unfavorite':'Favorite'} ${track.title}`,'heart',`data-id="${track.id}" aria-pressed="${prefs.favorites.includes(track.id)}"`)}</td><td>${button('track-options',`Options for ${track.title}`,'more',`data-id="${track.id}"`)}</td></tr>`).join('')}</tbody></table>`;
+  $('#track-table').innerHTML=loading||loadError||!results.length?'':`<table class="tracks"><thead><tr><th class="number">#</th><th>Title</th><th class="album-column">Collection</th><th class="source-column">Source</th><th class="duration-column"><span class="sr-only">Duration</span>${icon('clock')}</th><th><span class="sr-only">Favorite</span></th><th><span class="sr-only">Options</span></th></tr></thead><tbody>${results.map((track,i)=>`<tr data-track-id="${track.id}" class="${player.current?.id===track.id?'current':''}"><td class="number"><button class="row-play" data-action="play-track" data-id="${track.id}" aria-label="Play ${esc(track.title)}" ${!canPlay(track)?'disabled':''}><span class="row-number">${player.current?.id===track.id&&player.wantPlay?icon('brand'):i+1}</span><span class="row-play-icon">${icon('play')}</span></button></td><td><div class="track-title-cell">${artworkThumbnail(track)}<div class="track-text"><button class="track-title" data-action="play-track" data-id="${track.id}" ${!canPlay(track)?'disabled':''}>${esc(track.title)}</button><span>${esc(track.artist)}</span>${genreSummary(track)}</div></div></td><td class="album-column">${esc(track.album || '—')}</td><td class="source-column"><span class="source-tag ${track.status==='ready'?'':'unavailable'}">${track.status!=='ready'?esc(track.status):track.kind==='demo'?'Demo audio':track.kind==='local'?'On device':'Cloud'}</span></td><td class="duration-column">${formatTime(track.duration)}</td><td>${button('favorite',`${prefs.favorites.includes(track.id)?'Unfavorite':'Favorite'} ${track.title}`,'heart',`data-id="${track.id}" aria-pressed="${prefs.favorites.includes(track.id)}"`)}</td><td>${button('track-options',`Options for ${track.title}`,'more',`data-id="${track.id}"`)}</td></tr>`).join('')}</tbody></table>`;
   if(config.edition==='web')for(const row of document.querySelectorAll('#track-table tr[data-track-id]')){
     const track=find(row.dataset.trackId),love=row.children[5].querySelector('button').outerHTML,more=row.children[6].querySelector('button').outerHTML;row.innerHTML=`<td colspan="7" class="web-card-cell">${trackCardHTML(track)}<div class="web-track-actions">${more}${love}</div></td>`;
   }
@@ -316,7 +350,7 @@ async function showPromptHistory(){
 const playbackContext=()=>({source:playlist()?'playlist':'library',...(playlist()?{playlistId:playlist().id,requestId:playlist().requestId??null}:{})});
 function trackOptions(id) {
   const t=find(id);if(!t)return;activeDialogTrack=id;
-  if(config.edition==='web'){openDialog(t.title,`<p class="muted">${esc(t.artist)}</p>${artworkDetails(t)}${characterFeatures(t)}<div class="dialog-actions"><button class="button secondary" data-action="pick-playlist" data-id="${id}">${icon('plus')}Add to playlist</button></div>${playlist()?.trackIds.includes(id)?`<button class="text-button" data-action="remove-from-playlist" data-id="${id}">Remove from this playlist</button>`:''}`);return;}
+  if(config.edition==='web'){openDialog(t.title,`<p class="muted">${esc(t.artist)}</p>${uploadDetails(t)}${artworkDetails(t)}${characterFeatures(t)}<div class="dialog-actions"><button class="button secondary" data-action="pick-playlist" data-id="${id}">${icon('plus')}Add to playlist</button></div>${playlist()?.trackIds.includes(id)?`<button class="text-button" data-action="remove-from-playlist" data-id="${id}">Remove from this playlist</button>`:''}`);return;}
   openDialog(t.title,`<div class="dialog-track">${artwork(t)}<div><strong>${esc(t.artist)}</strong><p>${formatTime(t.duration)} · ${t.kind==='demo'?'Generated demo audio':t.kind==='local'?'Saved on this device':'Private cloud track'}</p></div></div><div class="dialog-actions"><button class="button secondary" data-action="play-next" data-id="${id}" ${t.status!=='ready'?'disabled':''}>${icon('next')}Play next</button><button class="button secondary" data-action="enqueue" data-id="${id}" ${t.status!=='ready'?'disabled':''}>${icon('queue')}Add to queue</button></div>${t.kind==='local'?`<button class="button secondary" data-action="analyze-one" data-id="${id}">${t.features?(needsEstimatorUpgrade(t)?'Upgrade / retry analysis':'Check analysis'):'Analyze track'}</button><button class="button secondary" data-action="compare-estimators" data-id="${id}">${t.features?.supervised_status==='complete'?'Check danceability experiment':'Compare MusiCNN danceability'}</button><p class="muted">Analyze track runs all selected estimators, retaining EffNet and Music2Emo mood scores for comparison. The optional danceability experiment adds MusiCNN; EffNet remains selected.</p>${genreSummary(t)}${featureDetails(t)}`:config.edition==='web'?featureDetails(t):''}${artworkDetails(t)}<h3>Add to a playlist</h3><div class="playlist-picker">${prefs.playlists.map(p=>`<button class="picker-row" data-action="add-to-playlist" data-id="${p.id}" ${p.trackIds.includes(id)?'disabled':''}>${icon(p.trackIds.includes(id)?'check':'plus')}${esc(p.name)}</button>`).join('')}<button class="picker-row" data-action="new-playlist-with-track">${icon('plus')}New playlist</button></div>${playlist()?.trackIds.includes(id)?`<button class="text-button danger" data-action="remove-from-playlist" data-id="${id}">Remove from this playlist</button>`:''}<details class="evidence"><summary>Metadata & provenance</summary><p>Musical descriptors are unknown unless supplied with evidence. No genre, mood or energy is inferred from a title.</p>${t.evidence.length?t.evidence.map(e=>`<div class="evidence-item"><strong>${esc(e.field)}</strong><span>${esc(e.value)}</span><small>${esc(e.authority)} · ${esc(e.source)}</small></div>`).join(''):'<p>No descriptor evidence was supplied.</p>'}<small>Source version: ${esc(t.sourceVersion)}</small></details>${t.kind==='local'?`<button class="text-button danger" data-action="confirm-remove" data-id="${id}">${icon('trash')}Remove from this browser</button>`:''}`);
 }
 function playlistForm(trackId=null,edit=false) {
@@ -328,7 +362,9 @@ function playlistForm(trackId=null,edit=false) {
 }
 function showCollectionOptions() {
   const p=playlist();if(!p)return;
-  openDialog(p.name,`<div class="dialog-actions"><button class="button secondary" data-action="rename-playlist">Rename</button><button class="button secondary" data-action="export-playlist">${icon('download')}Export playlist</button></div><h3>Track order</h3><div class="playlist-order">${p.trackIds.map((id,i)=>{const t=find(id);return `<div class="order-row"><span>${esc(t?.title??'Unavailable track')}</span>${button('playlist-up',`Move ${t?.title??'track'} up`,'up',`data-index="${i}" ${i===0?'disabled':''}`)}${button('playlist-down',`Move ${t?.title??'track'} down`,'down',`data-index="${i}" ${i===p.trackIds.length-1?'disabled':''}`)}</div>`;}).join('')||'<p class="muted">No tracks yet.</p>'}</div><button class="text-button danger" data-action="confirm-delete-playlist">${icon('trash')}Delete playlist</button>`);
+  const mix=config.serverless&&p.trackIds.length>=2&&p.trackIds.length<=10
+    ?p.trackIds.every(id=>find(id)?.status==='ready')?'<button class="button primary" data-action="mix-playlist">Create DJ mix</button>':'<p>Finish analyzing these tracks to create a mix.</p>':'';
+  openDialog(p.name,`<div class="dialog-actions">${mix}<button class="button secondary" data-action="rename-playlist">Rename</button><button class="button secondary" data-action="export-playlist">${icon('download')}Export playlist</button></div><h3>Track order</h3><div class="playlist-order">${p.trackIds.map((id,i)=>{const t=find(id);return `<div class="order-row"><span>${esc(t?.title??'Unavailable track')}</span>${button('playlist-up',`Move ${t?.title??'track'} up`,'up',`data-index="${i}" ${i===0?'disabled':''}`)}${button('playlist-down',`Move ${t?.title??'track'} down`,'down',`data-index="${i}" ${i===p.trackIds.length-1?'disabled':''}`)}</div>`;}).join('')||'<p class="muted">No tracks yet.</p>'}</div><button class="text-button danger" data-action="confirm-delete-playlist">${icon('trash')}Delete playlist</button>`);
 }
 function downloadJSON(value,name) {
   const json=JSON.stringify(value,null,2),url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
@@ -397,7 +433,7 @@ function renderPlaylistIQ(){
   const pool=uniqueAudioTracks(tracks.filter(t=>t.kind==='local'||config.edition==='web'));
   const candidates=pool.filter(t=>(!config.serverless||t.status==='ready')&&t.features?.genres?.length);
   const total=pool.length;
-  mountPlaylistIQ($('#library-state'),{candidates,total,localJob,notice,webEdition:config.edition==='web',onMix:config.serverless?(title,matches)=>startPlaylistMix(matches.map(m=>m.track.track_id),title):undefined,onHistory:()=>void showPromptHistory(),onStats:()=>openDialog('Your listening habits',statsHTML(profile.projected(),tracks)),onRecordPrompt:row=>profile?.recordPrompt(row),onPlay:(id,matches,run)=>playPlaylistMatch(player,tracks,matches,id,{source:'playlistiq',requestId:run?.userRequestId??null}),onSave:(text,matches,run)=>{
+  refreshCandidates=mountPlaylistIQ($('#library-state'),{candidates,total,localJob,notice,webEdition:config.edition==='web',onMix:config.serverless?(title,matches)=>startPlaylistMix(matches.map(m=>m.track.track_id),title):undefined,onHistory:()=>void showPromptHistory(),onStats:()=>openDialog('Your listening habits',statsHTML(profile.projected(),tracks)),onRecordPrompt:row=>profile?.recordPrompt(row),onPlay:(id,matches,run)=>playPlaylistMatch(player,tracks,matches,id,{source:'playlistiq',requestId:run?.userRequestId??null}),onSave:(text,matches,run)=>{
     if(prefs.playlists.length>=100){notice('Playlist limit reached.',true);return;}
     const p={id:crypto.randomUUID(),name:text.trim().slice(0,80)||'PlaylistIQ',...(run?.userRequestId?{requestId:run.userRequestId}:{}),trackIds:matches.map(m=>m.track.track_id).filter(id=>find(id))};
     prefs.playlists.push(p);save();location.hash='playlist/'+p.id;view='playlist/'+p.id;renderLibrary();
@@ -527,9 +563,9 @@ async function action(action,el) {
     case 'set-front':{front=releaseFront(config.edition,el.dataset.front);const url=new URL(location.href);if(front!=='studio')url.searchParams.set('front',front);else url.searchParams.delete('front');history.replaceState(null,'',url);applyFront();if($('#dialog').open)closeDialog();break;}
     case 'add-files':$('#files').click();break;
     case 'reload':await loadLibrary();break;
-    case 'play-all':{const list=displayed().filter(t=>t.status==='ready');if(list.length)await player.setQueue(list,0,playbackContext());break;}
-    case 'shuffle-all':{const list=displayed().filter(t=>t.status==='ready');if(list.length){player.shuffle=true;prefs.shuffle=true;save();await player.setQueue(list,Math.floor(Math.random()*list.length),playbackContext());}break;}
-    case 'play-track':{const list=displayed().filter(t=>t.status==='ready');const at=list.findIndex(t=>t.id===id);if(at>=0)await player.setQueue(list,at,playbackContext());break;}
+    case 'play-all':{const list=displayed().filter(canPlay);if(list.length)await player.setQueue(list,0,playbackContext());break;}
+    case 'shuffle-all':{const list=displayed().filter(canPlay);if(list.length){player.shuffle=true;prefs.shuffle=true;save();await player.setQueue(list,Math.floor(Math.random()*list.length),playbackContext());}break;}
+    case 'play-track':{const list=displayed().filter(canPlay);const at=list.findIndex(t=>t.id===id);if(at>=0)await player.setQueue(list,at,playbackContext());break;}
     case 'toggle':await player.toggle();break;
     case 'previous':await player.previous();break;
     case 'next':await player.next();break;
@@ -557,6 +593,11 @@ async function action(action,el) {
     case 'new-playlist-with-track':playlistForm(activeDialogTrack);break;
     case 'add-to-playlist':{const p=prefs.playlists.find(p=>p.id===id);if(p&&activeDialogTrack&&!p.trackIds.includes(activeDialogTrack)){p.trackIds.push(activeDialogTrack);save();renderLibrary();playlistPicker(activeDialogTrack);notice(`Added to ${p.name}.`);}break;}
     case 'remove-from-playlist':{const p=playlist();if(p){p.trackIds=p.trackIds.filter(i=>i!==id);save();closeDialog();renderLibrary();}break;}
+    case 'mix-playlist':{
+      const list=playlist();
+      if(!list||!list.trackIds.every(id=>find(id)?.status==='ready'))break;
+      closeDialog();await startPlaylistMix(list.trackIds,list.name);break;
+    }
     case 'collection-options':showCollectionOptions();break;
     case 'rename-playlist':playlistForm(null,true);break;
     case 'playlist-up':case 'playlist-down':{const p=playlist();if(p){p.trackIds=moveItem(p.trackIds,index,index+(action==='playlist-up'?-1:1));save();renderLibrary();showCollectionOptions();}break;}
@@ -591,7 +632,7 @@ async function boot() {
     shell();player=new Player($('#audio'),(track,options)=>track.kind==='mix'?resolveMixPlayback(track,options):library.resolvePlayback(track,options));player.repeat=prefs.repeat;player.shuffle=prefs.shuffle;player.audio.volume=prefs.volume;
     renderLibrary();renderPlayer();queueVisibility(!document.body.classList.contains('queue-hidden'));
     const cloud=serverlessTransport();
-    if(cloud?.library)mountUploads({cloud,trigger:$('#add-music'),openDialog,notice});
+    if(cloud?.library)mountUploads({cloud,trigger:$('#add-music'),openDialog,notice,onCatalogChange:updatePersonal});
     const delivery=cloud&&!cloud.legacy?cloud.manifest.artwork:config.artwork;
     const stopArtwork=startArtwork({library,getTracks:()=>tracks,enabled:!config.serverless||Boolean(delivery),delivery,basePath:cloud?.basePath});
     window.addEventListener('pagehide',stopArtwork,{once:true});
