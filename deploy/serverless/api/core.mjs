@@ -1,3 +1,4 @@
+import {organize,importedFolders} from './folder-service.mjs';
 import {collectionAcceptance} from './accept.mjs';
 import {uploads} from './uploads.mjs';
 import {land,submission,authenticated,milestones,profileSignals} from './funnel.mjs';
@@ -43,7 +44,7 @@ export function createHandler({db,objects,uploadStore,dispatch,dispatchMix,secre
  }
  const allowedOrigins=new Set([config.origin,...(config.additionalOrigins??[])]);
  const accounts=createAccounts(db,now);
- const upload=uploads({db,store:uploadStore,now,accept:collectionAcceptance(uploadStore)});
+ const upload=uploads({db,store:uploadStore,now,preview:organize,accept:collectionAcceptance(uploadStore,organize)});
  const cookieValue=(event,headers,name)=>(event.cookies??[headers.cookie??'']).join(';').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1);
  async function sessionFor(user,origin,values){
   const token=randomBytes(32).toString('base64url'),csrf=randomBytes(32).toString('base64url'),expires=now()+30*86400;
@@ -230,7 +231,11 @@ export function createHandler({db,objects,uploadStore,dispatch,dispatchMix,secre
    }
    const scope=scopes.get(directory.dual?selection??'default':undefined);
    const {mixJobs,members,config:catalog}=scope;
-   const profileMembers=new Set(members.keys()),profile=createProfileStore(db,profileMembers,'PROFILE#'+stateOwner(catalog,owner));
+   const personalProfile=path==='/api/profile'&&catalog.libraryId==='personal';
+   const personalLibrary=personalProfile?await db.get('LIBRARY#'+owner):null;
+   const folders=personalProfile?await importedFolders(uploadStore,personalLibrary):null;
+   const profileMembers=new Set(members.keys()),profile=createProfileStore(db,profileMembers,'PROFILE#'+stateOwner(catalog,owner),
+    personalProfile?{owner,folders,revision:personalLibrary?.revision}:null);
    if(catalog.libraryId!=='default')profileMembers.add('mix-house-example');
    // Explicit projection for the owner's deck view. Keep the plan, storage
    // keys, verification hashes and source versions out of public responses.

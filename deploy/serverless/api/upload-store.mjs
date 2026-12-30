@@ -1,10 +1,11 @@
 // The client receives only a short-lived grant for one checksummed part.
 // The bucket and every key are derived from server-side records.
 import {
- PutObjectCommand, AbortMultipartUploadCommand, CompleteMultipartUploadCommand,
+ GetObjectCommand, PutObjectCommand, AbortMultipartUploadCommand, CompleteMultipartUploadCommand,
  CreateMultipartUploadCommand, HeadObjectCommand, ListPartsCommand, UploadPartCommand
 } from '@aws-sdk/client-s3';
 import {getSignedUrl} from '@aws-sdk/s3-request-presigner';
+import {createHash} from 'node:crypto';
 import {InvokeCommand} from '@aws-sdk/client-lambda';
 
 export const partBytes=8*1024**2;
@@ -14,6 +15,15 @@ export function uploadStore(s3,lambda,env){
  if(!/^resonant-uploads-[a-z0-9-]+$/.test(Bucket)||!FunctionName)return null;
  return {
   origin:'https://'+Bucket+'.s3.us-east-2.amazonaws.com',
+  async readManifest(ref,owner){
+   if(!ref.key.startsWith('accepted/'+owner+'/')||!ref.key.endsWith('/manifests/'+ref.sha256+'.json')||!ref.versionId)
+    throw Error('Unexpected collection reference');
+   const data=await s3.send(new GetObjectCommand({Bucket,Key:ref.key,VersionId:ref.versionId}));
+   if(data.ContentLength>5*1024**2){data.Body.destroy();throw Error('Collection too large');}
+   const raw=await data.Body.transformToByteArray();
+   if(createHash('sha256').update(raw).digest('hex')!==ref.sha256)throw Error('Collection checksum failed');
+   return JSON.parse(Buffer.from(raw).toString());
+  },
   async manifest(Key,Body,sha256){
    const ChecksumSHA256=Buffer.from(sha256,'hex').toString('base64');
    let result;
