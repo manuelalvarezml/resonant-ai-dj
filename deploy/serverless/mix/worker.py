@@ -1,21 +1,29 @@
 """Render new sets or revise one owned transition without modifying the parent."""
 
 from __future__ import annotations
-import json, os, shutil, tempfile, time, uuid
-from decimal import Decimal
+
+import json
+import os
+import shutil
+import tempfile
+import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from pathlib import Path
+
 import boto3
 from botocore.config import Config
+from edit_intent import translate
+
+from dj_collection_set_builder.ingest import sha256_file
 from dj_collection_set_builder.mix_lab import compile_lab
-from dj_collection_set_builder.section_mix import compile_sections
+from dj_collection_set_builder.render import RenderError
 from dj_collection_set_builder.render_timing import render_coordinates
 from dj_collection_set_builder.section_hls import render_hls
+from dj_collection_set_builder.section_mix import compile_sections
 from dj_collection_set_builder.transition_plan import revise
 from dj_collection_set_builder.transition_render import render_edit
-from edit_intent import translate
-from dj_collection_set_builder.ingest import sha256_file
-from dj_collection_set_builder.render import RenderError
 
 TERMINAL = {"complete", "failed", "cancelled", "expired"}
 
@@ -162,7 +170,8 @@ def handler(event, context):
                 raise RenderError(str(error)) from error
             compiled["duration_s"] = compiled["plan"]["estimated_duration_s"]
             compiled["warnings"] = list(parent.get("warnings", []))
-            if plan["transitions"][transition - 1]["style"] == "section_free_v1":
+            if (plan["transitions"][transition - 1]["style"] == "section_free_v1"
+                    and "entry_s" not in plan["transitions"][transition - 1]):
                 # Preserve the unsynced warning even after changing blend length.
                 compiled["warnings"] = [
                     f"Transition {transition} uses a {compiled['plan']['transitions'][transition - 1]['duration_bars']}-bar EQ blend without beat sync."
@@ -175,12 +184,16 @@ def handler(event, context):
         else:
             try:
                 compiled = compile_sections(rows)
+                # Persist and pin the same order used by the renderer and edits.
+                by_id = {r["id"]: r for r in rows}
+                rows = [by_id[s["track_id"]] for s in compiled["plan"]["segments"]]
             except ValueError as error:
                 raise RenderError(
                     "Cannot fit safe transitions of at least eight bars for these tracks. Try a different order."
                 ) from error
         if not lab:
             update(
+                trackIds=[s["track_id"] for s in compiled["plan"]["segments"]],
                 duration_s=compiled["duration_s"],
                 warnings=compiled["warnings"],
                 plan=compiled["plan"],

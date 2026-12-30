@@ -295,13 +295,14 @@ def _model(prompt, transition, plan, sections):
         for loop in segment.get("loops", []):
             if loop["join"] != transition - 1:
                 continue
-            bpm = float(segment["source_bpm"])
+            clock = segment.get("tempo_ramp", segment) if deck == "outgoing" else segment
+            bpm = float(clock["source_bpm"])
             anchor = (
                 float(segment["start_s"])
                 if deck == "incoming"
                 else (
                     float(segment["end_s"])
-                    - float(join["overlap_s"]) * float(segment["target_bpm"]) / bpm
+                    - float(join["overlap_s"]) * float(clock["target_bpm"]) / bpm
                 )
             )
             current["loop"] = dict(

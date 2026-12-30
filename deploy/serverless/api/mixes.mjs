@@ -91,7 +91,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
    const allowed=editing?['parentId','transition','prompt']:lab?['lab','trackIds','title']:['trackIds','title'];
    if(Object.keys(body).some(k=>!['releaseId','idempotencyKey',...allowed].includes(k))||
       typeof body.idempotencyKey!=='string'||!uuid.test(body.idempotencyKey))fail(400,'Invalid mix request.');
-   let requestHash,previousHash;
+   let requestHash,previousHash,legacyHash;
    if(editing){
     if(typeof body.parentId!=='string'||!uuid.test(body.parentId)||
        !Number.isInteger(body.transition)||body.transition<1||body.transition>9||
@@ -110,15 +110,17 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
      fail(400,'Choose 2–10 different library tracks and a short mix title.');
     if(lab){
      if(body.trackIds.length!==2)fail(400,'Choose two different tracks for Mix Lab.');
-     requestHash=sha(JSON.stringify(['mix-lab-v1',config.releaseId,config.mixBuild,body.trackIds]));
+     previousHash=sha(JSON.stringify(['mix-lab-v1',config.releaseId,config.mixBuild,body.trackIds]));
+     requestHash=sha(JSON.stringify(['mix-lab-v2',previousHash]));
     }else{
-     previousHash=sha(JSON.stringify([config.releaseId,config.mixBuild,body.trackIds]));
-     requestHash=sha(JSON.stringify(['section-eq-v1',previousHash]));
+     legacyHash=sha(JSON.stringify([config.releaseId,config.mixBuild,body.trackIds]));
+     previousHash=sha(JSON.stringify(['section-eq-v1',legacyHash]));
+     requestHash=sha(JSON.stringify(['tempo-dynamics-v1',legacyHash]));
     }
    }
    const hex=sha(owner+'\n'+body.idempotencyKey).slice(0,32),id=`${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
    const existing=await db.get('MIX#'+id);
-   if(existing){if(existing.owner!==owner||(existing.requestHash!==requestHash&&(!previousHash||existing.requestHash!==previousHash)))fail(409,'This request key belongs to different inputs.');return send(await get(id,owner));}
+   if(existing){if(existing.owner!==owner||![requestHash,previousHash,legacyHash].filter(Boolean).includes(existing.requestHash))fail(409,'This request key belongs to different inputs.');return send(await get(id,owner));}
    const cached=await db.get('MIXCACHE#'+owner+'#'+requestHash);
    if(cached?.ttl>now()){const j=await get(cached.jobId,owner);if(j.status==='complete')return publicJob(j);}
    let inputs;

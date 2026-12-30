@@ -1,10 +1,11 @@
 """Bounded, source-coordinate revisions of one section mix join."""
 
+import json
 from copy import deepcopy
 from hashlib import sha256
-import json
 
-from .section_mix import RATE, VERSION, _nearest, phrase_samples
+from .section_mix import RATE, VERSION, _nearest, duration_s, phrase_samples
+from .section_mix import speed as rate
 
 FRAME = 1024  # AAC-LC samples per access unit
 GUARD = 16 * FRAME  # solo material at each end, including crossfade handles
@@ -14,8 +15,12 @@ def samples(seconds):
     return round(seconds * RATE)
 
 
-def rate(segment):
-    return segment["target_bpm"] / segment["source_bpm"]
+def outgoing_clock(segment):
+    """The two-track splice uses the outgoing deck's steady exit rate."""
+    ramp = segment.get("tempo_ramp")
+    if not ramp:
+        return segment
+    return dict(segment, source_bpm=ramp["source_bpm"], target_bpm=ramp["target_bpm"])
 
 
 def source_end(segment, index):
@@ -25,7 +30,9 @@ def source_end(segment, index):
     return segment["end_s"]
 
 
-def extra(segment, index):
+def extra(segment, index, outgoing=True):
+    if outgoing:
+        segment = outgoing_clock(segment)
     # The unmodified source bounds remain available for numbering and undo.
     # Only the audio duration accounts for an omitted outgoing tail.
     span = lambda end: samples((end - segment["start_s"]) / rate(segment))
@@ -41,13 +48,13 @@ def layout(plan, index):
     """First and last affected sample, then the duration, on the ideal clock."""
     pos = 0
     for k, segment in enumerate(plan["segments"]):
-        pos += samples((segment["end_s"] - segment["start_s"]) / rate(segment))
-        pos += extra(segment, k - 1) + extra(segment, k)
+        pos += samples(duration_s(segment))
+        pos += extra(segment, k - 1, False) + extra(segment, k)
         if k < len(plan["transitions"]):
             duration = samples(plan["transitions"][k]["overlap_s"])
             if k == index:
                 first = pos - duration - max(0, extra(segment, k))
-                last = pos + extra(plan["segments"][k + 1], k)
+                last = pos + extra(plan["segments"][k + 1], k, False)
             pos -= duration
     return first, last, pos
 
@@ -179,11 +186,12 @@ def revise(parent, rows, transition, edit):
         raise ValueError("Choose either a new loop or remove the existing one.")
     if loop and loop["deck"] not in ("outgoing", "incoming"):
         raise ValueError("Name the incoming or outgoing deck.")
-    anchors = [left["end_s"] - join["overlap_s"] * rate(left), right["start_s"]]
+    outgoing = outgoing_clock(left)
+    anchors = [left["end_s"] - join["overlap_s"] * rate(outgoing), right["start_s"]]
     bars = number(edit.get("blendBars", join["duration_bars"]))
     if bars not in (8, 16, 32):
         raise ValueError("Choose an 8, 16 or 32 bar blend.")
-    tempo = min(left["target_bpm"], right["target_bpm"])
+    tempo = min(outgoing["target_bpm"], right["target_bpm"])
     length = phrase_samples(bars, tempo) / RATE
     resizing = bars != join["duration_bars"]
     swap = length / 2 if resizing else join["swap_s"]
@@ -193,25 +201,36 @@ def revise(parent, rows, transition, edit):
     if "fadeBars" in edit:
         hold = length - number(edit["fadeBars"], bars - 1) * 240 / tempo
     attack = (0.04 if synced else length / 4) if resizing else join["attack_s"]
+    if not synced and "entry_s" in join:
+        bar = length / bars
+        attack = bar
+        hold = length - edit["fadeBars"] * bar if "fadeBars" in edit else swap - bar / 2
+        join.update(entry_s=swap - bar / 2, exit_s=length if "fadeBars" in edit else swap + bar / 2)
     if abs(swap - attack) < 1 / RATE:
         swap = attack
     if abs(swap - hold) < 1 / RATE:
         hold = swap
-    if not max(attack, join["ramp_s"]) <= swap <= hold < length:
+    if "entry_s" in join:
+        valid = (0 <= join["entry_s"] <= swap <= join["exit_s"] <= length
+                 and 0 <= hold < join["exit_s"] and join["entry_s"] + attack <= length)
+    else:
+        valid = max(attack, join["ramp_s"]) <= swap <= hold < length
+    if not valid:
         raise ValueError("Swap bass after the entry fade and before the exit fade starts.")
     join.update(duration_bars=bars, overlap_s=length, swap_s=swap, hold_s=hold, attack_s=attack)
     grids = []
     moved = False
     for k, (deck, segment) in enumerate(zip(("outgoing", "incoming"), (left, right))):
         row = rows[index + k]
+        clock = right if k else outgoing
         selected = loop if loop and deck == loop["deck"] else None
         spec = edit.get(deck)
         if selected and selected.get("label"):
-            if spec and cue(row, segment, spec) != cue(row, segment, selected):
+            if spec and cue(row, clock, spec) != cue(row, clock, selected):
                 raise ValueError("Give one section cue for each deck.")
             spec = selected
         if spec:
-            anchors[k], boundary = cue(row, segment, spec)
+            anchors[k], boundary = cue(row, clock, spec)
             join[deck + "_section"] = spec["label"]
             moved = True
         if numbered or loop or edit.get("removeLoop"):
@@ -221,7 +240,7 @@ def revise(parent, rows, transition, edit):
             else:
                 segment.pop("loops", None)
         if numbered and deck == numbered["deck"]:
-            item = section_loop(row, segment, anchors[k], length, index, numbered)
+            item = section_loop(row, clock, anchors[k], length, index, numbered)
             segment.setdefault("loops", []).append(item)
             segment["loops"].sort(key=lambda item: item["start_s"])
         if selected:
@@ -229,11 +248,11 @@ def revise(parent, rows, transition, edit):
             if count not in (1, 2, 4, 8):
                 raise ValueError("Choose a loop of 1, 2, 4 or 8 bars.")
             offset = 0 if selected.get("label") else number(selected.get("bar", 1), 32) - 1
-            period = 240 / segment["source_bpm"]
+            period = 240 / clock["source_bpm"]
             start = anchors[k] + offset * period
             if selected.get("label") and start + count * period > boundary + 0.065:
                 raise ValueError("That loop extends past the requested section.")
-            grid_errors(row, segment, start, count)
+            grid_errors(row, clock, start, count)
             segment.setdefault("loops", []).append(
                 dict(
                     join=index,
@@ -248,10 +267,10 @@ def revise(parent, rows, transition, edit):
                 continue
             if item.get("exit") and (resizing or spec):
                 raise ValueError("Remove the exit loop before moving its outgoing cue or blend length.")
-            shift = (item["start_s"] - anchors[k]) / rate(segment)
+            shift = (item["start_s"] - anchors[k]) / rate(clock)
             if (
                 shift < -1 / RATE
-                or shift + item["length_s"] / rate(segment) > length + 1 / RATE
+                or shift + item["length_s"] / rate(clock) > length + 1 / RATE
             ):
                 raise ValueError(
                     "The loop must fit inside this phrase. Move or remove it first."
@@ -263,23 +282,28 @@ def revise(parent, rows, transition, edit):
             or edit.get("outgoing")
             or (loop and loop.get("label"))
         ):
-            grids.append(grid_errors(row, segment, anchors[k], bars))
+            grids.append(grid_errors(row, clock, anchors[k], bars))
     if grids:
         drift = sorted(abs(a - b) for a, b in zip(*grids))
         p95 = drift[int(0.95 * (len(drift) - 1))]
         if p95 > 0.060 or max(drift) > 0.125:
             raise ValueError("These sections drift out of sync. Choose another cue.")
         join["drift_p95_s"] = p95
+        join["drift_max_s"] = max(drift)
     if moved or resizing:
-        left["end_s"] = anchors[0] + length * rate(left)
+        left["end_s"] = anchors[0] + length * rate(outgoing)
         right["start_s"] = anchors[1]
+    if (("tempo_ramp" in left and anchors[0] < left["tempo_ramp"]["end_s"] + .5 * rate(outgoing))
+            or ("tempo_ramp" in right and right["start_s"] + (length + .5) * rate(right)
+                > right["tempo_ramp"]["start_s"])):
+        raise ValueError("The edit would cross a tempo change. Choose a closer cue or shorter blend.")
     for k, segment in enumerate((left, right), index):
         head = samples(joins[k - 1]["overlap_s"]) if k else 0
         tail = samples(joins[k]["overlap_s"]) if k < len(joins) else 0
         if (
             segment["start_s"] < 0
             or segment["end_s"] > rows[k]["duration_s"] + 1 / RATE
-            or samples((segment["end_s"] - segment["start_s"]) / rate(segment))
+            or samples(duration_s(segment))
             + min(0, extra(segment, k)) < head + tail + RATE
         ):
             raise ValueError(
@@ -317,7 +341,10 @@ def splice_window(parent, plan, index):
     if first < 6 * FRAME or last > old_total + offset + previous - 6 * FRAME:
         raise ValueError("Insufficient clean audio at this splice.")
     clips = deepcopy(plan["segments"][index : index + 2])
+    clips[0] = outgoing_clock(clips[0])
     left, right = clips
+    exit_ramp = left.pop("tempo_ramp", None)
+    entry_ramp = right.pop("tempo_ramp", None)
     for segment in clips:
         segment["loops"] = [
             dict(l, join=0) for l in segment.get("loops", []) if l["join"] == index
@@ -332,6 +359,9 @@ def splice_window(parent, plan, index):
     right["end_s"] = right["start_s"] + (
         join["overlap_s"] + (last + shift - end - offset) / RATE
     ) * rate(right)
+    if ((exit_ramp and left["start_s"] < exit_ramp["end_s"])
+            or (entry_ramp and right["end_s"] > entry_ramp["start_s"])):
+        raise ValueError("The patch would cross a tempo change. Use a smaller edit.")
     local = dict(engine=VERSION, segments=clips, transitions=[join])
     if abs(layout(local, 0)[2] - (last - first + shift)) > 1:
         raise ValueError("Invalid patch size.")

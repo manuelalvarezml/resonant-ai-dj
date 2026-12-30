@@ -1,5 +1,9 @@
 # DJ Engine V1 Data Contracts
 
+## 2026-12-30 — DJ tempo dynamics
+
+A [section plan](TEMPO_DYNAMICS.md) may include `tempo_ramp` on a segment. Segment BPM fields describe entry. The ramp contains absolute source bounds `start_s` and `end_s`, exit `source_bpm` and `target_bpm`, and private pairs of source seconds and elapsed ramp seconds in `points`. Only the bounds and exit BPM fields reach the timeline API. An absent ramp means fixed speed. The worker stores track IDs and source versions in rendered order.
+
 ## 2026-12-15 — Faster Resonant text matching
 
 No wire or estimator schema changes. The hosted text loader checks the pinned manifest and tensor layout. [Timings, costs and verification](FIND_TRACKS_LATENCY.md).

@@ -6,7 +6,7 @@ Use **Swap** to reverse the order before selecting **Mix tracks**. Press the rec
 
 ## How the recommendation works
 
-The [planner](../src/dj_collection_set_builder/mix_lab.py) reuses the section compiler’s tempo bounds, measured timing checks and section cues. It keeps up to five seconds on either side of the common window. Both tracks keep their order. No new inference runs.
+The [tempo search](TEMPO_DYNAMICS.md) also checks local phrases when the section boundary misses a stable passage. The [planner](../src/dj_collection_set_builder/mix_lab.py) reuses the section compiler’s tempo bounds, measured timing checks and section cues. It keeps up to five seconds on either side of the common window. Both tracks keep their order. No new inference runs.
 
 | Estimated fit | First choice | Other previews |
 | --- | --- | --- |

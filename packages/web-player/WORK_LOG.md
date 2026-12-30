@@ -996,3 +996,7 @@ comparison and keyboard focus. These checks used no new audio renders.
 The owner requested a two-track experiment tab with the DJ decks, an automatic recommendation and alternatives. [Mix Lab](../../docs/MIX_LAB.md) uses three real renders and one submission. A shared playback ID keeps listening updates tied to the owned job. A separate preview number matches the decks to the selected recording.
 
 Local checks passed for 233 player tests, 57 API tests, 35 operations tests and four FFmpeg integration tests. A Chrome rehearsal with a synthetic media fixture and the hosted player overlay exercised duplicate rejection, title matching, swap, navigation while rendering, three playback selections, reload and change of tracks. At 320 × 700 the decks initially extended below the pane. Tighter spacing brought both decks inside it. Also checked widths of 390, 768 and 1320 pixels. Physical phone and subjective listening checks remain open.
+
+## 2026-12-30 — DJ tempo dynamics
+
+The owner requested beat matching and seamless tempo changes. The player follows the rendered order and reports unsynced transitions. All 236 player tests and 118 syntax checks passed. The offline Chrome preview checked nine transitions, 24 points inside tempo changes and widths of 1320, 768, 390 and 320 pixels. [Details and limits](../../docs/TEMPO_DYNAMICS.md).

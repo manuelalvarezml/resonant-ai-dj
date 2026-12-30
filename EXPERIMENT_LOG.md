@@ -1443,3 +1443,7 @@ Simulating tab suspension reproduced the false timeout. The corrected client fet
 ## 2026-12-29 — Mix Lab coverage
 
 Compiled three filter graphs for each of 34,782 ordered pairs of 187 frozen catalog entries, including the duplicate hidden by the player. No timing or bounds failures. These checks used cached evidence. Synthetic FFmpeg checks distinguished the level at the center of a dip, a quick cut and a crossfade. [Method and limitations](docs/MIX_LAB.md).
+
+## 2026-12-30 — DJ tempo dynamics
+
+The prior plan reproduced exactly from saved evidence. The new plan matched nine of nine transitions. Repeated FFmpeg tempo commands accumulated timing errors on pulses. Switching to sample-counted intervals removed the accumulated error. Moving boundaries away from detected beats reduced transient loss. All 34,782 ordered library pairs and 150 sampled ten-track sets compiled, including the shortest excerpt after a constrained ordering retry. [Method and limits](docs/TEMPO_DYNAMICS.md).

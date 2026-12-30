@@ -1,5 +1,9 @@
 # Section-aware generated mixes
 
+## Tempo changes · Resonant 0.6.0
+
+Release `section_mix.py`, `section_graph.py`, `transition_plan.py`, `worker.py` and `edit_intent.py` together with the API projection, cache changes and player. Retain the pinned FFmpeg, analysis and media versions. The [tempo guide](../../../docs/TEMPO_DYNAMICS.md) supersedes the initial fixed-order and unsynced overlap policy below. Drain the render slot before switching versions. Verify the two decks, legacy playback and editability. Retain both earlier pointers and aliases for rollback.
+
 ## Whole-section loops · Resonant 0.4.2
 
 Publish the revised interpreter, worker and transition planner with the API

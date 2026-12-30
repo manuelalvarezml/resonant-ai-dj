@@ -1,11 +1,11 @@
 """CI tests for the pure edit compiler. No analysis packages or cloud required."""
 
+import sys
+import unittest
 from copy import deepcopy
 from importlib import import_module
 from pathlib import Path
-import sys
 from types import ModuleType
-import unittest
 
 pkg = ModuleType("edit_tools")
 pkg.__path__ = [str(Path(__file__).parents[1] / "src/dj_collection_set_builder")]
@@ -135,7 +135,41 @@ class EditPlan(unittest.TestCase):
         plan = editor.revise(parent, rows, 1, dict(bassAfterBars=4))["plan"]
         join = plan["transitions"][0]
         self.assertEqual(join["style"], "section_free_v1")
-        self.assertEqual(join["swap_s"], join["attack_s"])
+        self.assertAlmostEqual(
+            join["swap_s"], 4 * 240 / min(s["target_bpm"] for s in plan["segments"])
+        )
+        self.assertAlmostEqual(join["entry_s"] + join["attack_s"] / 2, join["swap_s"])
+        self.assertAlmostEqual(join["exit_s"] - join["entry_s"], join["overlap_s"] / 16)
+
+    def test_edit_on_each_side_of_a_ramp_uses_the_correct_clock(self):
+        rows = [row(i, b) for i, b in enumerate((100, 112, 125))]
+        plan = engine.compile_sections(rows)["plan"]
+        bridge = plan["segments"][1]
+        for index, deck in enumerate(("incoming", "outgoing")):
+            clock = bridge if not index else bridge["tempo_ramp"]
+            cut = editor.revise(
+                plan,
+                rows,
+                index + 1,
+                dict(loop=dict(deck=deck, bar=2, bars=2, repeats=2)),
+            )
+            self.assertEqual(
+                cut["window"]["segments"][1 - index]["target_bpm"], clock["target_bpm"]
+            )
+            self.assertFalse(any("tempo_ramp" in s for s in cut["window"]["segments"]))
+            self.assertAlmostEqual(
+                cut["plan"]["estimated_duration_s"] - plan["estimated_duration_s"],
+                4 * 240 / clock["target_bpm"],
+                delta=2 / 44100,
+            )
+            plan = cut["plan"]
+        with self.assertRaisesRegex(ValueError, "tempo change"):
+            editor.revise(
+                plan,
+                rows,
+                2,
+                dict(outgoing=dict(label="verse", bar=1), removeLoop=True),
+            )
 
     def test_no_crossing_of_the_hour_limit(self):
         rows = [row(i, 65) for i in range(10)]

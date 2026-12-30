@@ -14,10 +14,12 @@ const labels = {
 
 function overview(job) {
   const warnings = job.warnings ?? [];
-  const handoffs = warnings.filter(w => w.includes('short handoff (not beatmatched)')).length;
-  return `${handoffs ? `<p>${handoffs} short handoff(s) without beatmatching</p>` : ''}
+  const handoffs = warnings.filter(w => w.includes('short handoff (not beatmatched)') || w.includes('without beat sync')).length;
+  const order = warnings.find(w=>w.startsWith('Mix order adjusted'));
+  const details = warnings.filter(w=>w!==order);
+  return `${order ? '<p>'+esc(order)+'</p>' : ''}${handoffs ? `<p>${handoffs} transition${handoffs===1?'':'s'} without beat sync</p>` : ''}
     ${warnings.some(w=>w.startsWith('Automatically fitted')) ? '<p>Shorter excerpts keep this mix under 60 minutes. Every selected track is included.</p>' : ''}
-    ${warnings.length ? `<details><summary>Transition details and listening review</summary><ul>${warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></details>` : '<p>Mix follows the playlist order.</p>'}`;
+    ${details.length ? `<details><summary>Transition details and listening review</summary><ul>${details.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></details>` : order ? '' : '<p>Mix follows the playlist order.</p>'}`;
 }
 
 function mixRow(node, {player, tracks, request, refresh, report, edits, choose}) {

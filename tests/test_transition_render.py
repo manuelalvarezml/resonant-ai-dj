@@ -1,8 +1,8 @@
 """Synthetic FFmpeg integration. No catalog audio, accounts or model calls."""
 
+import subprocess
 from hashlib import sha256
 from pathlib import Path
-import subprocess
 
 import pytest
 
@@ -194,6 +194,7 @@ def test_section_pair_replaces_tail_without_moving_next_track(tmp_path):
 
 def test_lab_distinct_audio_and_separate_faders(tmp_path: Path):
     import numpy as np
+
     from dj_collection_set_builder.mix_lab import compile_lab
 
     rows = sources(tmp_path)[:2]
@@ -220,3 +221,72 @@ def test_lab_distinct_audio_and_separate_faders(tmp_path: Path):
     assert levels["dip"] < .05
     assert .45 < levels["fade"] < .86
     assert levels["cut"] > levels["fade"]
+
+
+@pytest.mark.parametrize("a,b", [(0.93, 1.07), (1.07, 0.93)])
+def test_tempo_glide_keeps_transients_on_the_clock_and_preserves_pitch(a, b):
+    """A duration check alone would miss drift concealed by trailing padding."""
+    import numpy as np
+
+    from dj_collection_set_builder.section_graph import tempo_graph
+    from dj_collection_set_builder.section_mix import RATE, duration_s, ramp_points
+
+    segment = dict(
+        start_s=0,
+        end_s=80,
+        source_bpm=120,
+        target_bpm=120 * a,
+        tempo_ramp=dict(start_s=10.1, end_s=70.1, source_bpm=120, target_bpm=120 * b),
+    )
+    beats = np.arange(1, 79, 0.5).tolist()
+    segment["tempo_ramp"]["points"] = ramp_points(segment, beats)
+    size = round(duration_s(segment) * RATE)
+    filters = []
+    label = tempo_graph(filters, "[0:a]asetpts=PTS-STARTPTS,", segment, 0, size)
+    audio = np.zeros((80 * RATE, 2), dtype="<f4")
+    pulse = np.hanning(441) * np.sin(np.arange(441) * 0.1)
+    for t in beats:
+        j = round(t * RATE)
+        audio[j : j + 441, 0] = pulse
+    audio[:, 1] = 0.12 * np.sin(2 * np.pi * 550 * np.arange(len(audio)) / RATE)
+    raw = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "f32le",
+            "-ar",
+            str(RATE),
+            "-ac",
+            "2",
+            "-i",
+            "pipe:0",
+            "-filter_complex_threads",
+            "1",
+            "-filter_complex",
+            ";".join(filters + [label + "anull[out]"]),
+            "-map",
+            "[out]",
+            "-f",
+            "f32le",
+            "pipe:1",
+        ],
+        input=audio.tobytes(),
+    )
+    out = np.frombuffer(raw, dtype="<f4").reshape(-1, 2)
+    assert len(out) == size
+    # Independently integrate the analytical velocity on a one-ms clock.
+    t = np.arange(0, size / RATE, 0.001)
+    u = np.clip((t - 10.1 / a) / 60, 0, 1)
+    source = np.cumsum(a + (b - a) * u * u * (3 - 2 * u)) * 0.001
+    for expected in np.interp(beats, source, t):
+        j = round(expected * RATE)
+        peak = np.max(abs(out[j - 1600 : j + 1600, 0]))
+        assert peak > 0.25, expected
+    for i in (4, 18, 35, 56, 73):
+        power = abs(np.fft.rfft(out[i * RATE : (i + 1) * RATE, 1]))
+        assert abs(np.argmax(power) - 550) <= 2
+    # No silent holes at the internal crossfades.
+    tone = out[: len(out) // 2205 * 2205, 1].reshape(-1, 2205)
+    assert np.min(np.sqrt(np.mean(tone**2, axis=1))) > 0.035

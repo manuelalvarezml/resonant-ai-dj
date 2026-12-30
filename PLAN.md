@@ -1,5 +1,9 @@
 # DJ Collection Analyzer & Set Builder — Product Plan
 
+## 2026-12-30 — DJ tempo dynamics
+
+[Beat matching and smooth tempo changes](docs/TEMPO_DYNAMICS.md) take priority over playlist order for new DJ mixes. Review the tradeoff between aligned phrases and excerpt length by ear. Storytelling remains deferred.
+
 ## 2026-12-15 — Find tracks after a suspended tab
 
 The hosted player now recovers a finished search after browser suspension. [Verification](docs/FIND_TRACKS_LATENCY.md).

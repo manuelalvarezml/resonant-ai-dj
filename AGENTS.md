@@ -1,5 +1,9 @@
 # Agent takeover — DJ Collection Set Builder
 
+## 2026-12-30 — DJ tempo dynamics
+
+[Tempo dynamics](docs/TEMPO_DYNAMICS.md) keeps both decks steady during each overlap and permits gradual changes between them. Keep the rendered order, source versions, edit windows and deck clocks aligned. A GitHub merge alone does not publish the player or workers.
+
 ## 2026-12-29 — Resonant 0.5.0
 
 [Mix Lab](docs/MIX_LAB.md) compares three short transitions on the shared decks. Keep the lab cache, history and playback separate from full mixes. A comparison uses one render admission and no model request.

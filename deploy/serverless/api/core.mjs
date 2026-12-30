@@ -207,8 +207,9 @@ export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,go
      if(!plan?.segments?.every(s=>members.has(s.track_id))||!plan.transitions)fail(409,'Mix timing unavailable.');
      return {
       duration:plan.estimated_duration_s,
-      segments:plan.segments.map(({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db,loops})=>
+      segments:plan.segments.map(({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db,tempo_ramp:r,loops})=>
         ({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db,
+          tempo_ramp:r?{start_s:r.start_s,end_s:r.end_s,source_bpm:r.source_bpm,target_bpm:r.target_bpm}:undefined,
           loops:loops?.map(({start_s,length_s,repeats,exit,first_section,last_section})=>({
             start_s,length_s,repeats,...(Number.isInteger(first_section)?{first_section,last_section,exit:exit===true}:{})
           }))})),

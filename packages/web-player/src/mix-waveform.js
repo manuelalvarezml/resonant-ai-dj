@@ -1,3 +1,5 @@
+import {sourceAt,timeAt} from './mix-timeline.js';
+
 // RPK1: magic, source SHA-256, stereo sample count, grid correction (samples),
 // then one unsigned positive peak, negative magnitude and RMS per 100 frames.
 const rate = 44100, hop = 100, header = 44;
@@ -26,12 +28,14 @@ export async function loadPeaks(hash, hosted, signal) {
 // The renderer cuts at cue, then stretches at source seconds per mix second.
 // Never quantize a peak to a grid tick: any phase difference must stay visible.
 export function peakWindow(clip, data, left, span, width) {
-  const origin = (clip.cue+(left-clip.start)*clip.rate)*data.fps;
-  const count = span*clip.rate*data.fps;
+  const origin = sourceAt(clip,left)*data.fps;
+  const count = sourceAt(clip,left+span)*data.fps-origin;
   const first = Math.max(0,Math.floor(clip.cue*data.fps),Math.floor(origin)-1);
-  const limit = (clip.cue+(clip.end-clip.start)*clip.rate)*data.fps;
+  const limit = sourceAt(clip,clip.end)*data.fps;
   const end = Math.min(data.frames,Math.ceil(limit),Math.ceil(origin+count)+1);
-  return {first, end, x:i=>(i+.5-origin)*width/count};
+  const x = clip.ramp ? i=>(timeAt(clip,(i+.5)/data.fps)-left)*width/span :
+    i=>(i+.5-origin)*width/count;
+  return {first,end,x};
 }
 
 // At wide zoom, bound the path to a few points per pixel. Keep short

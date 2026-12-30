@@ -33,12 +33,15 @@ function joinLabel(join) {
   return join.automation ? join.automation.duration_bars+' bars · synced' : 'EQ blend';
 }
 
+function shiftLabel(rate) {
+  const shift = (100*(rate-1)).toFixed(2);
+  return Number(shift)===0 ? '0.00%' : (shift>0 ? '+' : '')+shift.replace('-','−')+'%';
+}
+
 export function deckFacts({track,sourceBpm,rate}) {
   const key = trackFacts(track).keyLabel.replace(/ (major|minor)$/i, (_,mode)=>mode.toLowerCase()==='minor'?'m':'');
   const original = Number.isFinite(sourceBpm) && sourceBpm>0 ? sourceBpm.toFixed(1) : '—';
-  const shift = (100*(rate-1)).toFixed(2);
-  const adjustment = Number(shift)===0 ? '0.00%' : (shift>0 ? '+' : '')+shift.replace('-','−')+'%';
-  return {key:key||'—',original,adjustment};
+  return {key:key||'—',original,adjustment:shiftLabel(rate)};
 }
 
 function deckHTML(letter, color) {
@@ -194,7 +197,7 @@ function deckView(root, playAt, limit) {
     picker.selectedIndex = 0;
     jump(index);
   };
-  function update({clip, state, level, bands:values, position, visit}) {
+  function update({clip, state, level, bands:values, position, visit, tempo, rate, sourceBpm}) {
     const source=clip.source ?? clip;
     const duration=source.end-source.start;
     if (clip !== active) {
@@ -244,6 +247,11 @@ function deckView(root, playAt, limit) {
       $('.mv-tempo strong').textContent = Number.isFinite(clip.tempo) ? clip.tempo.toFixed(1) : '—';
       $('.mv-times span:last-child').textContent = formatTime(duration);
       volume.title = 'Channel trim '+clip.gain.toFixed(1)+' dB';
+    }
+    if (clip.ramp) {
+      $('.mv-original').textContent = sourceBpm.toFixed(1);
+      $('.mv-shift').textContent = shiftLabel(rate);
+      $('.mv-tempo strong').textContent = tempo.toFixed(1);
     }
     const available = limit();
     if (lastLimit !== available) {
@@ -459,7 +467,7 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit})
     if (a) {
       const elapsed = frame.time-frame.join.start;
       const action = a.entry_s!=null ?
-        (elapsed<a.hold_s ? 'Deck A' : elapsed>=a.entry_s+a.attack_s ? 'Deck B' :
+        (elapsed<a.hold_s ? (frame.index%2?'Deck B':'Deck A') : elapsed>=a.entry_s+a.attack_s ? (frame.index%2?'Deck A':'Deck B') :
           elapsed<a.entry_s ? 'Fading out' : elapsed>=a.exit_s ? 'Fading in' : 'Switching decks') :
         frame.time>=frame.join.end ? 'Transition complete' : elapsed < 0 ? 'Next transition' : elapsed < a.swap_s-a.ramp_s ? 'Incoming bass cut' :
         elapsed < a.swap_s+a.ramp_s ? 'Bass swap' : elapsed < a.hold_s ? 'Outgoing held' : 'Outgoing fade';

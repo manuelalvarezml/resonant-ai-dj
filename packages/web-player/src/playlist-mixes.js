@@ -9,7 +9,7 @@ export async function request(path,body){
  const r=await fetch(path,{...options,cache:'no-store'});const data=await r.json();if(!r.ok)throw Error(data.error||'Mix service unavailable.');return data;
 }
 export async function createPlaylistMix(trackIds,title){
- if(trackIds.length<2||trackIds.length>10||new Set(trackIds).size!==trackIds.length)throw Error('Choose 2–10 different tracks. Mixes keep your playlist order.');
+ if(trackIds.length<2||trackIds.length>10||new Set(trackIds).size!==trackIds.length)throw Error('Choose 2–10 different tracks.');
  const cloud=serverlessTransport(),key='resonant:mix-submit:'+ (cloud?.user?.id??'local');
  const fingerprint=JSON.stringify(trackIds);let saved;try{saved=JSON.parse(sessionStorage.getItem(key));}catch{}
  const idempotencyKey=saved?.fingerprint===fingerprint&&saved.until>Date.now()?saved.idempotencyKey:crypto.randomUUID();

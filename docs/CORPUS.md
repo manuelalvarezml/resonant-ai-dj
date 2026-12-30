@@ -1,5 +1,9 @@
 # Corpus Policy and Manifest
 
+## 2026-12-30 — DJ tempo dynamics
+
+[Tempo verification](TEMPO_DYNAMICS.md) reused frozen beat and section estimates. Signal tests use generated tones and pulses. No source recordings or analysis records changed.
+
 ## 2026-12-15 — Faster Resonant text matching
 
 All 187 tracks and their analysis remain unchanged. Performance checks reuse stored test data. [Timings, costs and verification](FIND_TRACKS_LATENCY.md).
