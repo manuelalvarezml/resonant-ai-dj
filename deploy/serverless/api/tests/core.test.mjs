@@ -239,3 +239,22 @@ test('edit POST on the existing mix route dispatches one private job with immuta
  assert.equal(job.parentId,id);
  assert.deepEqual(db.rows.get('MIX#'+job.id).trackIds,['one','two']);
 });
+
+test('lab timeline contains only the signed-in listener’s timing and ranked styles',async()=>{
+ const h=await harness(), id=randomUUID();
+ const event={...h.event('/api/mixes/'+id,'GET',null,h.cookie),queryStringParameters:{view:'timeline'}};
+ const job={owner:'listener',lab:true,recommendation:'tempo',ttl:2000000600,releaseId:h.config.releaseId,
+  status:'complete',prefix:'private',previews:['dip','cut','fade'].map(technique=>({
+   sha256:'private',measurements:{},duration_s:25,plan:{technique,estimated_duration_s:25,
+    segments:[{track_id:'one',reason:'private'}],transitions:[{entry_s:1,exit_s:7,reason:'private'}]}}))};
+ h.db.rows.set('MIX#'+id,job);
+ const response=await h.handler(event);
+ assert.equal(response.statusCode,200);
+ const data=JSON.parse(response.body);
+ assert.deepEqual(data.previews.map(p=>p.technique),['dip','cut','fade']);
+ assert.deepEqual(data.previews[0].transitions,[{entry_s:1,exit_s:7}]);
+ assert.equal(data.recommendation,'tempo');
+ assert.doesNotMatch(response.body,/private|sha256|measurements|prefix/);
+ job.owner='other';
+ assert.equal((await h.handler(event)).statusCode,404);
+});

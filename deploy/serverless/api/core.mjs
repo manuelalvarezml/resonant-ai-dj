@@ -203,20 +203,27 @@ export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,go
     if(!job||job.owner!==owner||!(job.ttl>now())||job.releaseId!==config.releaseId||
        !['complete','playable','verifying'].includes(job.status)||
        (job.status!=='complete'&&!(job.deadline>now())))fail(404,'Mix not found.');
-    const plan=job.plan;
-    if(!plan?.segments?.every(s=>members.has(s.track_id))||!plan.transitions)fail(409,'Mix timing unavailable.');
-    return response(200,{
-     duration:plan.estimated_duration_s,
-     segments:plan.segments.map(({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db,loops})=>
-       ({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db,
-         loops:loops?.map(({start_s,length_s,repeats,exit,first_section,last_section})=>({
-           start_s,length_s,repeats,...(Number.isInteger(first_section)?{first_section,last_section,exit:exit===true}:{})
-         }))})),
-     transitions:plan.transitions.map(({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s})=>({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s}))
-    });
+    function timeline(plan){
+     if(!plan?.segments?.every(s=>members.has(s.track_id))||!plan.transitions)fail(409,'Mix timing unavailable.');
+     return {
+      duration:plan.estimated_duration_s,
+      segments:plan.segments.map(({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db,loops})=>
+        ({track_id,start_s,end_s,start_downbeat_index,end_downbeat_index,target_bpm,source_bpm,gain_db,
+          loops:loops?.map(({start_s,length_s,repeats,exit,first_section,last_section})=>({
+            start_s,length_s,repeats,...(Number.isInteger(first_section)?{first_section,last_section,exit:exit===true}:{})
+          }))})),
+      transitions:plan.transitions.map(({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s,entry_s,exit_s})=>({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s,entry_s,exit_s}))
+     };
+    }
+    if(job.lab){
+     if(job.status!=='complete'||job.previews?.length!==3)fail(409,'Mix timing unavailable.');
+     return response(200,{recommendation:job.recommendation,
+      previews:job.previews.map(({plan,duration_s})=>({...timeline(plan),technique:plan.technique,duration_s}))});
+    }
+    return response(200,timeline(job.plan));
    }
    if(path==='/api/mixes'&&method==='POST')return response(202,await mixJobs.submit(body,owner));
-   if(path==='/api/mixes'&&method==='GET')return response(200,await mixJobs.list(owner));
+   if(path==='/api/mixes'&&method==='GET')return response(200,await mixJobs.list(owner,event.queryStringParameters?.view==='lab'));
    const mixMatch=path?.match(/^\/api\/mixes\/([a-f0-9-]{36})(?:\/(cancel|playback|manifest))?$/);
    if(mixMatch){const [,id,action]=mixMatch;
     if(method==='GET'&&!action)return response(200,await mixJobs.status(id,owner));

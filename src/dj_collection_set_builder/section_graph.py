@@ -107,14 +107,18 @@ def compile_graph(source, plan):
             entry = joins[i - 1]
             head = samples(entry["overlap_s"])
             low.append(fade("in", samples(entry["swap_s"]), samples(entry["ramp_s"])))
-            channel.append(fade("in", 0, samples(entry["attack_s"])))
+            channel.append(fade("in", samples(entry.get("entry_s", 0)), samples(entry["attack_s"])))
         if i < len(joins):
             exit_cue = joins[i]
             tail = samples(exit_cue["overlap_s"])
             ramp = samples(exit_cue["ramp_s"])
             low.append(fade("out", size - tail + samples(exit_cue["swap_s"]) - ramp, ramp))
             hold = samples(exit_cue["hold_s"])
-            channel.append(fade("out", size - tail + hold, tail - hold))
+            end = samples(exit_cue.get("exit_s", exit_cue["overlap_s"]))
+            channel.append(fade("out", size - tail + hold, end - hold))
+        if plan.get("technique"):
+            # Soften the exposed edges of the two short excerpts.
+            channel.append(fade("out" if i else "in", size - samples(.18) if i else 0, samples(.18)))
         # Run the crossover continuously to avoid phase jumps at the splice.
         filters.append(signal + f"acrossover=split=180:order=4th[b{i}][h{i}]")
         filters.append(f"[b{i}]" + ",".join(low) + f"[l{i}]")

@@ -190,3 +190,33 @@ def test_section_pair_replaces_tail_without_moving_next_track(tmp_path):
         power = abs(np.fft.rfft(signal[offset:offset+44100]))
         assert abs(np.argmax(power[490:780])+490-hz) <= 1
         assert max(power[707:714].max(), power[757:764].max()) < power[hz]*0.02
+
+
+def test_lab_distinct_audio_and_separate_faders(tmp_path: Path):
+    import numpy as np
+    from dj_collection_set_builder.mix_lab import compile_lab
+
+    rows = sources(tmp_path)[:2]
+    rows[1]["downbeats_s"] = []
+    reason, previews = compile_lab(rows)
+    assert reason == "phase"
+    levels = {}
+    for c in previews:
+        name = c["plan"]["technique"]
+        out = tmp_path / name
+        result = render_hls(tmp_path, c, out)
+        assert result["measurements"]["aac"]["true_peak"] <= -1
+        audio = np.frombuffer(subprocess.check_output([
+            "ffmpeg", "-loglevel", "error", "-i", str(out / "mix.m4a"),
+            "-ac", "1", "-ar", "8000", "-f", "f32le", "-",
+        ]), dtype="<f4")
+        middle = round((5 + c["plan"]["transitions"][0]["swap_s"]) * 8000)
+        # AAC priming is less than 25 ms. Check the level over 100 ms.
+        def rms(offset):
+            start = middle + round(offset * 8000)
+            return np.sqrt(np.mean(audio[start:start + 800] ** 2))
+        levels[name] = rms(-.05) / rms(-3)
+        assert rms(3) > .01
+    assert levels["dip"] < .05
+    assert .45 < levels["fade"] < .86
+    assert levels["cut"] > levels["fade"]

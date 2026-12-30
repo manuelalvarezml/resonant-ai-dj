@@ -1,9 +1,9 @@
-/* Only DJ mixes uses the entire pane. The library spectrum and the phone
+/* The two deck views use the entire pane. The library spectrum and the phone
    player's independent mini spectrum retain their existing placement. */
-.web-edition.radio-layout:is([data-view=mixes],[data-view^="mix/"]) .library-content{
+.web-edition.radio-layout:is([data-view=mixes],[data-view=lab],[data-view^="mix/"]) .library-content{
   display:flex;flex-direction:column;gap:0;padding-block:0
 }
-.web-edition:is([data-view=mixes],[data-view^="mix/"]) .collection-heading{display:none}
+.web-edition:is([data-view=mixes],[data-view=lab],[data-view^="mix/"]) .collection-heading{display:none}
 .mix-workspace.mv-workspace{max-width:none;grid-template-columns:minmax(0,1fr);gap:0;padding:0 0 20px}
 .mv-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0}
 .mv-heading h2{font-size:18px;letter-spacing:-.03em}
@@ -373,4 +373,94 @@
 .mv-deck header em.mv-loop-pass{color:#ffda6a}
 .mv-sections button.mv-skipped:disabled{
   opacity:.3;background:repeating-linear-gradient(120deg,#777 0 1px,transparent 1px 5px)
+}
+
+/* Mix Lab shares the player and deck geometry with DJ mixes. */
+.lab-top,.lab-instructions,.lab-message,.lab-about,.lab-bins label,.lab-list button{
+  display:flex;align-items:center;gap:12px
+}
+.lab-top{min-height:56px;border-bottom:1px solid var(--line);padding:8px 0}
+.lab-top h2{margin-right:auto;font:bold 21px/1 Arial,sans-serif;letter-spacing:-.04em}
+.lab-top .button,.lab-top .mv-version{min-height:36px;font-size:14px}
+.mix-lab form{display:block}
+.lab-instructions{padding:14px 0}
+.lab-instructions p,.lab-about p{margin-right:auto;color:#ccc;font-size:15px;line-height:1.4}
+.lab-instructions em{color:var(--text)}
+.lab-instructions button,.lab-about button,.lab-message button{font-weight:bold;flex:none;min-height:40px}
+.lab-instructions [data-swap]{padding-inline:10px}
+.lab-bins{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.lab-bins section{--accent:#74b1ff;min-width:0;border-top:2px solid #328aff}
+.lab-bins section+section{--accent:#ff82a3;border-color:#ff326a}
+.lab-bins label{font-size:16px;font-weight:bold;margin:12px 0}
+.lab-bins label b{padding:6px 10px;background:var(--accent);color:#141414}
+.lab-bins input{margin-left:auto;min-width:0;width:65%;border:1px solid #686864;color:var(--text);background:var(--surface);padding:12px;font:16px Arial,sans-serif}
+.lab-bins input:focus{outline:1px solid var(--accent)}
+.lab-list{overflow-y:auto;max-height:max(200px,calc(100dvh - 400px));scrollbar-width:thin}
+.lab-list button{width:100%;min-height:59px;padding:8px 10px;text-align:left;border-bottom:1px solid var(--line)}
+.lab-list button>span:nth-child(2){min-width:0;flex:1}
+.lab-list button strong,.lab-list button small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.lab-list button strong{font:bold 16px/1.4 Arial,sans-serif;letter-spacing:-.02em}
+.lab-list button small{color:#b5b5b5;font:13px/1.45 Arial,sans-serif}
+.lab-list button>small{font:12px 'Geist Mono',monospace}
+.lab-list button:is(:hover,:focus-visible),.lab-choices button:hover{background:var(--raised)}
+.lab-list button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 13%,#151515);color:var(--accent)}
+.lab-list svg,.lab-choices svg{width:20px;height:20px;flex:none;display:block}
+.lab-list button:focus-visible{outline-offset:-2px}
+.lab-message{grid-row:2;justify-content:space-between}
+.lab-message:has(p:empty){display:none}
+.lab-message p{padding:14px 0;color:#ffda6a;overflow-wrap:anywhere}
+.lab-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.lab-choices button{padding:8px 12px;display:flex;align-items:center;gap:8px;min-height:46px;border:1px solid #515151}
+.lab-choices button[aria-pressed=true]{background:var(--text);color:#171717;border-color:var(--text)}
+.lab-choices b{font-size:16px}
+.lab-choices small{margin-left:auto;font-size:13px}
+.lab-about{font-size:14px}
+.lab-about button:hover,.lab-instructions [data-swap]:hover,.lab-message button:hover{text-decoration:underline}
+@media(max-width:1000px){
+  .lab-choices button{display:grid;grid-template-columns:auto 1fr;column-gap:8px;row-gap:1px;text-align:left}
+  .lab-choices span{grid-row:1/3}
+  .lab-choices small{margin:0}
+  .lab-list button>small{display:none}
+}
+@media(max-width:700px){
+  body.web-edition #navigation:has([href="#lab"]){gap:clamp(5px,2vw,12px);justify-content:space-between}
+  body.web-edition #navigation:has([href="#lab"]) .nav-link{font-size:clamp(10px,2.96vw,14px);letter-spacing:-.025em}
+  body.web-edition #navigation:has([href="#lab"]) a[href="#playlistiq"]{font-size:clamp(11px,3.4vw,16px)}
+  body.web-edition #navigation:has([href="#lab"]) [data-action=show-queue]{margin-left:0;flex-basis:28px}
+  .lab-top{min-height:46px;gap:6px;padding-block:5px}
+  .lab-top h2{font-size:16px}
+  .lab-top .button,.lab-top .mv-version{font-size:12px;min-height:34px;padding:4px 7px;gap:6px}
+  .lab-instructions{flex-wrap:wrap;padding:10px 0;gap:6px}
+  .lab-instructions p{width:100%;font-size:14px}
+  .lab-instructions .button{flex:1}
+  .lab-bins{gap:8px}
+  .lab-bins label{flex-wrap:wrap;gap:6px;font-size:14px;margin:8px 0}
+  .lab-bins input{width:100%;padding:9px 6px}
+  .lab-list button{padding:7px 2px;gap:6px}
+  .lab-list button strong{font-size:14px;white-space:normal;overflow-wrap:anywhere;line-height:1.15}
+  .lab-list button small{font-size:12px}
+  .lab-list button .album-thumbnail{flex-basis:32px;min-width:32px;width:32px!important;height:32px!important}
+  .lab-list button svg{display:none}
+  .lab-choices{gap:4px;margin-top:6px}
+  .lab-choices button{padding:6px 2px;display:flex;flex-flow:row wrap;justify-content:center;align-content:center;gap:2px}
+  .lab-choices b{font-size:clamp(11px,3.2vw,15px);letter-spacing:-.02em}
+  .lab-choices small{font-size:11px;text-align:center;width:100%}
+  .lab-choices svg{width:14px;height:14px}
+  .lab-about{gap:6px;margin:4px 0}
+  .lab-about p,.lab-about button{font-size:12px}
+  .lab-about button{max-width:66px}
+}
+@media(max-width:360px){
+  .lab-top .button,.lab-top .mv-version{padding-inline:4px;font-size:11px}
+  .lab-choices b{font-size:10.5px}
+  .lab-choices small{font-size:10px}
+}
+
+@media(max-width:600px) and (max-height:730px){
+  .mix-lab:has(.lab-choices) .lab-top{min-height:38px;padding-block:2px}
+  .lab-choices button{padding-block:3px;min-height:40px}
+  .lab-about{margin:2px 0}
+  .lab-about p{line-height:1.2}
+  .lab-about button{min-height:32px}
+  .mix-lab .mv-wave{height:26px}
 }

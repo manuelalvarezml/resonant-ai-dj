@@ -174,3 +174,37 @@ test('branches retain their mix identity and independent seven-day lifetimes aft
  assert.equal((await next(second.id)).rootId,root.id);
  await assert.rejects(h.service.submit({...h.edit,rootId:root.id},'owner'),{status:400});
 });
+
+test('one lab admission owns three private previews, independent of full mixes and edits',async()=>{
+ const h=setup(),b={...h.body(),lab:true};
+ for(const invalid of [{lab:1},{trackIds:['a','a']},{trackIds:['a','c']},{technique:'cut'},{previews:[]}]){
+  await assert.rejects(h.service.submit({...b,...invalid},'owner'),{status:400});
+ }
+ const job=await h.service.submit(b,'owner');
+ assert.equal((await h.service.submit(b,'owner')).id,job.id);
+ assert.equal(job.lab,true);
+ assert.deepEqual((await h.service.list('owner')).mixes,[]);
+ assert.deepEqual((await h.service.list('owner',true)).mixes,[job]);
+ assert.deepEqual((await h.service.list('other',true)).mixes,[]);
+ const row=complete(h,job.id);
+ const values={signingKey:pair.privateKey};
+ await assert.rejects(h.service.playback(job.id,'owner',values),{status:409});
+ row.previews=[0,1,2].map(i=>({sha256:'private',plan:{},duration_s:20+i}));
+ const playback=await h.service.playback(job.id,'owner',values);
+ assert.equal(playback.editable,false);
+ assert.equal(playback.previewUrls.length,3);
+ for(const [i,url] of playback.previewUrls.entries()){
+  assert.equal(new URL(url).pathname,'/'+row.prefix+'preview-'+i+'.m4a');
+  assert.ok(new URL(url).searchParams.get('Signature'));
+ }
+ assert.doesNotMatch(JSON.stringify(playback),/private|verification|sha256|plan|downloadUrl/);
+ await assert.rejects(h.service.playback(job.id,'other',values),{status:404});
+ await assert.rejects(h.service.manifest(job.id,'owner',values),{status:409});
+ await assert.rejects(h.service.submit({parentId:job.id,releaseId:b.releaseId,idempotencyKey:randomUUID(),transition:1,prompt:'swap'},'owner'),{status:409});
+ h.rows.set('MIXCACHE#owner#'+row.requestHash,{jobId:row.id,ttl:row.ttl});
+ assert.equal((await h.service.submit({...b,idempotencyKey:randomUUID()},'owner')).id,job.id);
+ assert.equal([...h.rows.entries()].filter(([k,v])=>k.startsWith('MIXLIMIT#')&&v.count===1).length,2);
+ assert.notEqual((await h.service.submit(h.body(),'owner')).id,job.id);
+ h.advance(7*86400);
+ await assert.rejects(h.service.playback(job.id,'owner',values),{status:404});
+});

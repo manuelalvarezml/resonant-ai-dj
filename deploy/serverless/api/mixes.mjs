@@ -42,7 +42,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
   new Set(ids).size===ids.length&&ids.every(id=>members.has(id));
  // A revision must own a verified copy of the mix so it can be edited even
  // after its parent expires. Never use a legacy plan to regenerate the set.
- const editable=j=>j.status==='complete'&&j.ttl>now()+900&&j.releaseId===config.releaseId&&
+ const editable=j=>!j.lab&&j.status==='complete'&&j.ttl>now()+900&&j.releaseId===config.releaseId&&
   !!j.prefix&&j.plan?.engine==='section-eq-v1'&&validTracks(j.trackIds)&&
   j.plan.segments?.length===j.trackIds.length&&j.trackIds.every((id,i)=>j.plan.segments[i].track_id===id)&&
   j.plan.transitions?.length===j.trackIds.length-1&&/^[a-f0-9]{64}$/.test(j.verification?.hashes?.['mix.m4a']??'');
@@ -50,6 +50,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
   id:j.id,title:j.title,status:j.status,created:j.created,duration_s:j.duration_s??null,
   available_s:j.available_s??0,error:j.error??null,warnings:j.warnings??[],expiresAt:j.ttl*1000,
   editable:editable(j),
+  ...(j.lab?{lab:true,trackIds:j.trackIds,rendering:j.rendering}:{}),
   ...(j.parentId?{parentId:j.parentId,rootId:j.rootId,revision:j.revision,
       transition:j.transition,editStage:editStage(j)}:{}),
   ...(j.status==='complete'&&Number.isFinite(j.editStart_s)?
@@ -86,7 +87,8 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
    const active=await db.get('CONFIG#MIX');if(!active?.enabled)fail(503,'DJ mix creation is temporarily paused.');
    if(body.releaseId!==config.releaseId)fail(409,'The library changed. Reload before creating a mix.');
    const editing=Object.hasOwn(body,'parentId');
-   const allowed=editing?['parentId','transition','prompt']:['trackIds','title'];
+   const lab=body.lab===true&&!editing;
+   const allowed=editing?['parentId','transition','prompt']:lab?['lab','trackIds','title']:['trackIds','title'];
    if(Object.keys(body).some(k=>!['releaseId','idempotencyKey',...allowed].includes(k))||
       typeof body.idempotencyKey!=='string'||!uuid.test(body.idempotencyKey))fail(400,'Invalid mix request.');
    let requestHash,previousHash;
@@ -106,8 +108,13 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
    }else{
     if(!validTracks(body.trackIds)||typeof body.title!=='string'||body.title.length>100)
      fail(400,'Choose 2–10 different library tracks and a short mix title.');
-    previousHash=sha(JSON.stringify([config.releaseId,config.mixBuild,body.trackIds]));
-    requestHash=sha(JSON.stringify(['section-eq-v1',previousHash]));
+    if(lab){
+     if(body.trackIds.length!==2)fail(400,'Choose two different tracks for Mix Lab.');
+     requestHash=sha(JSON.stringify(['mix-lab-v1',config.releaseId,config.mixBuild,body.trackIds]));
+    }else{
+     previousHash=sha(JSON.stringify([config.releaseId,config.mixBuild,body.trackIds]));
+     requestHash=sha(JSON.stringify(['section-eq-v1',previousHash]));
+    }
    }
    const hex=sha(owner+'\n'+body.idempotencyKey).slice(0,32),id=`${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
    const existing=await db.get('MIX#'+id);
@@ -125,24 +132,30 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
      parentId:parent.id,rootId:await rootFor(parent),transition:body.transition,prompt:body.prompt.trim(),trackIds:parent.trackIds,
      revision,title:baseTitle+' · Edit '+revision
     };
-   }else inputs={title:body.title.trim()||'DJ mix',trackIds:body.trackIds};
+   }else inputs={...(lab?{lab:true}:{}),title:body.title.trim()||'DJ mix',trackIds:body.trackIds};
    const stamp=now(),job={pk:'MIX#'+id,sk:'META',id,owner,...inputs,releaseId:config.releaseId,requestHash,status:'dispatching',created:stamp,deadline:stamp+900,ttl:stamp+7*86400};
    const slot=await db.get('MIXSLOT');if(slot?.deadline>stamp){const old=await db.get('MIX#'+slot.jobId);if(old&&!terminal.has(old.status))fail(429,'A mix is rendering. Try again when it finishes.');}
    const day=new Date(stamp*1000).toISOString().slice(0,10);
-   const ops=[{Put:{Item:job,ConditionExpression:'attribute_not_exists(pk)'}},{Put:{Item:{pk:'MIXINDEX#'+owner,sk:String(stamp)+'#'+id,data:{id,created:stamp},ttl:job.ttl}}},{Update:{Key:{pk:'MIXSLOT',sk:'META'},UpdateExpression:'SET jobId = :id, deadline = :deadline',ConditionExpression:slot?'jobId = :old':'attribute_not_exists(jobId)',ExpressionAttributeValues:{':id':id,':deadline':job.deadline,...(slot?{':old':slot.jobId}:{})}}},...[[day,10,172800],[day.slice(0,7),100,5356800]].map(([period,limit,life])=>({Update:{Key:{pk:'MIXLIMIT#'+period,sk:'META'},UpdateExpression:'SET #n = if_not_exists(#n,:zero) + :one, #ttl = :ttl',ConditionExpression:'attribute_not_exists(#n) OR #n < :limit',ExpressionAttributeNames:{'#n':'count','#ttl':'ttl'},ExpressionAttributeValues:{':zero':0,':one':1,':ttl':stamp+life,':limit':limit}}}))];
+   const ops=[{Put:{Item:job,ConditionExpression:'attribute_not_exists(pk)'}},{Put:{Item:{pk:(lab?'LABINDEX#':'MIXINDEX#')+owner,sk:String(stamp)+'#'+id,data:{id,created:stamp},ttl:job.ttl}}},{Update:{Key:{pk:'MIXSLOT',sk:'META'},UpdateExpression:'SET jobId = :id, deadline = :deadline',ConditionExpression:slot?'jobId = :old':'attribute_not_exists(jobId)',ExpressionAttributeValues:{':id':id,':deadline':job.deadline,...(slot?{':old':slot.jobId}:{})}}},...[[day,10,172800],[day.slice(0,7),100,5356800]].map(([period,limit,life])=>({Update:{Key:{pk:'MIXLIMIT#'+period,sk:'META'},UpdateExpression:'SET #n = if_not_exists(#n,:zero) + :one, #ttl = :ttl',ConditionExpression:'attribute_not_exists(#n) OR #n < :limit',ExpressionAttributeNames:{'#n':'count','#ttl':'ttl'},ExpressionAttributeValues:{':zero':0,':one':1,':ttl':stamp+life,':limit':limit}}}))];
    try{await db.transact(ops);}catch(e){if(!db.conditional(e))throw e;const j=await db.get(job.pk);if(j?.requestHash===requestHash&&j.owner===owner)return send(j);fail(429,'The mix queue or render allowance is full. Try later.');}
    return send(job);
   },
-  async list(owner){const page=await db.profilePage('MIXINDEX#'+owner,'','',false);const jobs=await Promise.all(page.items.map(async row=>{try{return publicJob(await get(row.id,owner));}catch(e){if(e.status===404)return null;throw e;}}));return {mixes:jobs.filter(Boolean)};},
+  async list(owner,lab=false){const page=await db.profilePage((lab?'LABINDEX#':'MIXINDEX#')+owner,'','',false);const jobs=await Promise.all(page.items.map(async row=>{try{return publicJob(await get(row.id,owner));}catch(e){if(e.status===404)return null;throw e;}}));return {mixes:jobs.filter(Boolean)};},
   async status(id,owner){return publicJob(await get(id,owner));},
   async cancel(id,owner){const j=await get(id,owner);if(!terminal.has(j.status)){try{await db.update({pk:j.pk,sk:'META'},'SET #s = :cancel','#s = :old',{'#s':'status'},{':cancel':'cancelled',':old':j.status});}catch(e){if(!db.conditional(e))throw e;}}return publicJob(await get(id,owner));},
   async playback(id,owner,values){
    const j=await get(id,owner);if(!['playable','verifying','complete'].includes(j.status)||!j.prefix)fail(409,'The mix is not ready to listen to.');
    const expires=now()+7200,signature=mixSignature(origin,j.prefix,config.keyPairId,values.signingKey,expires);
+   if(j.lab){
+    if(j.status!=='complete'||j.previews?.length!==3)fail(409,'The previews are still rendering.');
+    return {...publicJob(j),expiresAt:expires*1000,
+     previewUrls:j.previews.map((_,i)=>origin+'/'+j.prefix+'preview-'+i+'.m4a?'+signature)};
+   }
    return {...publicJob(j),manifestUrl:'/api/mixes/'+id+'/manifest',downloadUrl:j.status==='complete'?origin+'/'+j.prefix+'mix.m4a?'+signature:null,expiresAt:expires*1000};
   },
   async manifest(id,owner,values){
    const j=await get(id,owner);if(!['playable','verifying','complete'].includes(j.status)||!j.prefix)fail(409,'The mix is unavailable.');
+   if(j.lab)fail(409,'Mix Lab previews play directly.');
    if(j.parentId)fail(409,'Edited mixes play directly from the completed M4A.');
    const text=await objects.mixManifest(j.prefix+'index.m3u8');
    const signature=mixSignature(origin,j.prefix,config.keyPairId,values.signingKey,now()+7200);

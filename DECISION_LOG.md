@@ -894,3 +894,7 @@ and verify the remote result. This applies to changes made for the owner.
 ## 2026-12-15 — Find tracks after a suspended tab
 
 Treat a browser deadline as a reason to check the existing job. Only report a delayed search after a fresh status read. [Verification](docs/FIND_TRACKS_LATENCY.md).
+
+## 2026-12-29 — Two-track auditions
+
+The owner requested a dedicated [Mix Lab](docs/MIX_LAB.md) tab and release. Compare three styles using common cues, a separate history and a single admission. Preserve full-length mix creation and revision behavior.

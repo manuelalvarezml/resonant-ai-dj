@@ -419,8 +419,8 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit})
   });
   resize.observe(stack);
   const label = root.querySelector('.mv-bar span');
-  const current = () => player.current?.id === id;
-  let preview = 0, hidden = false;
+  const current = () => player.current?.id === id && player.current?.preview === job.preview;
+  let preview = job.previewStart ?? 0, hidden = false;
   const limit = () => job.status === 'complete' ? duration : Math.min(duration,job.available_s||0);
   const decks = [...root.querySelectorAll('.mv-deck')].map(node => deckView(node,playAt,limit));
   function animate(now) {
@@ -458,10 +458,13 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit})
     phase.hidden = !a;
     if (a) {
       const elapsed = frame.time-frame.join.start;
-      const action = frame.time>=frame.join.end ? 'Transition complete' : elapsed < 0 ? 'Next transition' : elapsed < a.swap_s-a.ramp_s ? 'Incoming bass cut' :
+      const action = a.entry_s!=null ?
+        (elapsed<a.hold_s ? 'Deck A' : elapsed>=a.entry_s+a.attack_s ? 'Deck B' :
+          elapsed<a.entry_s ? 'Fading out' : elapsed>=a.exit_s ? 'Fading in' : 'Switching decks') :
+        frame.time>=frame.join.end ? 'Transition complete' : elapsed < 0 ? 'Next transition' : elapsed < a.swap_s-a.ramp_s ? 'Incoming bass cut' :
         elapsed < a.swap_s+a.ramp_s ? 'Bass swap' : elapsed < a.hold_s ? 'Outgoing held' : 'Outgoing fade';
       const {bars,swap,hold,fade} = automationBars(a);
-      phase.textContent = action+' · '+(a.style === 'section_eq_v1' ?
+      phase.textContent = action+' · '+(a.entry_s!=null ? joinLabel(frame.join) : a.style === 'section_eq_v1' ?
         swap+' bars in / '+hold+' hold / '+fade+' fade' : bars+' bars without beat sync');
     }
     frame.decks.forEach((deck,i) => decks[i].update(deck));
@@ -553,7 +556,7 @@ export function mountDecks(root, {job, player, load, overview, playAt, edit, tra
   observer.observe(root);
   return {
     update(next) { job=next; view?.update(job); },
-    position:()=>view?.position() ?? 0,
+    position:()=>view?.position() ?? job.previewStart ?? 0,
     dispose() { closed=true; observer.disconnect(); view?.dispose(); }
   };
 }
