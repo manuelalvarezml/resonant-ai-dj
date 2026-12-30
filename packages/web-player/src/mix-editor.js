@@ -1,9 +1,9 @@
 import {editLabel} from './edit-progress.js';
 import {formatTime} from './model.js';
 
-export function automationBars({duration_bars:bars, overlap_s, swap_s, hold_s}) {
+export function automationBars({duration_bars:bars, overlap_s, swap_s, hold_s, exit_s=overlap_s}) {
   const position = seconds => Math.round(100*bars*seconds/overlap_s)/100;
-  return {bars, swap:position(swap_s), hold:position(hold_s-swap_s), fade:position(overlap_s-hold_s)};
+  return {bars, swap:position(swap_s), hold:position(Math.max(0,hold_s-swap_s)), fade:position(exit_s-hold_s)};
 }
 
 // Keep the original section inventory. The deck strip only contains the

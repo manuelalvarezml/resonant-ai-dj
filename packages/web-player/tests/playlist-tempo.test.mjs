@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {beatMarkers,deckFrame,mixTimeline,sectionSpans,sourceAt,sourceTime,tempoAt,timeAt,transitions} from '../src/mix-timeline.js';
 import {peakWindow} from '../src/mix-waveform.js';
-import {currentLoop} from '../src/mix-editor.js';
+import {automationBars,currentLoop} from '../src/mix-editor.js';
 
 const ramp={start_s:19,end_s:79,source_bpm:120,target_bpm:126};
 function fixture() {
@@ -65,4 +65,9 @@ test('reject incomplete and out-of-range ramp clocks',()=>{
     Object.assign(plan.segments[1].tempo_ramp,invalid);
     assert.equal(mixTimeline(plan,tracks),null);
   }
+});
+
+test('the fallback fade ends at the audible switch inside the longer cue window',()=>{
+  const join={duration_bars:16,overlap_s:32,swap_s:16,hold_s:15,exit_s:17};
+  assert.deepEqual(automationBars(join),{bars:16,swap:8,hold:0,fade:1});
 });

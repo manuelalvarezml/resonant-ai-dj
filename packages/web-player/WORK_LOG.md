@@ -999,4 +999,4 @@ Local checks passed for 233 player tests, 57 API tests, 35 operations tests and 
 
 ## 2026-12-30 — DJ tempo dynamics
 
-The owner requested beat matching and seamless tempo changes. The player follows the rendered order and reports unsynced transitions. All 236 player tests and 118 syntax checks passed. The offline Chrome preview checked nine transitions, 24 points inside tempo changes and widths of 1320, 768, 390 and 320 pixels. [Details and limits](../../docs/TEMPO_DYNAMICS.md).
+The owner requested beat matching and seamless tempo changes. The player follows the rendered order and reports unsynced transitions. All 237 player tests and 118 syntax checks passed. The offline Chrome preview checked nine transitions, 24 points inside tempo changes and widths of 1320, 768, 390 and 320 pixels. [Details and limits](../../docs/TEMPO_DYNAMICS.md).

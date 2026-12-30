@@ -198,14 +198,19 @@ def revise(parent, rows, transition, edit):
     hold = length * (7 / 8 if synced else 5 / 8) if resizing else join["hold_s"]
     if "bassAfterBars" in edit:
         swap = number(edit["bassAfterBars"], bars - 1) * 240 / tempo
-    if "fadeBars" in edit:
-        hold = length - number(edit["fadeBars"], bars - 1) * 240 / tempo
     attack = (0.04 if synced else length / 4) if resizing else join["attack_s"]
     if not synced and "entry_s" in join:
         bar = length / bars
         attack = bar
-        hold = length - edit["fadeBars"] * bar if "fadeBars" in edit else swap - bar / 2
-        join.update(entry_s=swap - bar / 2, exit_s=length if "fadeBars" in edit else swap + bar / 2)
+        # A free blend ends at its short crossfade, before the cue window ends.
+        if resizing or "bassAfterBars" in edit:
+            fade = bar if resizing else join["exit_s"] - join["hold_s"]
+            join.update(entry_s=swap - bar / 2, exit_s=swap + bar / 2)
+            hold = join["exit_s"] - fade
+        if "fadeBars" in edit:
+            hold = join["exit_s"] - number(edit["fadeBars"], bars - 1) * bar
+    elif "fadeBars" in edit:
+        hold = length - number(edit["fadeBars"], bars - 1) * 240 / tempo
     if abs(swap - attack) < 1 / RATE:
         swap = attack
     if abs(swap - hold) < 1 / RATE:

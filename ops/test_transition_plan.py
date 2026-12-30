@@ -140,6 +140,10 @@ class EditPlan(unittest.TestCase):
         )
         self.assertAlmostEqual(join["entry_s"] + join["attack_s"] / 2, join["swap_s"])
         self.assertAlmostEqual(join["exit_s"] - join["entry_s"], join["overlap_s"] / 16)
+        edited = editor.revise(plan, rows, 1, dict(fadeBars=2))["plan"]
+        fade = edited["transitions"][0]
+        self.assertAlmostEqual(fade["exit_s"] - fade["hold_s"], 2 * join["attack_s"])
+        self.assertEqual(fade["exit_s"], join["exit_s"])
 
     def test_edit_on_each_side_of_a_ramp_uses_the_correct_clock(self):
         rows = [row(i, b) for i, b in enumerate((100, 112, 125))]

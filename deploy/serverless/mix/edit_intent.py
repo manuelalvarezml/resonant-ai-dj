@@ -286,7 +286,7 @@ def _model(prompt, transition, plan, sections):
     current = dict(
         blendBars=bars,
         bassAfterBars=round(float(join["swap_s"]) / bar, 3),
-        fadeBars=round(bars - float(join["hold_s"]) / bar, 3),
+        fadeBars=round((float(join.get("exit_s", join["overlap_s"])) - float(join["hold_s"])) / bar, 3),
         attackBars=round(float(join["attack_s"]) / bar, 3),
     )
     for deck, segment in zip(DECKS, plan["segments"][transition - 1 : transition + 1]):
