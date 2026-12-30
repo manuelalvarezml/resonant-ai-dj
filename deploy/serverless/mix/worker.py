@@ -15,6 +15,7 @@ from pathlib import Path
 import boto3
 from botocore.config import Config
 from edit_intent import translate
+from catalogs import Policy, default_mix
 
 from dj_collection_set_builder.ingest import sha256_file
 from dj_collection_set_builder.mix_lab import compile_lab
@@ -44,14 +45,19 @@ def handler(event, context):
     def read():
         return table.get_item(Key=key, ConsistentRead=True).get("Item")
 
+    policy = Policy.load(os.environ["RESONANT_RELEASE_ID"])
     job = read()
     if (
         not job
         or job["status"] != "dispatching"
         or job["releaseId"] != event.get("releaseId")
-        or job["releaseId"] != os.environ["RESONANT_RELEASE_ID"]
+        or not policy.admits(job["releaseId"])
         or job["deadline"] <= time.time()
     ):
+        return {"ignored": True}
+    try:
+        binding = policy.bind(job)
+    except ValueError:
         return {"ignored": True}
     attempt = str(uuid.uuid4())
     prefix = f"mixes/{job['owner']}/{job['id']}/{attempt}/"
@@ -59,10 +65,12 @@ def handler(event, context):
         table.update_item(
             Key=key,
             UpdateExpression="SET #s=:running, attempt=:attempt, prefix=:prefix",
-            ConditionExpression="#s=:pending AND deadline>:now",
-            ExpressionAttributeNames={"#s": "status"},
+            ConditionExpression=("#s=:pending AND deadline>:now AND #r=:release AND #o=:owner AND "
+                                 + ("#l=:library" if "libraryId" in job else "attribute_not_exists(#l)")),
+            ExpressionAttributeNames={"#s": "status", "#r": "releaseId", "#o": "owner", "#l": "libraryId"},
             ExpressionAttributeValues={
-                ":running": "preparing",
+                ":running": "preparing", ":release": job["releaseId"], ":owner": job["owner"],
+                **({":library": binding} if "libraryId" in job else {}),
                 ":pending": "dispatching",
                 ":attempt": attempt,
                 ":prefix": prefix,
@@ -118,13 +126,13 @@ def handler(event, context):
     work = Path(tempfile.mkdtemp(prefix="resonant-mix-"))
     phase = "compiling"
     try:
-        evidence = json.loads(Path("/opt/resonant/evidence.json").read_text())
-        bank = json.loads(Path("/opt/resonant/sections.json").read_text())["tracks"]
-        catalog = {t["id"]: t for t in evidence["tracks"]}
-        rows = [
-            render_coordinates(dict(catalog[key], sections=bank[key]))
-            for key in job["trackIds"]
-        ]
+        if binding == "default":
+            catalog = default_mix(s3, os.environ["RESONANT_STATE_BUCKET"], policy.default)
+        else:
+            evidence = json.loads(Path("/opt/resonant/evidence.json").read_text())
+            bank = json.loads(Path("/opt/resonant/sections.json").read_text())["tracks"]
+            catalog = {t["id"]: dict(t, sections=bank[t["id"]]) for t in evidence["tracks"]}
+        rows = [render_coordinates(catalog[key]) for key in job["trackIds"]]
         editing = "parentId" in job
         lab = job.get("lab") is True
         if lab:
@@ -137,6 +145,7 @@ def handler(event, context):
             if (
                 not parent
                 or parent["owner"] != job["owner"]
+                or policy.bind(parent) != binding
                 or parent["id"] != job["parentId"]
                 or parent["releaseId"] != job["releaseId"]
                 or parent["ttl"] <= time.time()

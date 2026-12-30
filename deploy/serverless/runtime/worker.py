@@ -8,6 +8,8 @@ import tempfile
 import time
 from urllib.error import HTTPError, URLError
 
+from .catalogs import Policy
+from .default_planner import DefaultPlanner
 from .state import Jobs, Objects, canonical
 from .encoder import WarmEncoder
 
@@ -65,8 +67,10 @@ def browser_result(value):
 
 class Worker:
     def __init__(self, release_id, snapshot, encoder, jobs, objects, translator_factory,
-                 scratch='/tmp', now=time.time):
+                 scratch='/tmp', now=time.time, policy=None):
         self.release_id, self.snapshot, self.encoder = release_id, snapshot, encoder
+        self.policy = policy or Policy(release_id)
+        self.default_snapshot = None
         self.jobs, self.objects, self.translator_factory = jobs, objects, translator_factory
         self.scratch, self.now = scratch, now
 
@@ -74,10 +78,10 @@ class Worker:
         if not isinstance(event, dict) or set(event) != {'jobId', 'releaseId'}:
             raise ValueError('Invalid worker event')
         job_id = event['jobId']
-        if not isinstance(job_id, str) or not UUID.fullmatch(job_id) or event['releaseId'] != self.release_id:
+        if not isinstance(job_id, str) or not UUID.fullmatch(job_id) or not self.policy.admits(event['releaseId']):
             raise ValueError('Invalid worker identity')
         attempt = context.aws_request_id
-        job = self.jobs.claim(job_id, attempt, self.release_id)
+        job = self.jobs.claim(job_id, attempt, event['releaseId'])
         if job is None:
             return {'jobId': job_id, 'status': 'not_claimed'}
         provider = None
@@ -85,6 +89,16 @@ class Worker:
         try:
             if context.get_remaining_time_in_millis() < 45000:
                 raise TimeoutError('Insufficient remaining time')
+            if job['releaseId'] != event['releaseId']:
+                raise ValueError('Claimed release changed')
+            binding = self.policy.bind(job)
+            snapshot = self.snapshot
+            if binding == 'default':
+                if self.default_snapshot is None:
+                    self.default_snapshot = DefaultPlanner(
+                        self.objects.client, self.objects.bucket, self.policy.default,
+                        self.snapshot.planner_settings, self.scratch)
+                snapshot = self.default_snapshot
             request = self.objects.get_json('requests/' + job_id + '.json', 65536)
             if hashlib.sha256(canonical(request)).hexdigest() != job['requestSha256']:
                 raise ValueError('Stored request changed')
@@ -98,7 +112,7 @@ class Worker:
             answers = [ClarificationAnswer.model_validate(a) for a in request.get('clarifications', [])]
             if len(answers) > 3:
                 raise ValueError('Too many clarification answers')
-            catalog, vocabulary = self.snapshot.select(request.get('tracks'), request.get('estimator_profile', 'reference'))
+            catalog, vocabulary = snapshot.select(request.get('tracks'), request.get('estimator_profile', 'reference'))
 
             def before():
                 if context.get_remaining_time_in_millis() < 45000 or int(self.now()) >= int(job['deadline']):
@@ -106,7 +120,7 @@ class Worker:
                 self.jobs.provider_started(job_id, attempt)
 
             stage = 'setup'
-            provider = ClaimedTranslator(self.translator_factory(self.snapshot.planner_settings), before)
+            provider = ClaimedTranslator(self.translator_factory(snapshot.planner_settings), before)
             with tempfile.TemporaryDirectory(prefix='resonant-', dir=self.scratch) as scratch:
                 stage = 'playlist'
                 run = build_playlist(prompt, catalog, vocabulary, provider, clarifications=answers,
@@ -119,7 +133,8 @@ class Worker:
                 stage = 'audit'
                 self.objects.put_json('audits/' + job_id + '.json', {
                     'request': request, 'result': result,
-                    'planner_snapshot_sha256': self.snapshot.snapshot_sha256,
+                    'libraryId': binding, 'releaseId': event['releaseId'],
+                    'planner_snapshot_sha256': snapshot.snapshot_sha256,
                     'catalog': catalog.model_dump(mode='json', by_alias=True),
                     'vocabulary': vocabulary.model_dump(mode='json', by_alias=True)})
                 result_key = 'results/' + job_id + '.json'
@@ -168,7 +183,7 @@ def create_runtime():
             secret['until'] = time.time() + 300
         return EnglishOutputTranslator(api_key=secret['value'], model=settings.model, timeout_s=settings.timeout_s,
                                 intent_reasoning_effort=settings.intent_reasoning_effort)
-    return Worker(expected, snapshot, encoder, Jobs(table), objects, translator)
+    return Worker(expected, snapshot, encoder, Jobs(table), objects, translator, policy=Policy.load(expected))
 
 
 def handler(event, context):

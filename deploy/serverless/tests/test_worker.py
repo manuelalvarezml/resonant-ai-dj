@@ -15,7 +15,7 @@ from runtime.encoder import WarmEncoder
 
 class MemoryJobs:
     def __init__(self, request, deadline=2000):
-        self.row = {'status': 'queued', 'deadline': deadline, 'requestSha256': hashlib.sha256(canonical(request)).hexdigest()}
+        self.row = {'status': 'queued', 'releaseId': 'release', 'deadline': deadline, 'requestSha256': hashlib.sha256(canonical(request)).hexdigest()}
         self.started = 0
         self.finished = []
     def claim(self, job_id, attempt, release):
@@ -224,3 +224,28 @@ def test_provider_diagnostic_redacts_prompt_and_preserves_no_replay(harness):
     assert str(err.value)=='Playlist worker failed (translation/provider_http_429)'
     assert jobs.row['status']=='outcome_unknown' and jobs.started==1
     assert worker.handle(event,context)['status']=='not_claimed'
+
+
+def test_wrong_library_owner_rejected_before_provider(harness):
+    from runtime.catalogs import Policy
+    worker, event, context, jobs, objects, calls = harness
+    worker.policy = Policy('release', 'd' * 64, str(uuid.uuid4()))
+    jobs.row.update(libraryId='personal', owner=str(uuid.uuid4()))
+    with pytest.raises(RuntimeError):
+        worker.handle(event, context)
+    assert jobs.row['status'] == 'failed'
+    assert not calls and not objects.writes
+
+
+def test_default_job_selects_pinned_snapshot_and_audits_revision(harness):
+    from runtime.catalogs import Policy
+    worker, event, context, jobs, objects, calls = harness
+    worker.policy = Policy('release', 'd' * 64, str(uuid.uuid4()))
+    event['releaseId'] = worker.policy.default
+    jobs.row.update(libraryId='default', releaseId=event['releaseId'], owner=str(uuid.uuid4()))
+    worker.default_snapshot = SimpleNamespace(select=worker.snapshot.select, planner_settings=None, snapshot_sha256='e' * 64)
+    worker.snapshot.select = lambda *_: pytest.fail('Private fallback')
+    assert worker.handle(event, context)['status'] == 'succeeded'
+    audit = objects.writes[0][1]
+    assert audit['planner_snapshot_sha256'] == 'e' * 64
+    assert audit['libraryId'] == 'default' and audit['releaseId'] == event['releaseId']
