@@ -40,12 +40,26 @@ export class ServerlessTransport{
  }
  async session(){const session=await this.fetchJSON('/api/session');if(this.user&&this.user.id!==session.user?.id){location.replace('/login/index.html');throw Error('Account changed. Reload to continue.');}this.user=session.user;this.csrf=session.csrf;this.expiresAt=session.expiresAt;return session;}
  async refresh(){if(!this.csrf)await this.session();const s=await this.fetchJSON('/api/session/refresh',{method:'POST',headers:{'Content-Type':'application/json','X-Resonant-CSRF':this.csrf},body:'{}'});this.csrf=s.csrf;this.expiresAt=s.expiresAt;this.mediaRefreshed=Date.now();}
+ // A media credential can expire or be replaced while the account session
+ // remains valid. Only retry a static catalog read, never a job submission.
+ async libraryJSON(path,{signal}={}){
+  if(!path.startsWith('/library/'))throw Error('Invalid catalog path.');
+  try{return await this.fetchJSON(path,{signal});}
+  catch(error){
+   if(error.status!==403 || signal?.aborted)throw error;
+  }
+  await this.refresh();
+  try{return await this.fetchJSON(path,{signal});}
+  catch(error){
+   if(error.status===403)throw Object.assign(Error('Library access could not be renewed. Sign in again to continue.'),{status:403});
+   throw error;
+  }
+ }
  async init(){
-  this.manifest=await this.fetchJSON('/library/current.json');const m=this.manifest;
+  const session=await this.session();
+  if(session.libraryAccess===false)throw Object.assign(Error('The current music library is private. Sign in with the owner account.'),{status:403});
+  this.manifest=await this.libraryJSON('/library/current.json');const m=this.manifest;
   if(m.contract_version!=='resonant-player/static-library/1'||!/^[a-f0-9]{64}$/.test(m.releaseId)||!Array.isArray(m.pages)||!m.pages.length||m.pages.length>200||!Number.isInteger(m.trackCount)||m.trackCount<1||m.trackCount>5000||m.pages.some(p=>!new RegExp('^/library/releases/'+m.releaseId+'/page-[0-9]+\\.json$').test(p)))throw Error('Invalid published library.');
-  // Authentication is enforced by CloudFront. An API outage must not prevent
-  // loading already-authorized static media/catalogs.
-  await this.session();
   this.pendingKey='resonant:pending-cloud-jobs:'+this.user.id;
   try{this.pending=new Map(JSON.parse(globalThis.sessionStorage?.getItem(this.pendingKey)??'[]'));}catch{}
   if(typeof window!=='undefined'){
@@ -56,7 +70,7 @@ export class ServerlessTransport{
  async listTracks({signal}={}){
   const tracks=[],seen=new Set();
   for(const path of this.manifest.pages){
-   const page=await this.fetchJSON(path,{signal});
+   const page=await this.libraryJSON(path,{signal});
    if(page.releaseId!==this.manifest.releaseId||!Array.isArray(page.tracks)||page.tracks.length>25)throw Error('The library changed. Refresh to try again.');
    for(const raw of page.tracks){const t=validateTrack({...raw,kind:'cloud'});if(seen.has(t.id)||!/^[a-f0-9]{64}$/.test(raw.fileHash))throw Error('Invalid library track.');seen.add(t.id);this.tracks.set(t.id,{...t,fileHash:raw.fileHash});tracks.push(t);}
   }
@@ -68,7 +82,7 @@ export class ServerlessTransport{
   if(this.expiresAt&&this.expiresAt<Date.now()+10000)await this.refresh();
   return{url:new URL('/media/'+row.fileHash+'.mp3',this.config.origin).href,expiresAt:this.expiresAt||Date.now()+900000,release:()=>{}};
  }
- async mix(){return this.fetchJSON('/library/releases/'+this.manifest.releaseId+'/mix.json');}
+ async mix(){return this.libraryJSON('/library/releases/'+this.manifest.releaseId+'/mix.json');}
  async readPlaylistResult(state){
   const url=new URL(state.resultUrl);
   if(url.protocol!=='https:'||url.username||url.password||url.origin!==this.manifest.resultOrigin)throw Error('Invalid playlist result address.');

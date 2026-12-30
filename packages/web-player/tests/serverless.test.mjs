@@ -205,3 +205,56 @@ test('a late running response gets one fresh check and preserves the job for man
  assert.deepEqual(await t.playlist(search),JSON.parse(matched));
  assert.equal(calls.filter(([,opts])=>opts.method==='POST').length,1);
 });
+
+const deniedCatalog=()=>new Response('<Error>AccessDenied</Error>',{status:403,headers:{'content-type':'text/xml'}});
+test('owner session renews a stale media signature and retries only the blocked catalog read',async()=>{
+ const paths=[];
+ let renewed=false;
+ const {t}=await transport((url,options)=>{
+  paths.push(url.pathname);
+  if(url.pathname==='/api/session')return ok({user:{id:'owner'},csrf:'old',libraryAccess:true});
+  if(url.pathname==='/api/session/refresh'){
+   assert.equal(options.method,'POST');
+   assert.equal(options.headers['X-Resonant-User'],'owner');
+   assert.equal(options.headers['X-Resonant-CSRF'],'old');
+   renewed=true;
+   return ok({csrf:'new',expiresAt:Date.now()+86400000});
+  }
+  if(url.pathname==='/library/current.json'&&!renewed)return deniedCatalog();
+ });
+ assert.deepEqual(paths,['/api/session','/library/current.json','/api/session/refresh','/library/current.json']);
+ assert.equal(t.csrf,'new');
+ assert.equal((await t.listTracks()).length,1);
+});
+
+test('denied listeners never read or renew the owner catalog',async()=>{
+ const paths=[];
+ await assert.rejects(transport(url=>{
+  paths.push(url.pathname);
+  return ok({user:{id:'listener'},csrf:'unused',libraryAccess:false});
+ }),{status:403,message:/owner account/});
+ assert.deepEqual(paths,['/api/session']);
+});
+
+test('persistent catalog denial stops after a single refresh and gives a sign-in message',async()=>{
+ let refreshes=0, reads=0;
+ await assert.rejects(transport(url=>{
+  if(url.pathname==='/api/session/refresh'){refreshes++;return ok({csrf:'next'});}
+  if(url.pathname==='/library/current.json'){reads++;return deniedCatalog();}
+ }),{status:403,message:/Sign in again/});
+ assert.equal(refreshes,1);
+ assert.equal(reads,2);
+});
+
+test('a healthy startup skips refresh and a later page can recover without replaying any edit',async()=>{
+ let refreshed=false;
+ const {t,calls}=await transport(url=>{
+  if(url.pathname==='/api/session/refresh'){refreshed=true;return ok({csrf:'renewed'});}
+  if(!refreshed&&url.pathname.includes('/page-'))return deniedCatalog();
+  if(url.pathname==='/api/mixes')return ok({error:'Private'},403);
+ });
+ assert.equal(refreshed,false);
+ assert.equal((await t.listTracks()).length,1);
+ await assert.rejects(t.fetchJSON('/api/mixes',{method:'POST',body:'{}'}),{status:403});
+ assert.deepEqual(calls.filter(([,o])=>o.method==='POST').map(([url])=>new URL(url).pathname),['/api/session/refresh','/api/mixes']);
+});

@@ -1016,3 +1016,12 @@ same-number branches, selecting the original, restoring text and transition,
 copying, explicit submission, direct links, reload, source expiry, progress
 and cancellation. No existing job, model request or audio render was run.
 These are local checks. Physical device and production acceptance remain open.
+
+## 2026-12-30 — Renew library access after a signer change
+
+An isolated owner session without its media signature reproduced the startup
+failure. The static catalog returned XML with HTTP 403 before the player could
+check the account. Refreshing the same session restored access. Check the
+session first, stop for a restricted listener and renew credentials once on
+a rejected catalog read. Only that GET can be retried. A second denial gives
+sign-in guidance. No earlier job or render is replayed.
