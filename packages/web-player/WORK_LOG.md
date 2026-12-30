@@ -1025,3 +1025,20 @@ check the account. Refreshing the same session restored access. Check the
 session first, stop for a restricted listener and renew credentials once on
 a rejected catalog read. Only that GET can be retried. A second denial gives
 sign-in guidance. No earlier job or render is replayed.
+
+## 2026-12-30 — Full track sections
+
+The owner requested full source strips while retaining beat matching and
+the existing excerpt policy. Version 0.6.2 separates source geometry from
+the numbered edit list. The strip shows unused audio in gray. Partly used
+blocks keep a playable slice and a menu target. The playhead, time labels
+and loop markers use source seconds. Existing recordings need no migration.
+
+Changed mix-timeline.js, mix-visualization.js and its CSS, editor commentary,
+section and tempo tests, package version, status and handoff documents.
+The first full test run lacked the isolated artwork fixture environment.
+Using the existing environment fixed setup. All 248 tests, 120 module syntax
+checks, both builds and the local manifest check passed. Offline Chrome
+checked 54 deck views across three timelines, with ramp positions and
+320, 390, 768 and 1320 px layouts. No physical device test. Check the
+production workflow after merge and open a saved mix with a partial intro.

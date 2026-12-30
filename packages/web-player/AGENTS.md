@@ -1,5 +1,9 @@
 # Web player takeover
 
+## 2026-12-30 — Full track sections
+
+[Deck section strips](../../docs/TRANSITION_EDITOR.md#using-the-numbers) show the full source and shade unused audio gray. Preserve the existing edit numbers, cue positions and beat matching.
+
 ## 2026-12-30 — Edit prompts
 
 [Prompt history](../../docs/TRANSITION_EDITOR.md#reusing-a-prompt) uses a

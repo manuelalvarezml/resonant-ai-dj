@@ -6,6 +6,7 @@ Analyze Tracks runs the selected 11-stage pipeline, retaining both mood estimato
 
 ## Available now
 
+- Resonant 0.6.2 shows each track’s full section strip on the DJ decks. Gray areas mark unused audio, including partial sections. Select a colored section to hear its first included moment.
 - Resonant 0.6.1 adds View prompt beside the version menu in DJ mixes. Copy the wording or start a draft from the version that edit used. Older edits can show the wording the engine received.
 - Resonant 0.6.0 checks each DJ transition against measured beats. The mixer can change tempo gradually between blends and reorder the mix to avoid abrupt jumps. Your saved playlist stays in its original order. The decks show tempo changes and flag transitions without beat sync.
 - Resonant 0.5.0 adds Mix Lab on the web. Pick two tracks or type a request in deck A. Listen to the recommended transition and two alternatives on the DJ decks. One rendering job covers all three previews. Recent pairs last seven days.

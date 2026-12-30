@@ -51,6 +51,7 @@ shipped in **0.4.0**. **0.4.1** adds live edit progress and version comparison.
 **0.4.3** groups recordings by mix and shows each version’s expiry.
 **0.5.0** introduced Mix Lab and **0.6.0** added tempo dynamics.
 **0.6.1** lets you view and reuse transition prompts.
+**0.6.2** shows full source sections and shades unused portions gray.
 Existing engine, catalog and PlaylistIQ
 version numbers remain independent. The revision verification record uses
 `resonant/transition-edit/1`.

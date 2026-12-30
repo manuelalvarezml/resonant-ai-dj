@@ -6,8 +6,8 @@ export function automationBars({duration_bars:bars, overlap_s, swap_s, hold_s, e
   return {bars, swap:position(swap_s), hold:position(Math.max(0,hold_s-swap_s)), fade:position(exit_s-hold_s)};
 }
 
-// Keep the original section inventory. The deck strip only contains the
-// original excerpt once, including dimmed sections after an early exit.
+// The strip shows the full inventory. Only sections intersecting the
+// original excerpt have edit numbers, including a dimmed loop exit.
 function sections(clip) {
   return (clip.sourceSections ?? []).filter(s => !['start','end'].includes(s.label));
 }

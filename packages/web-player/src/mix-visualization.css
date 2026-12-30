@@ -78,11 +78,16 @@
 @container (max-width:310px){.mv-eq i{width:32px}.mv-controls{font-size:10px}.mv-deck header{gap:6px}.mv-deck header strong{font-size:15px}}
 
 .mv-phase{margin:0 0 9px;color:var(--text);font-size:12px}
-.mv-sections{position:relative;height:22px;background:#191919;overflow:hidden}
-.mv-sections button{position:absolute;inset-block:0;padding:0;min-width:0;border:0;box-shadow:inset -1px 0 #111;container-type:inline-size;background:color-mix(in srgb,var(--deck) 31%,#151515);color:white;text-align:center;line-height:22px}
+.mv-sections{position:relative;height:22px;overflow:hidden;background:repeating-linear-gradient(120deg,#454545 0 1px,#303030 1px 5px)}
+.mv-section{position:absolute;inset-block:0;container-type:inline-size;overflow:hidden}
+.mv-section:after{content:'';position:absolute;inset:0 auto 0 0;width:1px;background:#111;pointer-events:none}
+.mv-section b{position:absolute;inset:0;display:grid;place-items:center;color:#ddd;pointer-events:none}
+.mv-sections button{position:absolute;inset-block:0;padding:0;min-width:0;border:0;background:color-mix(in srgb,var(--deck) 31%,#151515)}
 .mv-sections button:is([data-label="intro"],[data-label="inst"],[data-label="outro"],[data-label="break"]){background:color-mix(in srgb,var(--deck) 15%,#151515)}
 .mv-sections button[data-label="chorus"]{background:color-mix(in srgb,var(--deck) 48%,#151515)}
-.mv-sections button.active{background:var(--deck);color:#121212}
+.mv-sections button.active{background:var(--deck)}
+.mv-sections button.active + b{color:#121212}
+.mv-section button[data-partial] + b{color:white;text-shadow:0 1px 2px #000,0 0 3px #000}
 .mv-sections button:disabled{opacity:.45;cursor:default}
 .mv-sections button:enabled:is(:hover,:focus-visible){outline:2px solid #fff;outline-offset:-2px;filter:brightness(1.3)}
 .mv-times label{position:relative;min-width:0;color:var(--deck);padding-right:12px;line-height:24px}
@@ -183,7 +188,6 @@
   .mv-facts dt{font-size:9px}
   .mv-sections,.mv-numbers,.mv-times{grid-column:1/-1}
   .mv-sections{height:24px}
-  .mv-sections button{line-height:24px}
   .mv-times{font-size:10px;gap:4px;margin:0;white-space:nowrap}
   .mv-times b{font-size:10px}
   .mv-controls>div{grid-template-rows:auto 36px auto;font-size:10px}
@@ -385,9 +389,8 @@
   box-shadow:inset 0 0 0 2px #ffda6a;background:#ffcf5129
 }
 .mv-deck header em.mv-loop-pass{color:#ffda6a}
-.mv-sections button.mv-skipped:disabled{
-  opacity:.3;background:repeating-linear-gradient(120deg,#777 0 1px,transparent 1px 5px)
-}
+.mv-sections button.mv-skipped:disabled{background:transparent}
+.mv-sections button.mv-skipped + b{color:#bbb}
 
 /* Mix Lab shares the player and deck geometry with DJ mixes. */
 .lab-top,.lab-instructions,.lab-message,.lab-about,.lab-bins label,.lab-list button{

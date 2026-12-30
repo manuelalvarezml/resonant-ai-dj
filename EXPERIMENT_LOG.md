@@ -1451,3 +1451,10 @@ The prior plan reproduced exactly from saved evidence. The new plan matched nine
 ## 2026-12-30 — Private hosted library
 
 111 Node tests and 40 operations tests passed locally, including signed-cookie issuance, listener denial after role changes, new signups, manifest access and queue protection.
+
+## 2026-12-30 — Full section strip
+
+The player suite passed 248 tests. Across three saved timelines, 54 deck
+views retained the complete source inventory and disabled unused blocks.
+Checks covered a partial intro, ramp positions and four viewport widths.
+See the [web log](packages/web-player/WORK_LOG.md#2026-12-30--full-track-sections).
