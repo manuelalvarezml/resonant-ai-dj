@@ -62,6 +62,21 @@ def apply_profile(catalog, items, profile, *, published_specialist_identities=No
     return catalog
 
 
+def _expected_identity(identities, stage, item):
+    """Resolve trusted importer metadata. Never infer a runtime from a feature."""
+    import re
+    expected = identities.get(stage)
+    if isinstance(expected, dict):
+        # One exact binding per source supports offline assembly across hosts.
+        digest = item.get('sha256')
+        if not isinstance(digest, str) or not re.fullmatch('[a-f0-9]{64}', digest):
+            return None
+        if item['features'].get('sha256', digest) != digest:
+            return None
+        expected = expected.get(digest)
+    return expected if isinstance(expected, str) and expected else None
+
+
 def apply_specialists(catalog, items, *, published_specialist_identities=None):
     """Independent complete-coverage gate per target; never combine score scales."""
     from .specialists import SpecialistEstimates, LABELS, identity
@@ -79,7 +94,7 @@ def apply_specialists(catalog, items, *, published_specialist_identities=None):
             result = next((a for a in by_id[track.track_id]['features']['algorithms'] if a['algorithm_id']==stage and a['status'] in ('passed','warning')), None)
             try:
                 value=SpecialistEstimates.model_validate(result['values']) if result else None
-                if value and value.stage==stage and value.model_id==expected_identities.get(stage):estimates[track.track_id]=value
+                if value and value.stage==stage and value.model_id==_expected_identity(expected_identities, stage, by_id[track.track_id]):estimates[track.track_id]=value
             except (KeyError, ValueError):pass
         if not catalog.tracks or len(estimates)!=len(catalog.tracks):
             catalog.warnings.append(f'{stage} coverage is {len(estimates)}/{len(catalog.tracks)} candidates; reference retained for this feature for everyone, and unsupported new labels remain missing.')
