@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import boto3
 from botocore.config import Config
+from dj_collection_set_builder.mix_lab import compile_lab
 from dj_collection_set_builder.section_mix import compile_sections
 from dj_collection_set_builder.render_timing import render_coordinates
 from dj_collection_set_builder.section_hls import render_hls
@@ -117,7 +118,10 @@ def handler(event, context):
             for key in job["trackIds"]
         ]
         editing = "parentId" in job
-        if editing:
+        lab = job.get("lab") is True
+        if lab:
+            reason, previews = compile_lab(rows)
+        elif editing:
             parent = table.get_item(
                 Key={"pk": "MIX#" + job["parentId"], "sk": "META"},
                 ConsistentRead=True,
@@ -175,18 +179,20 @@ def handler(event, context):
                 raise RenderError(
                     "Cannot fit safe transitions of at least eight bars for these tracks. Try a different order."
                 ) from error
-        update(
-            duration_s=compiled["duration_s"],
-            warnings=compiled["warnings"],
-            plan=compiled["plan"],
-            recipe_key=compiled["key"],
-        )
+        if not lab:
+            update(
+                duration_s=compiled["duration_s"],
+                warnings=compiled["warnings"],
+                plan=compiled["plan"],
+                recipe_key=compiled["key"],
+            )
         source = work / "sources"
         source.mkdir()
         out = work / "render"
+        seconds = sum(c["duration_s"] for c in previews) if lab else compiled["duration_s"]
         if (
             sum(t["bytes"] for t in rows)
-            + (3600 * 160000 if editing else compiled["duration_s"] * 70000)
+            + (3600 * 160000 if editing else seconds * 70000)
             + 100 * 1024**2
             > shutil.disk_usage(work).free
         ):
@@ -230,6 +236,12 @@ def handler(event, context):
                 if versions != saved[transition - 1 : transition + 1]:
                     raise RenderError("Source versions changed since this mix was created.")
                 versions = saved
+
+        def cache():
+            table.put_item(Item={
+                "pk": "MIXCACHE#" + job["owner"] + "#" + job["requestHash"],
+                "sk": "META", "jobId": job["id"], "ttl": job["ttl"],
+            })
 
         def publish(e):
             nonlocal phase
@@ -278,17 +290,34 @@ def handler(event, context):
                     verification=e["result"],
                     source_versions=versions,
                 )
-                table.put_item(
-                    Item={
-                        "pk": "MIXCACHE#" + job["owner"] + "#" + job["requestHash"],
-                        "sk": "META",
-                        "jobId": job["id"],
-                        "ttl": job["ttl"],
-                    }
-                )
+                cache()
 
         deadline = max(1, min(780, context.get_remaining_time_in_millis() / 1000 - 30))
-        if editing:
+        if lab:
+            # Reuse one pinned source fetch and one admission. Publish only
+            # verified M4As, and expose no playback until all three succeed.
+            results = []
+            for index, preview in enumerate(previews):
+                phase = f"rendering preview {index + 1}"
+                update(rendering=index + 1)
+                folder = out / str(index)
+                result = render_hls(source, preview, folder, cancelled=cancelled,
+                                    deadline_s=deadline)
+                if cancelled():
+                    raise RenderError("Mix cancelled.")
+                s3.upload_file(
+                    str(folder / "mix.m4a"), bucket, prefix + f"preview-{index}.m4a",
+                    ExtraArgs={"ContentType": "audio/mp4", "ServerSideEncryption": "AES256",
+                               "CacheControl": "private,max-age=31536000,immutable"},
+                )
+                results.append(dict(plan=preview["plan"], duration_s=result["duration_s"],
+                                    sha256=result["hashes"]["mix.m4a"],
+                                    measurements=result["measurements"]))
+            update(status="complete", previews=results, recommendation=reason,
+                   duration_s=results[0]["duration_s"], available_s=results[0]["duration_s"],
+                   source_versions=versions)
+            cache()
+        elif editing:
             result = render_edit(
                 source, recording, compiled, out, cancelled=cancelled, deadline_s=deadline,
                 on_stage=edit_stage,
@@ -325,6 +354,8 @@ def handler(event, context):
             if isinstance(error, RenderError)
             else "Mix preparation failed. Retry or contact the owner."
         )
+        if job.get("lab"):
+            message = "Could not verify all three previews. Try another pair or reverse the order."
         try:
             update(status="failed", error=message)
         except table.meta.client.exceptions.ConditionalCheckFailedException:

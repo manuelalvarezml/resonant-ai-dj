@@ -94,10 +94,12 @@ export function mixTimeline(plan, tracks) {
       start = end;
       if (!next) continue;
       if (['section_eq_v1','section_free_v1'].includes(next.style)) {
-        const {overlap_s,swap_s,hold_s,ramp_s,attack_s} = next;
-        if (![8,16,32].includes(next.duration_bars) || ![overlap_s,swap_s,hold_s,ramp_s,attack_s].every(Number.isFinite) ||
-            !(ramp_s > 0 && ramp_s <= swap_s && swap_s <= hold_s && hold_s < overlap_s &&
-              swap_s+ramp_s < overlap_s && attack_s > 0 && attack_s <= swap_s &&
+        const {overlap_s,swap_s,hold_s,ramp_s,attack_s,entry_s=0,exit_s=overlap_s} = next;
+        if (![8,16,32].includes(next.duration_bars) || ![overlap_s,swap_s,hold_s,ramp_s,attack_s,entry_s,exit_s].every(Number.isFinite) ||
+            !(ramp_s > 0 && ramp_s <= swap_s && entry_s >= 0 && hold_s >= 0 && hold_s < exit_s && exit_s <= overlap_s &&
+              (next.entry_s == null ? swap_s <= hold_s && attack_s <= swap_s :
+                entry_s <= swap_s && swap_s <= exit_s && entry_s+attack_s <= overlap_s) &&
+              swap_s+ramp_s < overlap_s && attack_s > 0 &&
               overlap_s < end-clip.start && end-overlap_s > (clips[index-1]?.end ?? 0))) return null;
         clip.automation = next;
         start -= sample(overlap_s);
@@ -137,9 +139,9 @@ export function deckFrame(clips, joins, time) {
     let level = t >= clip.end ? 0 : clamp((join.fade ? 0 : 1) + distance/half);
     let low = join.fade ? 1 : clamp(distance / Math.min(half/4, 3));
     if (join.automation) {
-      const {swap_s,hold_s,ramp_s,attack_s} = join.automation;
+      const {swap_s,hold_s,ramp_s,attack_s,entry_s=0,exit_s=join.end-join.start} = join.automation;
       const elapsed = t-join.start;
-      level = side ? clamp(elapsed/attack_s) : clamp((join.end-t)/(join.end-join.start-hold_s));
+      level = side ? clamp((elapsed-entry_s)/attack_s) : clamp((exit_s-elapsed)/(exit_s-hold_s));
       if (t >= clip.end) level = 0;
       low = clamp((side ? elapsed-swap_s : swap_s-elapsed)/ramp_s);
     }

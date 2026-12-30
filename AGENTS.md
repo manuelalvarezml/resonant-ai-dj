@@ -1,5 +1,9 @@
 # Agent takeover — DJ Collection Set Builder
 
+## 2026-12-29 — Resonant 0.5.0
+
+[Mix Lab](docs/MIX_LAB.md) compares three short transitions on the shared decks. Keep the lab cache, history and playback separate from full mixes. A comparison uses one render admission and no model request.
+
 ## 2026-12-29 — Resonant 0.4.3
 
 [Mix versions](docs/TRANSITION_EDITOR.md#choosing-a-version) share a single

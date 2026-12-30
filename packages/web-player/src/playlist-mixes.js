@@ -2,7 +2,7 @@ import {editProgress} from './edit-progress.js';
 import {mixHlsConfig} from './mix-playback.js';
 import {serverlessTransport} from './serverless.js';
 import {mountGeneratedMixes} from './generated-mixes.js';
-async function request(path,body){
+export async function request(path,body){
  const cloud=serverlessTransport();
  const options=body?{method:'POST',headers:{'Content-Type':'application/json',...(cloud?{'X-Resonant-CSRF':cloud.csrf}:{'X-Resonant-Local':'1'})},body:JSON.stringify(body)}:{};
  if(cloud)return cloud.fetchJSON(path,options);
@@ -43,6 +43,11 @@ export async function submitMixEdit({parentId,transition,prompt}, cloud=serverle
 }
 export async function resolveCreatedMix(track,{position=0}={}){
  const p=await request('/api/mixes/'+encodeURIComponent(track.mixId)+'/playback');
+ if(track.preview!=null){
+   const url=p.previewUrls?.[track.preview];
+   if(!url)throw Error('This preview is unavailable.');
+   return {url,expiresAt:p.expiresAt,release:()=>{}};
+ }
  const hls=new URL(p.manifestUrl,location.origin);if(hls.origin!==location.origin||hls.pathname!=='/api/mixes/'+track.mixId+'/manifest')throw Error('Invalid mix playback address.');
  let release=()=>{};
  return {url:hls.href,expiresAt:p.expiresAt,attach:async (audio,{signal}={})=>{

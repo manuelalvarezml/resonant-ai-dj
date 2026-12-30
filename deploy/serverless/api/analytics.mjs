@@ -1,6 +1,6 @@
 import {funnelReport} from './funnel.mjs';
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
-export const views=new Set(['library','favorites','playlists','playlist','analysis','playlistiq','mixes','status','account']);
+export const views=new Set(['library','favorites','playlists','playlist','analysis','playlistiq','mixes','lab','status','account']);
 export async function recordEvents(db,userId,sessionId,body,now){
  if(!Array.isArray(body.events)||!body.events.length||body.events.length>20)fail(400,'Invalid event batch.');
  const clean=body.events.map(e=>{

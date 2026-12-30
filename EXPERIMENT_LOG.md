@@ -1439,3 +1439,7 @@ Two cold processes per version and four warm measurements per version used the g
 ## 2026-12-15 — Find tracks after a suspended tab
 
 Simulating tab suspension reproduced the false timeout. The corrected client fetched ten matches with one submission and one verified download. [Verification](docs/FIND_TRACKS_LATENCY.md).
+
+## 2026-12-29 — Mix Lab coverage
+
+Compiled three filter graphs for each of 34,782 ordered pairs of 187 frozen catalog entries, including the duplicate hidden by the player. No timing or bounds failures. These checks used cached evidence. Synthetic FFmpeg checks distinguished the level at the center of a dip, a quick cut and a crossfade. [Method and limitations](docs/MIX_LAB.md).
