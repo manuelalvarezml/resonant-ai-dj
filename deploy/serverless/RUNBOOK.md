@@ -75,3 +75,11 @@ Local preview remains `node deploy/serverless/preview.mjs output/serverless-asse
 ## Fresh-visitor entry regression
 
 Root and `/index.html` must redirect anonymous viewers to `/login/index.html` before requiring signed cookies. Default app-shell behavior is public; library/media behaviors remain signed. Never reapply TrustedKeyGroups to the default behavior: that prevented the login redirect with MissingKey. `cloud-entry-smoke.py` checks the real empty-cookie flow, protected denials, fresh login, exact audio range and logout, without AI calls. This is additional to API-only login tests.
+
+## Private hosted library
+
+Only the operator-provisioned owner can access the current release. Local developers use the local player. Keep listener credentials for denial tests only. Test a listener sign-in, an old session, an owner sign-in and direct catalog, media and mix requests. Never start a job during the access check.
+
+At cutover, rotate the dedicated CloudFront signing key, update the signing SecureString and API key ID together, remove the previous key from trust and verify rejection of previously issued cookies and mix links. Keep the current key group and API ID synchronized when reconciling infrastructure. Old signed S3 result links expire in 60 seconds. CloudFront revocation cannot remove previously saved copies.
+
+Use the current private release receipt for the API version and signer. Never redeploy a shared-access API version or trust a retired key for rollback. If verification fails, keep access closed while repairing the owner path.

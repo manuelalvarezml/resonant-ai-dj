@@ -902,3 +902,7 @@ The owner requested a dedicated [Mix Lab](docs/MIX_LAB.md) tab and release. Comp
 ## 2026-12-30 — DJ tempo dynamics
 
 Try beat matching on every DJ transition. Preserve a working sequence, reorder only the rendered mix when useful and keep both overlap clocks steady. Defer storytelling. See [planning and rendering](docs/TEMPO_DYNAMICS.md).
+
+## 2026-12-30 — Private hosted library
+
+Use the server-managed owner role for the private release. Preserve local developer access and require an independent access policy for any future demo catalog.

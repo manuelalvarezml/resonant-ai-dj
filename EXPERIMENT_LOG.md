@@ -1447,3 +1447,7 @@ Compiled three filter graphs for each of 34,782 ordered pairs of 187 frozen cata
 ## 2026-12-30 — DJ tempo dynamics
 
 The prior plan reproduced exactly from saved evidence. The new plan matched nine of nine transitions. Repeated FFmpeg tempo commands accumulated timing errors on pulses. Switching to sample-counted intervals removed the accumulated error. Moving boundaries away from detected beats reduced transient loss. All 34,782 ordered library pairs and 150 sampled ten-track sets compiled, including the shortest excerpt after a constrained ordering retry. [Method and limits](docs/TEMPO_DYNAMICS.md).
+
+## 2026-12-30 — Private hosted library
+
+111 Node tests and 40 operations tests passed locally, including signed-cookie issuance, listener denial after role changes, new signups, manifest access and queue protection.

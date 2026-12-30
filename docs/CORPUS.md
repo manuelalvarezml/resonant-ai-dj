@@ -1,5 +1,9 @@
 # Corpus Policy and Manifest
 
+## 2026-12-30 — Private hosted library
+
+The hosted personal corpus is owner-only. No source audio, analysis or track membership changed.
+
 ## 2026-12-30 — DJ tempo dynamics
 
 [Tempo verification](TEMPO_DYNAMICS.md) reused frozen beat and section estimates. Signal tests use generated tones and pulses. No source recordings or analysis records changed.

@@ -1,5 +1,9 @@
 # DJ Engine v1 Implementation Plan
 
+## 2026-12-30 — Private hosted library
+
+Hosted render requests and historical mix playback require current library access. Local developer tools and mix algorithms are unchanged.
+
 ## 2026-12-30 — DJ tempo dynamics
 
 The [section compiler and FFmpeg graph](docs/TEMPO_DYNAMICS.md) support different entry and exit tempos. Preserve measured beat checks, edit handles and the seven percent stretch limit.

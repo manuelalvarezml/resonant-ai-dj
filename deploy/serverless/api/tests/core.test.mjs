@@ -33,7 +33,7 @@ class DB{
 }
 async function harness({send,sendCode,googleKeys,additionalOrigins=[]}={}){
  const db=new DB(),store=new Map(),events=[],secret={originSecret:'o'.repeat(40),signingKey:key.privateKey};
- for(const name of ['listener','other']){db.rows.set('USER#'+name,{pk:'USER#'+name,sk:'META',id:name,username:name,email:name+'@example.com',role:'listener',passwordHash:await hashPassword('listener-password')});db.rows.set(identityKey('username',name),{userId:name});}
+ for(const name of ['listener','other']){db.rows.set('USER#'+name,{pk:'USER#'+name,sk:'META',id:name,username:name,email:name+'@example.com',role:'owner',passwordHash:await hashPassword('listener-password')});db.rows.set(identityKey('username',name),{userId:name});}
  const config={additionalOrigins,releaseId:'a'.repeat(64),origin:'https://example.cloudfront.net',keyPairId:'KFIXTURE',tracks:[{id:'one',sha256:'b'.repeat(64)}]};
  db.rows.set('CONFIG#ACTIVE',{enabled:true,releaseId:config.releaseId});
  let now=2000000000;
@@ -88,12 +88,13 @@ test('public signup requires email proof and ignores caller-supplied owner role 
  assert.equal(r.statusCode,200);
  const user=JSON.parse(r.body).user;
  assert.equal(user.role,'listener');
+ assertNoMedia(r);
  assert.equal(h.db.rows.get('USER#'+user.id).googleSub,null);
  const login=await h.handler(h.event('/api/session/login','POST',{identifier:signup.email,password:signup.password}));
  assert.equal(JSON.parse(login.body).user.id,user.id);
 });
 test('legacy sessions and account-mismatched browser tabs cannot read private records',async()=>{const h=await harness();h.db.rows.set('SESSION#'+sha('a'.repeat(43)),{pk:'legacy',csrf:'legacy',expires:2000001000});assert.equal((await h.handler(h.event('/api/profile','GET',null,'__Host-resonant_session='+'a'.repeat(43)))).statusCode,401);const wrong=h.event('/api/profile','GET',null,h.cookie);wrong.headers['x-resonant-user']='other';assert.equal((await h.handler(wrong)).statusCode,401);delete wrong.headers['x-resonant-user'];assert.equal((await h.handler(wrong)).statusCode,401);});
-test('analytics are owner-only and do not expose prompt or playlist contents',async()=>{const h=await harness();assert.equal((await h.handler(h.event('/api/admin/analytics','GET',null,h.cookie))).statusCode,403);h.db.rows.get('USER#listener').role='owner';h.db.profilePage=async(pk,prefix)=>({items:pk==='USERS'?[{id:'listener',username:'listener',role:'owner'}]:prefix==='prompt#'?[{prompt:'DO NOT EXPOSE',trackIds:['one']}]:prefix==='state#'?[{kind:'playlist',name:'DO NOT EXPOSE',trackIds:['one']}]:[],cursor:null});const r=await h.handler(h.event('/api/admin/analytics','GET',null,h.cookie));assert.equal(r.statusCode,200);assert.doesNotMatch(r.body,/DO NOT EXPOSE/);assert.equal(JSON.parse(r.body).totals.prompts,1);});
+test('analytics are owner-only and do not expose prompt or playlist contents',async()=>{const h=await harness();h.db.rows.get('USER#listener').role='listener';assert.equal((await h.handler(h.event('/api/admin/analytics','GET',null,h.cookie))).statusCode,403);h.db.rows.get('USER#listener').role='owner';h.db.profilePage=async(pk,prefix)=>({items:pk==='USERS'?[{id:'listener',username:'listener',role:'owner'}]:prefix==='prompt#'?[{prompt:'DO NOT EXPOSE',trackIds:['one']}]:prefix==='state#'?[{kind:'playlist',name:'DO NOT EXPOSE',trackIds:['one']}]:[],cursor:null});const r=await h.handler(h.event('/api/admin/analytics','GET',null,h.cookie));assert.equal(r.statusCode,200);assert.doesNotMatch(r.body,/DO NOT EXPOSE/);assert.equal(JSON.parse(r.body).totals.prompts,1);});
 test('another session for the same account can recover its own PlaylistIQ job',async()=>{const h=await harness();const r=await h.handler(h.event('/api/playlist','POST',h.request(),h.cookie,h.csrf)),id=JSON.parse(r.body).id;const other=await h.handler(h.event('/api/session/login','POST',{identifier:'listener',password:'listener-password'}));assert.equal((await h.handler(h.event('/api/jobs/'+id,'GET',null,other.cookies[0].split(';')[0]))).statusCode,200);});
 
 test('deck timing projects only mix cues and gain for active owner jobs in this release',async()=>{
@@ -144,6 +145,7 @@ test('explicit Google signup, single-use nonce, returning subject, and verified 
  const user=JSON.parse(result.body).user;
  assert.match(user.username,/^dj_[a-f0-9]{12}$/);
  assert.equal(user.googleLinked,true);
+ assertNoMedia(result);
  assert.equal(user.role,'listener');
  assert.equal((await first()).statusCode,401);
  const returning=await (await challenge('g1','different@example.com'))();
@@ -223,7 +225,7 @@ test('edit POST on the existing mix route dispatches one private job with immuta
  const config={origin:'https://example.invalid',tracks:[{id:'one'},{id:'two'}],mixEnabled:true,mixBuild:'build',releaseId:'release'};
  db.rows.set('CONFIG#MIX',{enabled:true});
  db.rows.set('SESSION#'+sha(token),{userId:'listener',expires:2000100000,csrf:'csrf'});
- db.rows.set('USER#listener',{id:'listener'});
+ db.rows.set('USER#listener',{id:'listener',role:'owner'});
  db.rows.set('MIX#'+id,{
   id,owner:'listener',status:'complete',title:'Mix',ttl:2000100000,releaseId:'release',trackIds:['one','two'],
   prefix:'private',verification:{hashes:{'mix.m4a':'a'.repeat(64)}},
@@ -260,4 +262,33 @@ test('lab timeline contains only the signed-in listener’s timing and ranked st
  assert.doesNotMatch(response.body,/private|sha256|measurements|prefix/);
  job.owner='other';
  assert.equal((await h.handler(event)).statusCode,404);
+});
+
+function assertNoMedia(response){
+ assert.equal(JSON.parse(response.body).libraryAccess,false);
+ const media=response.cookies.filter(c=>c.startsWith('CloudFront-'));
+ assert.equal(media.length,3);
+ assert.ok(media.every(c=>c.includes('=;')&&c.endsWith('Max-Age=0')));
+}
+test('only the stored owner receives media access, including on existing sessions',async()=>{
+ const h=await harness();
+ assert.equal(JSON.parse(h.login.body).libraryAccess,true);
+ assert.ok(h.login.cookies.some(c=>c.startsWith('CloudFront-Key-Pair-Id=KFIXTURE;')));
+ const id=randomUUID();
+ for(const role of ['listener',undefined]){
+  h.db.rows.get('USER#listener').role=role;
+  const login=await h.handler(h.event('/api/session/login','POST',{identifier:'listener',password:'listener-password',role:'owner'}));
+  assertNoMedia(login);
+  for(const path of ['/api/session/refresh','/api/playlist','/api/mixes','/api/profile','/api/jobs/'+id,
+   '/api/mixes/'+id,'/api/mixes/'+id+'/manifest','/api/mixes/'+id+'/playback']){
+   const post=['/api/session/refresh','/api/playlist'].includes(path);
+   const r=await h.handler(h.event(path,post?'POST':'GET',post?h.request():null,h.cookie,h.csrf));
+   assert.equal(r.statusCode,403,path);
+   assert.ok(r.cookies.every(c=>c.endsWith('Max-Age=0')));
+  }
+  assert.equal((await h.handler(h.event('/api/mixes','POST',{},h.cookie,h.csrf))).statusCode,403);
+ }
+ assert.equal(h.store.size,0);
+ assert.equal(h.events.length,0);
+ assert.equal((await h.handler(h.event('/api/session/logout','POST',{},h.cookie,h.csrf))).statusCode,200);
 });

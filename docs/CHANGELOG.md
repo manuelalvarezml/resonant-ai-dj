@@ -1,5 +1,9 @@
 # Documentation and Plan Changelog
 
+## 2026-12-30 — Private hosted library
+
+The personal library, PlaylistIQ results and mixes require owner access. Listener sign-in clears previous media cookies.
+
 ## 2026-12-30 — DJ tempo dynamics
 
 [Resonant 0.6.0](TEMPO_DYNAMICS.md) documents per-transition beat checks, ordering, gradual tempo changes and a short fallback when sync is unavailable.
