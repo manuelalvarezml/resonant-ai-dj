@@ -1,0 +1,42 @@
+name: Resonant hosted publisher
+on:
+  workflow_call:
+    secrets:
+      role: {required: true}
+      bucket: {required: true}
+jobs:
+  publish:
+    name: Publish verified main
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+      statuses: read
+      pull-requests: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require merged PR and passing checks on current main
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ops/production/gate.py
+      - name: Package only application sources
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          npm ci --prefix deploy/serverless/api --ignore-scripts --no-audit --no-fund
+          python3 ops/production/bundle.py "$RUNNER_TEMP/source.zip"
+      - name: Release and wait for production verification or rollback
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          ROLE: ${{ secrets.role }}
+          BUCKET: ${{ secrets.bucket }}
+          AWS_REGION: us-east-2
+          GH_TOKEN: ${{ github.token }}
+        run: bash ops/production/publish.sh

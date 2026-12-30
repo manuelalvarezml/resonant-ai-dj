@@ -4,13 +4,21 @@
 
 Use `manueldev`, the existing private exact-account guard and regional resources in **us-east-2**. Edge/WAF/subscription live in **us-east-1**. Never fall back to the default profile, use the preserved Lightsail provisioner, regenerate signing keys or expose secret parameter files.
 
-## Current state and private files
+## Current application deployment
+
+Follow the [GitHub Actions production runbook](../../ops/production/README.md).
+The AWS artifact bucket's `production/active.json` is authoritative. Read it before a
+recovery or infrastructure update. GitHub deploys checked application merges.
+The first-release records below predate the owner-only library, signer rotation
+and release automation. Never restore the original shared credentials or aliases.
+
+## Historical first-release state and private files
 
 | Item | Location / actual state |
 |---|---|
 | Site | https://dl3pumk9rpbun.cloudfront.net/ |
 | Shared password | `output/cloud-config/first-release/listener-password.txt`, mode 600 |
-| Authoritative active tuple | `output/serverless-cloud/active-deployment.json` |
+| Original local receipt | `output/serverless-cloud/active-deployment.json` |
 | Prior playback-only tuple | `output/serverless-cloud/playback-deployment.json` |
 | Final AWS readback | `output/serverless-cloud/acceptance/final-state.json` |
 | Runtime parameters | `output/serverless-cloud/resonant-runtime/parameters-text-only.json` |

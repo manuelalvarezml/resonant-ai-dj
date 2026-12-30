@@ -1,5 +1,11 @@
 # Agent takeover — DJ Collection Set Builder
 
+## Automated releases
+
+Every green PR merge to main triggers [production verification and rollback](ops/production/README.md).
+Check the production run before declaring a release live. The AWS receipt supersedes
+the local one. Preserve the owner-only catalog, signer and queued jobs.
+
 ## 2026-12-30 — Resonant 0.6.1
 
 [Prompt history](docs/TRANSITION_EDITOR.md#reusing-a-prompt) restores the

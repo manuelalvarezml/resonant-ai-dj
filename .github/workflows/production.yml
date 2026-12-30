@@ -1,0 +1,32 @@
+name: Resonant production
+on:
+  workflow_run:
+    workflows: [Resonant checks]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: resonant-production
+  cancel-in-progress: false
+jobs:
+  release:
+    if: >-
+      github.repository == 'manuelalvarezml/resonant-ai-dj' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.head_sha == github.sha))
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+      statuses: read
+      pull-requests: read
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    secrets:
+      role: ${{ secrets.RESONANT_RELEASE_ROLE }}
+      bucket: ${{ secrets.RESONANT_RELEASE_BUCKET }}
