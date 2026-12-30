@@ -148,5 +148,7 @@ def run_lane(slot, cache):
 if __name__ == "__main__":
     if sys.platform != "linux":
         raise SystemExit("Linux image required")
+    from .preflight import verify_image
+    verify_image()
     with ThreadPoolExecutor(max_workers=4) as workers:
         list(workers.map(lane, range(4)))

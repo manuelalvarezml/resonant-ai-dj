@@ -62,3 +62,23 @@ def promote(before, approval, archive, owner):
         dict(id="personal", releaseId=before["release"], tracks=current["tracks"])])
     binding = encode(dict(personalUserId=owner, defaultReleaseId=selected["defaultReleaseId"]))
     return selected, encode(membership), binding
+
+
+def install_uploads(before, approval, archive, owner):
+    """Bind the independently installed converter and storage. Access stays gated in the DB."""
+    selected = policy(before)
+    require(selected and approval["operation"] == "install-uploads"
+            and approval["previousRun"] == before["run"] and approval["commit"] == before["commit"]
+            and approval["defaultReleaseId"] == selected["defaultReleaseId"], "Stale installation approval")
+    with zipfile.ZipFile(io.BytesIO(archive)) as z:
+        membership = json.loads(z.read("membership.json"))
+    require(membership.get("dualLibrary") is True and membership["personalUserId"] == owner
+            and membership["releaseId"] == before["release"]
+            and membership["libraries"][0]["releaseId"] == selected["defaultReleaseId"], "Unexpected libraries")
+    bucket, prepare = approval["uploadBucket"], approval["prepareAlias"]
+    target = re.fullmatch("resonant-uploads-([0-9]{12})-us-east-2", bucket)
+    require(target and re.fullmatch("arn:aws:lambda:us-east-2:" + target[1] +
+                                    ":function:[A-Za-z0-9_-]+:live", prepare), "Unexpected upload resources")
+    membership["uploadResources"] = dict(bucket=bucket, prepare=prepare)
+    binding = dict(personalUserId=owner, defaultReleaseId=selected["defaultReleaseId"], uploadBucket=bucket)
+    return dict(selected, uploadResources=membership["uploadResources"]), encode(membership), encode(binding)

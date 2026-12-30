@@ -2,6 +2,7 @@
 from collections import Counter, deque
 import heapq
 import math
+from statistics import median
 
 from .artifacts import DRAIN, PLAYLIST, STAGES
 
@@ -11,6 +12,7 @@ SETUP = 206
 MEAN = dict(zip(PLAYLIST, (.65, 5.15, 10, 4.19, 16.14, 15.25, 26.46, 2.87, 4.86, 21, 115)))
 TOTAL = sum(MEAN.values())
 STRUCTURE = ("allin1",)
+MILESTONES = ("firstTrack", "firstTen", "remaining")
 
 
 def chain_seconds(track, chain, saved):
@@ -112,8 +114,10 @@ def summarize(rows, pool, now):
             left = len(row["job"]["tracks"]) - len(row.get("published", []))
             target = min(10, len(row["job"]["tracks"])) - len(row.get("published", []))
             # Verified tracks awaiting the publisher still count as unavailable.
-            target = max(0, target - (left - len(times)))
-            values = dict(firstTen=elapsed(times[target - 1]) if target else None,
+            pending = left - len(times)
+            target = max(0, target - pending)
+            values = dict(firstTrack=elapsed(times[0]) if not pending else None,
+                          firstTen=elapsed(times[target - 1]) if target else None,
                           remaining=elapsed(times[-1]))
             record(row, now, values, len(rows), pool["state"] == "launching")
         else:
@@ -129,10 +133,37 @@ def bounds(seconds, count):
     return [max(0, seconds - margin), seconds + margin]
 
 
+def track_retries(row):
+    """Count completed stage retries, even when success clears the failure.
+
+    Queue completion records every outcome in the same transaction as this
+    update. A repeated progress refresh never counts a second attempt. A
+    conflict stores a terminal attempt number, not three actual failures.
+    """
+    if "retryCount" not in row and row.get("progress", {}).get("ready", 0) > 0:
+        return  # Older imports with unknown history.
+    count = row.get("retryCount", 0)
+    previous = row.pop("retryPending", {})
+    pending = {}
+    for h, stages in row.get("failures", {}).items():
+        for stage, failure in stages.items():
+            attempts = failure["attempts"]
+            before = previous.get(h, {}).get(stage)
+            if before is not None and attempts > before:
+                count += 1
+            pending.setdefault(h, {})[stage] = attempts
+    for h, stages in previous.items():
+        count += len(set(stages).intersection(row.get("completed", {}).get(h, ())))
+    if pending:
+        row["retryPending"] = pending
+    row["retryCount"] = count
+
+
 def record(row, now, values=None, depth=1, cold=False, reason=None):
     tracks = row["job"]["tracks"]
     ready = len(row.get("published", []))
     old = row.get("progress", {})
+    track_retries(row)
     created = row.get("createdAt", now)
     result = dict(ready=ready, total=len(tracks), state=row["state"], updatedAt=now,
                   elapsedSeconds=max(0, now - created),
@@ -146,11 +177,11 @@ def record(row, now, values=None, depth=1, cold=False, reason=None):
         remaining = old.get("remainingSeconds")
         if remaining and now - old["updatedAt"] < 150:
             values = {k: max(1, old[k + "Seconds"] - now + old["updatedAt"])
-                      if old.get(k + "Seconds") else None for k in ("firstTen", "remaining")}
+                      if old.get(k + "Seconds") else None for k in MILESTONES}
         else:
             reason = "waiting"
     result["delayReason"] = reason
-    for name, target in (("firstTen", min(len(tracks), 10)), ("remaining", len(tracks))):
+    for name, target in zip(MILESTONES, (1, min(len(tracks), 10), len(tracks))):
         seconds = (values or {}).get(name) if not reason else None
         if ready >= target:
             seconds = 0
@@ -167,7 +198,13 @@ def record(row, now, values=None, depth=1, cold=False, reason=None):
                                                 audioMs=sum(t["durationMs"] for t in tracks),
                                                 window=window))
         if ready >= target:
-            row.setdefault("actual", {}).setdefault(name, dict(at=now, elapsedSeconds=now - created))
+            actuals = row.setdefault("actual", {})
+            if name not in actuals:
+                if old.get("ready", 0) >= target:
+                    continue  # The publication predates this measurement.
+                actuals[name] = dict(at=now, elapsedSeconds=now - created)
+                if "retryCount" in row:
+                    actuals[name]["retryCount"] = row["retryCount"]
             for saved in history.values():
                 actual = row["actual"][name]["at"] - saved["at"]
                 saved.update(actualSeconds=actual, errorSeconds=actual - saved["seconds"],
@@ -182,6 +219,8 @@ def accuracy(rows, milestone="remaining"):
     measured = [v for v in observed if "errorSeconds" in v]
     if not measured:
         return {"samples": 0}
+    errors = [abs(int(v["errorSeconds"])) for v in measured]
     return dict(samples=len(measured), late=sum(v["errorSeconds"] > 0 for v in measured),
-                meanAbsoluteErrorSeconds=round(sum(abs(v["errorSeconds"]) for v in measured) / len(measured)),
+                meanAbsoluteErrorSeconds=round(sum(errors) / len(measured)),
+                medianAbsoluteErrorSeconds=median(errors),
                 withinRangePercent=round(100 * sum(v["withinRange"] for v in measured) / len(measured)))

@@ -1,4 +1,4 @@
-"""Separate private upload origin. No public ACLs or CloudFront distribution."""
+"""Dedicated private upload state and versioned media storage."""
 import json
 
 
@@ -7,6 +7,20 @@ def template():
     arn = {"Fn::GetAtt": ["Uploads", "Arn"]}
     return {
         "Resources": {
+            "UploadState": {
+                "Type": "AWS::DynamoDB::Table", "DeletionPolicy": "Retain",
+                "UpdateReplacePolicy": "Retain",
+                "Properties": {
+                    "TableName": "resonant-uploads",
+                    "BillingMode": "PAY_PER_REQUEST",
+                    "AttributeDefinitions": [{"AttributeName": k, "AttributeType": "S"} for k in ("pk", "sk")],
+                    "KeySchema": [{"AttributeName": "pk", "KeyType": "HASH"},
+                                  {"AttributeName": "sk", "KeyType": "RANGE"}],
+                    "SSESpecification": {"SSEEnabled": True, "SSEType": "KMS"},
+                    "PointInTimeRecoverySpecification": {"PointInTimeRecoveryEnabled": True},
+                    "TimeToLiveSpecification": {"AttributeName": "ttl", "Enabled": True},
+                    "DeletionProtectionEnabled": True,
+                }},
             "Uploads": {
                 "Type": "AWS::S3::Bucket", "DeletionPolicy": "Retain",
                 "UpdateReplacePolicy": "Retain",
@@ -34,7 +48,7 @@ def template():
                      "Resource": [arn, {"Fn::Sub": "${Uploads.Arn}/*"}],
                      "Condition": {"Bool": {"aws:SecureTransport": "false"}}}]}}}
         },
-        "Outputs": {"Bucket": {"Value": bucket}}
+        "Outputs": {"Bucket": {"Value": bucket}, "StateTable": {"Value": {"Ref": "UploadState"}}}
     }
 
 

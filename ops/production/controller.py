@@ -31,13 +31,14 @@ def prepare(cloud, before, event):
     membership = None
     # Only a second run of the already verified main revision may promote a
     # separately installed private catalog. No switch inputs come from the ZIP.
-    if before.get("commit") == event["sha"] and not catalog.policy(before):
+    if before.get("commit") == event["sha"]:
         approval = json.loads(cloud.read(catalog.APPROVAL)[0])
         if approval and approval["previousRun"] == before["run"]:
             require(not any(delta.values()), "Promotion requires unchanged code")
             owner = json.loads(cloud.secret(HEALTH))["owner"]["id"]
             raw = checked(cloud.read(before["api"])[0], before["apiHash"])
-            after["libraryPolicy"], membership, binding = catalog.promote(before, approval, raw, owner)
+            install = catalog.install_uploads if catalog.policy(before) else catalog.promote
+            after["libraryPolicy"], membership, binding = install(before, approval, raw, owner)
             for name in ("mix", "worker"):
                 delta[name]["library-policy.json"] = (None, binding)
     pending = {}

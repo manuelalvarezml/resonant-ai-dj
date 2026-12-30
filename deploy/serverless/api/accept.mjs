@@ -19,10 +19,15 @@ export function collectionAcceptance(store,organize){
     fail('A verified playback file is missing. Retry or skip it.');
    if(known.has(r.sha256))fail('Two original files resolve to the same MP3. Skip one of the copies.');
    known.add(r.sha256);
-   const {sourceKey,versionId,originalKey,originalVersionId,bytes,seconds}=r;
+   const {sourceKey,versionId,originalKey,originalVersionId,bytes,seconds,artwork,encoder}=r;
+   if(typeof encoder!=='string'||!encoder.length||encoder.length>120||
+      (f.sha256===r.sha256)!==(encoder==='unchanged'))fail('Missing playback conversion profile.');
+   if(artwork&&!(artwork.key===prefix+'artwork/'+r.sha256+'.jpg'&&version(artwork.versionId)&&
+      /^[a-f0-9]{64}$/.test(artwork.sha256)&&Number.isInteger(artwork.bytes)&&artwork.bytes>0&&artwork.bytes<=65536))
+    fail('Invalid cover image. Retry or skip this file.');
    const metadata={title:r.title||f.name,artist:r.artist||'',album:r.album||''};
    tracks.push({id:r.sha256,sha256:f.sha256,playableSha256:r.sha256,seconds,bytes,sourceKey,versionId,
-    originalKey,originalVersionId,uploadedAt,uploadId:id,metadata,status:'analyzing'});
+    originalKey,originalVersionId,encoder,...(artwork?{artwork}:{}),uploadedAt,uploadId:id,metadata,status:'analyzing'});
    inputs.push({sha256:r.sha256,sourceKey,versionId,bytes,durationMs:Math.ceil(seconds*1000)});
   }
   const collection={owner,uploadId:id,uploadedAt,tracks,files:d.files.filter(f=>d.entries[f.sha256].status!=='skipped')};

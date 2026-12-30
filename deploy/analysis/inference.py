@@ -1,4 +1,5 @@
 """Bounded Linux subprocesses. The controller never imports an audio model."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,24 +12,81 @@ import time
 
 from .artifacts import STAGE_TIMEOUT, encode, require
 from .sections import digest
+from .preflight import MODEL_DIRS
+
+
+def duration_error(stage, result):
+    error = str(result.error)
+    return (stage == "key_sheetsage2" and result.status == "failed"
+            and "KeyEstimates" in error and "Invalid key intervals" in error)
+
+
+def lossless_wav(source, target, reported):
+    """Reproduce the verified MP3 duration repair. Never resample, trim or pad."""
+    import numpy as np
+    import soundfile as sf
+    frames, pcm = 0, hashlib.sha256()
+    with sf.SoundFile(source) as audio:
+        channels, rate = audio.channels, audio.samplerate
+        require(1 <= channels <= 2 and 8000 <= rate <= 48000)
+        with sf.SoundFile(target, "x", samplerate=rate, channels=channels,
+                          subtype="FLOAT", format="WAV") as out:
+            for block in audio.blocks(blocksize=65536, dtype="float32", always_2d=True):
+                frames += len(block)
+                require(frames * channels * 4 <= 2 * 1024**3 and np.isfinite(block).all())
+                pcm.update(block.tobytes())
+                out.write(block)
+    duration = frames / rate
+    require(.001 < duration - reported < 1)
+    check = hashlib.sha256()
+    with sf.SoundFile(target) as wav:
+        require((wav.samplerate, wav.channels, len(wav)) == (rate, channels, frames))
+        for block in wav.blocks(blocksize=65536, dtype="float32", always_2d=True):
+            check.update(block.tobytes())
+    require(pcm.digest() == check.digest())
+    return dict(reason="FFprobe MP3 length versus decoder duration", policy="soundfile-lossless-f32-v1",
+                mp3_sha256=digest(source), mp3_reported_seconds=reported, wave_sha256=digest(target),
+                pcm_sha256=pcm.hexdigest(), decoder=sf.__libsndfile_version__, frames=frames,
+                rate=rate, decoded_duration_s=duration, identical_samples=True)
 
 
 def playlist_stage(folder, stage):
     from prompt_to_playlist import web_bridge
     from prompt_to_playlist.analysis_pipeline import analyze_folder
+
+    def run(source, out):
+        root = web_bridge.ROOT / "output"
+        result, _ = analyze_folder(
+            folder=source.parent, source_name=source.name, output_dir=out, resume=True, max_tracks=1,
+            algorithms=[stage], model_dir=root / ("maest-models" if stage == "genre_maest" else "estimator-models"),
+            max_worker_rss_mb=11264, min_available_ram_mb=3072, cpu_threads=4,
+            worker_timeout_s=STAGE_TIMEOUT, progress=lambda _: None)
+        require(result.source_hashes_unchanged and result.source_inventory_unchanged)
+        return result
+
     source = folder / "audio/input.mp3"
-    out = folder / "checkpoint"
-    root = web_bridge.ROOT / "output"
-    result, _ = analyze_folder(
-        folder=source.parent, source_name=source.name, output_dir=out, resume=True, max_tracks=1,
-        algorithms=[stage], model_dir=root / ("maest-models" if stage == "genre_maest" else "estimator-models"),
-        max_worker_rss_mb=11264, min_available_ram_mb=3072, cpu_threads=4,
-        worker_timeout_s=STAGE_TIMEOUT, progress=lambda _: None)
-    require(result.source_hashes_unchanged and result.source_inventory_unchanged)
     source_hash = digest(source)
-    raw = (out / ".checkpoints" / f"{source_hash}.{stage}.json").read_bytes()
+    out = folder / "checkpoint"
+    result = run(source, out)
+    decoder = None
+    if duration_error(stage, result.tracks[0].algorithms[0]):
+        from prompt_to_playlist.supervised import duration_of
+        # A single conditional retry under the original outer stage deadline.
+        # The failed attempt has no checkpoint. Keep provenance on the MP3.
+        wav = folder / "decoded/input.wav"
+        wav.parent.mkdir()
+        decoder = lossless_wav(source, wav, duration_of(source))
+        out = folder / "recovery"
+        result = run(wav, out)
+        require(digest(wav) == decoder["wave_sha256"] and digest(source) == source_hash)
+    if result.tracks[0].algorithms[0].status == "failed":
+        raise RuntimeError("Analysis stage failed")
+    input_hash = decoder["wave_sha256"] if decoder else source_hash
+    raw = (out / ".checkpoints" / f"{input_hash}.{stage}.json").read_bytes()
     row = json.loads(raw)
     require(web_bridge.compatible(row["result"]))
+    if decoder:
+        row["decoder_evidence"] = decoder
     assets = [{k: getattr(a, k) for k in ("asset_id", "filename", "sha256", "size_bytes")}
               for a in result.model_assets]
     config = dict(pipeline=result.pipeline_version, threads=result.cpu_threads_per_worker,
@@ -65,7 +123,7 @@ def infer(t, track, fetch, root=Path("/opt/resonant")):
             shutil.copytree(root / "src", folder / "src")
             (folder / "output").mkdir()
             for model in (root / "models/output").iterdir():
-                require(model.is_dir() and (model.name.endswith("-models") or model.name in {"semantic-text-cache", "top-estimators"}))
+                require(model.is_dir() and model.name in MODEL_DIRS)
                 (folder / "output" / model.name).symlink_to(model, target_is_directory=True)
             env["PYTHONPATH"] = f"{folder}/src:{root}"
             command = [sys.executable, "-m", "deploy.analysis.inference", name, t["stage"]]

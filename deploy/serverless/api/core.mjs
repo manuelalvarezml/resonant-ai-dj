@@ -235,6 +235,11 @@ export function createHandler({db,objects,uploadStore,dispatch,dispatchMix,secre
     return response(200,{linked:true});
    }
    if(path==='/api/uploads'&&directory.dual){
+    if(!uploadStore){
+     if(method==='GET')return response(200,{enabled:false,imports:[],groups:[]});
+     fail(409,'New uploads are paused.');
+    }
+    if(owner===config.personalUserId&&user.role!=='owner')fail(403,'Personal library unavailable.');
     const legacy=owner===config.personalUserId?config.tracks:[];
     return response(200,await upload(owner,method,body,event.queryStringParameters??{},legacy));
    }
@@ -246,7 +251,7 @@ export function createHandler({db,objects,uploadStore,dispatch,dispatchMix,secre
    const scope=dynamic?{config:personal.catalog,members:new Map(personal.catalog.tracks.map(t=>[t.id,t])),
     mixJobs:createMixJobs({db,objects,dispatchMix,config:personal.catalog,now})}:scopes.get(directory.dual?selection??'default':undefined);
    const {mixJobs,members,config:catalog}=scope;
-   const personalProfile=path==='/api/profile'&&catalog.libraryId==='personal';
+   const personalProfile=!!uploadStore&&path==='/api/profile'&&catalog.libraryId==='personal';
    const personalLibrary=personalProfile?personal?.record:null;
    const folders=personalProfile?await importedFolders(uploadStore,personalLibrary):null;
    const profileMembers=new Set(dynamic?personal.ids:members.keys()),profile=createProfileStore(db,profileMembers,'PROFILE#'+stateOwner(catalog,owner),

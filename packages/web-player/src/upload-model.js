@@ -4,7 +4,12 @@ export const extensions='.mp3,.m4a,.wav,.flac,.aif,.aiff';
 export const partSize=8*1024**2;
 export const fileSizeLimit=1024**3;
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
-export const uniqueFiles=files=>[...new Map(files.map(f=>[f.sha256,f])).values()];
+// The server reserves against the first occurrence of a repeated hash.
+export function uniqueFiles(files){
+ const unique=new Map();
+ for(const file of files)if(!unique.has(file.sha256))unique.set(file.sha256,file);
+ return [...unique.values()];
+}
 export const readyToAccept=files=>files.length>0&&files.every(f=>['ready','duplicate','skipped'].includes(f.status))&&files.some(f=>f.status!=='skipped');
 export const bytesLabel=value=>value<=0?'0 MiB':value>=1024**3?(value/1024**3).toFixed(1)+' GiB':Math.max(0.1,value/1024**2).toFixed(1)+' MiB';
 export const etaLabel=seconds=>{
@@ -13,9 +18,19 @@ export const etaLabel=seconds=>{
  if(minutes<60)return 'about '+minutes+' min';
  return 'about '+Math.floor(minutes/60)+' hr'+(minutes%60?' '+minutes%60+' min':'');
 };
+const invalidSegment=value=>!value.trim()||value.length>255||value==='.'||value==='..'||
+ /^[a-z]:/i.test(value)||/[\\\u0000-\u001f\u007f]/.test(value);
+export function folderDestination(value){
+ const path=value.normalize('NFC');
+ if(!path.trim())return '';
+ const parts=path.split('/');
+ if(path.length>1024||parts.some(invalidSegment))throw Error('Use a relative folder path with / between folder names.');
+ if(parts.at(-1).length>80)throw Error('Use up to 80 characters for the playlist name at the end of the path.');
+ return path;
+}
 export function uploadPath(file){
  const segments=(file.webkitRelativePath||file.name).normalize('NFC').split('/');
- if(segments.some(value=>!value.trim()||value.length>255||value==='.'||value==='..'||/[\\\u0000-\u001f\u007f]/.test(value)))throw Error('Invalid folder or file name.');
+ if(segments.some(invalidSegment))throw Error('Invalid folder or file name.');
  const name=segments.pop();
  if(name!==file.name.normalize('NFC'))throw Error('Folder and file name do not match.');
  if(!extensions.split(',').some(ext=>name.toLowerCase().endsWith(ext)))throw Error('Unsupported format.');
@@ -65,9 +80,15 @@ export async function sourceHash(file,signal){
 }
 
 export function totals(files){
- return uniqueFiles(files).reduce((total,row)=>({
-  tracks:total.tracks+1,bytes:total.bytes+row.bytes,seconds:total.seconds+row.seconds
- }),{tracks:0,bytes:0,seconds:0});
+ const sum={tracks:0,bytes:0,seconds:0,storageBytes:0};
+ for(const row of uniqueFiles(files)){
+  const seconds=Math.ceil(row.seconds);
+  sum.tracks++;
+  sum.bytes+=row.bytes;
+  sum.seconds+=seconds;
+  sum.storageBytes+=row.bytes+(/\.mp3$/i.test(row.name)?0:40000*seconds);
+ }
+ return sum;
 }
 export function transferProgress(files,completed){
  let loaded=0,total=0;

@@ -106,16 +106,20 @@ def advance(db, row, library, published, release, now):
     library["engineReleaseId"] = release
     row["published"] = sorted(set(row.get("published", [])) | set(published))
     done = len(row["published"]) == len(row["job"]["tracks"])
-    extra = []
+    gate = dict(TableName=db.table, Key=db.encode(dict(pk=queue.CONTROL, sk="META")),
+                ConditionExpression="#publish = :yes", ExpressionAttributeNames={"#publish": "publish"},
+                ExpressionAttributeValues=db.encode({":yes": True}))
+    extra = [{"ConditionCheck": gate}]
     if done:
         row["state"] = "complete"
         extra.append(db.remove(queue.POINTERS, owner + "#" + upload))
         if row["reservedMicros"]:
             amount = row["reservedMicros"]
-            extra.append({"Update": dict(TableName=db.table, Key=db.encode(dict(pk=queue.CONTROL, sk="META")),
-                                         UpdateExpression="ADD heldMicros :delta",
-                                         ConditionExpression="heldMicros >= :amount",
-                                         ExpressionAttributeValues=db.encode({":delta": -amount, ":amount": amount}))})
+            # DynamoDB cannot condition-check and update the same item twice.
+            gate.update(UpdateExpression="ADD heldMicros :delta",
+                        ConditionExpression="#publish = :yes AND heldMicros >= :amount",
+                        ExpressionAttributeValues=db.encode({":yes": True, ":delta": -amount, ":amount": amount}))
+            extra[0] = {"Update": gate}
             row["reservedMicros"] = 0
     queue.progress(row, now)
     record = next(r for r in library["imports"] if r["id"] == upload)
@@ -165,6 +169,8 @@ def publish(db, s3, bucket, row, now):
 def handler(event, context):
     import boto3
     db = queue.Ledger(boto3.client("dynamodb"), os.environ["STATE_TABLE"])
+    if db.get(queue.CONTROL).get("publish") is not True:
+        return {"published": 0, "paused": True}
     s3, count = boto3.client("s3"), 0
     for row in db.jobs():
         if context.get_remaining_time_in_millis() < 45_000:

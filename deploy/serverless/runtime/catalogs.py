@@ -20,6 +20,7 @@ class Policy:
     personal: str
     default: str = ""
     owner: str = ""
+    upload_bucket: str = ""
 
     @classmethod
     def load(cls, personal, path=Path("/opt/resonant/library-policy.json")):
@@ -28,11 +29,12 @@ class Policy:
         except FileNotFoundError:
             # Prior to activation only the original owner-only API admits jobs.
             return cls(personal)
-        if (set(doc) != {"defaultReleaseId", "personalUserId"}
+        if (set(doc) - {"uploadBucket"} != {"defaultReleaseId", "personalUserId"}
+                or ("uploadBucket" in doc and not re.fullmatch("resonant-uploads-[0-9]{12}-us-east-2", doc["uploadBucket"]))
                 or not SHA.fullmatch(doc["defaultReleaseId"]) or not USER.fullmatch(doc["personalUserId"])
                 or not SHA.fullmatch(personal) or personal == doc["defaultReleaseId"]):
             raise ValueError("Invalid engine library configuration")
-        return cls(personal, doc["defaultReleaseId"], doc["personalUserId"])
+        return cls(personal, doc["defaultReleaseId"], doc["personalUserId"], doc.get("uploadBucket", ""))
 
     def admits(self, release):
         return release == self.personal or bool(self.default and isinstance(release, str) and SHA.fullmatch(release))
