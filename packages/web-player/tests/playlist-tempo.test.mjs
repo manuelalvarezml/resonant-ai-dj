@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {beatMarkers,deckFrame,mixTimeline,sectionSpans,sourceAt,sourceTime,tempoAt,timeAt,transitions} from '../src/mix-timeline.js';
+import {beatMarkers,deckFrame,mixTimeline,sectionSpans,sectionStrip,sourceAt,sourceTime,tempoAt,timeAt,transitions} from '../src/mix-timeline.js';
 import {peakWindow} from '../src/mix-waveform.js';
 import {automationBars,currentLoop} from '../src/mix-editor.js';
 
@@ -39,6 +39,10 @@ test('one clock drives tempo, both overlaps, section seeking, peaks and beat tic
   const [section]=sectionSpans(middle,[{start:48.0625,end:100,label:'verse'}]);
   assert.equal(section.seekTime,half);
   assert.ok(Math.abs(section.left-.5)<1e-8);
+  const strip=sectionStrip({...middle,track:{...middle.track,duration:120},
+    sourceSections:[{start:48.0625,end:100,label:'verse'}],sections:[section]});
+  assert.equal(strip.blocks[0].left,48.0625/120);
+  assert.ok(Math.abs(strip.position(half)-strip.blocks[0].left)<1e-8);
   assert.deepEqual(beatMarkers(middle)[1],{time:half,bar:true});
   const peaks=peakWindow(middle,{fps:200,frames:20000},half-4,8,600);
   assert.ok(Math.abs(peaks.x(9612)-300)<1e-7);

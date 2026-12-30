@@ -906,3 +906,9 @@ Try beat matching on every DJ transition. Preserve a working sequence, reorder o
 ## 2026-12-30 — Private hosted library
 
 Use the server-managed owner role for the private release. Preserve local developer access and require an independent access policy for any future demo catalog.
+
+## 2026-12-30 — Show the entire source on each deck
+
+Keep section and loop geometry in source time. Shade unused intervals, including
+partial sections. Preserve excerpt numbering in the editor. The player change
+leaves the planner and all beat matching criteria intact.

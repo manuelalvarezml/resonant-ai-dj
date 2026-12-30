@@ -133,6 +133,7 @@ export function mixTimeline(plan, tracks) {
       if (!(cue >= 0 && rate > 0 && duration > 0 && Number.isFinite(duration))) return null;
       const next = plan.transitions[index];
       const clip = {track, start, end:start+duration, cue, out, rate, gain:s.gain_db, sourceBpm, tempo, index};
+      if (plan.transitions[index-1]?.entry_s) clip.entryDelay=plan.transitions[index-1].entry_s;
       if (ramp) clip.ramp=ramp;
       if (s.loops != null && !mapVisits(clip,s.loops)) return null;
       const end = clip.end;
@@ -206,7 +207,8 @@ export function deckFrame(clips, joins, time) {
 }
 
 
-// Convert the analysis clock to normalized positions on the rendered excerpt.
+// Edit numbers index only the rendered excerpt, as in the mix worker. Keep
+// this list separate from the full recording displayed on each deck.
 export function sectionSpans(clip, sections) {
   const source=clip.source ?? clip;
   const span=clip.out!=null ? clip.out-clip.cue : (source.end-source.start)*clip.rate;
@@ -218,7 +220,6 @@ export function sectionSpans(clip, sections) {
     const left = fraction(a), right = fraction(b);
     if (!(right > left)) return [];
     // The first surviving sample of a trimmed section can be the clip's cue.
-    // A future per-mix annotation can keep an unused span visible without a target.
     const seekTime=used===false ? null : firstVisit(clip,source.start+left*(source.end-source.start));
     return [{left, right, label, seekTime, sourceIndex,
       sourceStart:clip.cue+a*span, sourceEnd:clip.cue+b*span}];
@@ -230,6 +231,37 @@ export function sectionSpans(clip, sections) {
     if (clip.regions?.some(r=>r.exit && i+1>r.last)) section.seekTime=null;
     return section;
   });
+}
+
+// Full-track geometry uses source seconds. Only the colored part of each
+// block is a seek target. Loop visits never duplicate or renumber a block.
+export function sectionStrip(clip) {
+  const source=clip.source ?? clip;
+  const sections=clip.sourceSections ?? [];
+  const duration=Math.max(clip.out,clip.track.duration || sections.at(-1)?.end || 0);
+  const numbered=new Map(clip.sections?.map((s,i)=>[s.sourceIndex,{seekTime:s.seekTime,number:i+1}]));
+  const position=time=>clamp(sourceAt(source,time)/duration);
+  const regions=(clip.regions??[]).map(r=>({left:position(r.start),right:position(r.end)}));
+  const entry=clip.start+(clip.entryDelay??0);
+  const fade=clip.automation;
+  const tail=fade?.exit_s!=null ? fade.overlap_s-fade.exit_s : 0;
+  const exit=clip.end-tail;
+  const from=entry===clip.start ? clip.cue : sourceAt(source,sourceTime(clip,entry));
+  const to=tail || clip.regions?.at(-1)?.exit ? sourceAt(source,sourceTime(clip,exit)) : clip.out;
+  const blocks=sections.flatMap(({start,end,label},index)=>{
+    if (!Number.isFinite(start)||!Number.isFinite(end)||typeof label!=='string') return [];
+    start=Math.max(0,start);
+    end=Math.min(duration,end);
+    if (end<=start) return [];
+    const span=numbered.get(index);
+    const first=Math.max(from,start),last=Math.min(to,end);
+    const used=span?.seekTime!=null && last>first;
+    return [{left:start/duration,right:end/duration,label,number:span?.number,
+      seekTime:used ? Math.max(entry,span.seekTime) : null,
+      offset:used ? (first-start)/(end-start) : 0,
+      width:used ? (last-first)/(end-start) : 0}];
+  });
+  return {duration,blocks,regions,position};
 }
 
 // Source → mix → normalized position can round a boundary just below itself.

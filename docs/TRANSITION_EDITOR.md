@@ -1,4 +1,4 @@
-# Resonant 0.6.1 · Edit a transition
+# Resonant 0.6.2 · Edit a transition
 
 Open **DJ mixes**, expand **Edit transition** under the decks of a completed
 section mix and select the pair. **Play transition** starts with four seconds
@@ -69,9 +69,15 @@ which can differ from the text you typed. Those show **Saved engine prompt**.
 ## Using the numbers
 
 The numbers under the top timeline mark transition midpoints. Track numbers
-follow the playlist. Each track starts at block 1. The small numbers under
-its section strip match the section menu and the list in the editor. Narrow
-sections have staggered numbers to keep each number centered.
+follow the rendered mix order. Each deck shows the full source track once.
+The gray stripes mark unused audio, even within a section. Select a colored
+portion or use the menu below the strip to jump to its first included moment.
+The deck clock follows the source through tempo changes and loop repeats.
+
+Numbering starts at 1 for the first section in the original excerpt.
+Sections entirely outside its cues stay unnumbered. A loop that replaces an
+ending preserves the original numbers and disables the skipped sections.
+The numbers still match the editor and older prompts.
 
 Try “Change transition 3 to start on the 2nd downbeat of block 2 of the
 second song.” The **first song** is leaving and the **second song** is
@@ -125,7 +131,7 @@ to that revision to create a new version with the old loop replaced.
 
 Bars and section occurrences start at one. Choose first, last or an ordinal
 when a label repeats. Named occurrences count all source sections, including material cut
-from the mix. Numbered blocks count only the displayed excerpt. With no section name, loop positions count from the
+from the mix. Numbered blocks count only the original excerpt. With no section name, loop positions count from the
 selected deck's original blend cue. A new loop replaces the one on this
 transition. A track can have separate loops at its entry and exit.
 

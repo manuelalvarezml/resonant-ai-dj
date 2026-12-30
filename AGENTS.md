@@ -6,6 +6,10 @@ Every green PR merge to main triggers [production verification and rollback](ops
 Check the production run before declaring a release live. The AWS receipt supersedes
 the local one. Preserve the owner-only catalog, signer and queued jobs.
 
+## 2026-12-30 — Full track sections
+
+[Deck section strips](docs/TRANSITION_EDITOR.md#using-the-numbers) show the full source and shade unused audio gray. Preserve the existing edit numbers, cue positions and beat matching.
+
 ## 2026-12-30 — Resonant 0.6.1
 
 [Prompt history](docs/TRANSITION_EDITOR.md#reusing-a-prompt) restores the

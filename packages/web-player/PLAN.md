@@ -1,5 +1,9 @@
 # Staged web-player build
 
+## 2026-12-30 — Full track sections
+
+[Deck section strips](../../docs/TRANSITION_EDITOR.md#using-the-numbers) show the full source and shade unused audio gray. Preserve the existing edit numbers, cue positions and beat matching.
+
 ## 2026-12-30 — DJ tempo dynamics
 
 Resonant 0.6.0 shares the [tempo curve](../../docs/TEMPO_DYNAMICS.md) across deck readouts, waveforms, beat markers, section seeks and loop visits. Keep old timelines readable.
