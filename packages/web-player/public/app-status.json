@@ -1,10 +1,11 @@
 {
-  "updated": "2026-12-29",
+  "updated": "2026-12-30",
   "summary": "Analyze Tracks runs the selected 11-stage pipeline, retaining both mood estimators. Musical character now compares 120 prepared descriptions against cached audio embeddings; a bank refresh reuses compatible audio vectors. Listening quality remains under evaluation.",
   "sections": [
     {
       "title": "Available now",
       "items": [
+        "Resonant 0.6.0 checks each DJ transition against measured beats. The mixer can change tempo gradually between blends and reorder the mix to avoid abrupt jumps. Your saved playlist stays in its original order. The decks show tempo changes and flag transitions without beat sync.",
         "Resonant 0.5.0 adds Mix Lab on the web. Pick two tracks or type a request in deck A. Listen to the recommended transition and two alternatives on the DJ decks. One rendering job covers all three previews. Recent pairs last seven days.",
         "DJ mixes shows the latest completed version of each DJ mix. Switch versions beside the title. Each recording lasts seven days from its own creation. The editor loops numbered sections together. The deck highlights the range and rewinds on each pass. Skipped endings stay dimmed in their original positions. The mix engine reports each stage of your edit. Compare versions plays the selected edit and its previous handoff while both are available. Edit transition is available on eligible, completed DJ mixes on the web. Use the numbers under the timeline and sections to name a transition and block. Identify the track by number, title, artist or its position in the pair. Loop 1, 2, 4 or 8 bars, move either cue, change the blend length, swap bass or adjust the fade. Hear edit starts just before the change. The previous mix stays available until its own expiry.",
         "DJ mixes shows both tracks’ audio peaks above side-by-side decks. Each deck shows Camelot and traditional key, original BPM, tempo adjustment and mix BPM. Zoom both waveforms together from 1.5 seconds to 3 minutes and 12 seconds. Wider views show fewer beat markers. Detected beats, section estimates, EQ, volume and tempo follow the shared playback clock. Choose a transition or a section on either deck to start listening there. For short sections, open the list under the strip. Mids and highs share the same gain above 180 Hz.",

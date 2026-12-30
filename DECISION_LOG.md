@@ -898,3 +898,7 @@ Treat a browser deadline as a reason to check the existing job. Only report a de
 ## 2026-12-29 — Two-track auditions
 
 The owner requested a dedicated [Mix Lab](docs/MIX_LAB.md) tab and release. Compare three styles using common cues, a separate history and a single admission. Preserve full-length mix creation and revision behavior.
+
+## 2026-12-30 — DJ tempo dynamics
+
+Try beat matching on every DJ transition. Preserve a working sequence, reorder only the rendered mix when useful and keep both overlap clocks steady. Defer storytelling. See [planning and rendering](docs/TEMPO_DYNAMICS.md).

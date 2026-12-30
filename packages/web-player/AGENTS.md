@@ -1,5 +1,9 @@
 # Web player takeover
 
+## 2026-12-30 — DJ tempo dynamics
+
+Resonant 0.6.0 shares the [tempo curve](../../docs/TEMPO_DYNAMICS.md) across deck readouts, waveforms, beat markers, section seeks and loop visits. Keep old timelines readable.
+
 ## 2026-12-29 — Resonant 0.5.0
 
 [Mix Lab](../../docs/MIX_LAB.md) compares three short transitions on the shared decks. Keep the lab cache, history and playback separate from full mixes. A comparison uses one render admission and no model request.

@@ -1,5 +1,9 @@
 # DJ Engine v1 Implementation Plan
 
+## 2026-12-30 — DJ tempo dynamics
+
+The [section compiler and FFmpeg graph](docs/TEMPO_DYNAMICS.md) support different entry and exit tempos. Preserve measured beat checks, edit handles and the seven percent stretch limit.
+
 ## 2026-12-15 — Faster Resonant text matching
 
 The hosted search optimization leaves mix generation, tempo, cues and audio analysis unchanged. [Timings, costs and verification](docs/FIND_TRACKS_LATENCY.md).

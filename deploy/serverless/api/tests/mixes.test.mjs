@@ -208,3 +208,20 @@ test('one lab admission owns three private previews, independent of full mixes a
  h.advance(7*86400);
  await assert.rejects(h.service.playback(job.id,'owner',values),{status:404});
 });
+
+test('fresh mixes bypass fixed-tempo recordings but lost acknowledgements recover them',async()=>{
+ const h=setup(), b=h.body();
+ const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+ const hash=digest(['section-eq-v1',digest(['release','build',b.trackIds])]);
+ const prior=await h.service.submit(b,'owner');
+ const row=complete(h,prior.id);
+ row.requestHash=hash;
+ h.rows.set('MIXCACHE#owner#'+hash,{jobId:prior.id,ttl:row.ttl});
+ assert.equal((await h.service.submit(b,'owner')).id,prior.id);
+ const next=await h.service.submit(h.body(),'owner');
+ assert.notEqual(next.id,prior.id);
+ const job=complete(h,next.id);
+ job.trackIds.reverse();
+ job.plan.segments.reverse();
+ assert.equal((await h.service.status(job.id,'owner')).editable,true);
+});

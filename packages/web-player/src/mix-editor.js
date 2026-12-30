@@ -1,9 +1,9 @@
 import {editLabel} from './edit-progress.js';
 import {formatTime} from './model.js';
 
-export function automationBars({duration_bars:bars, overlap_s, swap_s, hold_s}) {
+export function automationBars({duration_bars:bars, overlap_s, swap_s, hold_s, exit_s=overlap_s}) {
   const position = seconds => Math.round(100*bars*seconds/overlap_s)/100;
-  return {bars, swap:position(swap_s), hold:position(hold_s-swap_s), fade:position(overlap_s-hold_s)};
+  return {bars, swap:position(swap_s), hold:position(Math.max(0,hold_s-swap_s)), fade:position(exit_s-hold_s)};
 }
 
 // Keep the original section inventory. The deck strip only contains the
@@ -12,13 +12,17 @@ function sections(clip) {
   return (clip.sourceSections ?? []).filter(s => !['start','end'].includes(s.label));
 }
 
+function clock(clip, incoming) {
+  return !incoming && clip.ramp ? clip.ramp : clip;
+}
+
 function anchor(clip, incoming, overlap) {
-  return incoming ? clip.cue : clip.out-overlap*clip.rate;
+  return incoming ? clip.cue : clip.out-overlap*clock(clip,incoming).rate;
 }
 
 function firstRepeat(clip, incoming, overlap) {
   const cue=anchor(clip,incoming,overlap);
-  return clip.pieces?.find(p=>p.repeat===1 && p.cue>=cue-1/44100 && p.cue<cue+overlap*clip.rate);
+  return clip.pieces?.find(p=>p.repeat===1 && p.cue>=cue-1/44100 && p.cue<cue+overlap*clock(clip,incoming).rate);
 }
 
 // Repeating the outgoing phrase can push the incoming deck later. Include
@@ -38,8 +42,8 @@ export function currentLoop(clip, incoming, overlap) {
     const {first,last,exit}=p.loop;
     return {first,last,exit,repeats:p.repeats};
   }
-  const bars=Math.round((p.end-p.start)*clip.tempo/240);
-  const bar=1+Math.round((p.cue-cue)*clip.tempo/(240*clip.rate));
+  const bars=Math.round((p.end-p.start)*clock(clip,incoming).tempo/240);
+  const bar=1+Math.round((p.cue-cue)*clock(clip,incoming).tempo/(240*clock(clip,incoming).rate));
   return {bar,bars,repeats:p.repeats};
 }
 
@@ -49,7 +53,7 @@ function exampleSection(clip, incoming, overlap) {
   const options = (incoming ? spans : spans.reverse()).filter(({label,start})=>{
     if (used.has(label)) return false;
     used.add(label);
-    return start+overlap*clip.rate<=clip.track.duration;
+    return start+overlap*clock(clip,incoming).rate<=clip.track.duration;
   });
   const cue = anchor(clip,incoming,overlap);
   const choice = options.find(s=>Math.abs(s.start-cue)>1) ?? options[0];
@@ -61,7 +65,7 @@ function exampleSection(clip, incoming, overlap) {
 function sectionExample(left,right,overlap) {
   for (const [clip,incoming] of [[left,false],[right,true]]) {
     const spans=clip.sections??[];
-    const start=anchor(clip,incoming,overlap), bar=240/clip.sourceBpm;
+    const start=anchor(clip,incoming,overlap), bar=240/clock(clip,incoming).sourceBpm;
     const at=t=>Math.round((t-start)/bar);
     const aligned=t=>Math.abs(start+at(t)*bar-t)<=.065;
     for (const count of [2,1]) {
@@ -69,7 +73,7 @@ function sectionExample(left,right,overlap) {
         const part=spans.slice(i,i+count);
         if (part.some(s=>s.seekTime==null || ['start','end'].includes(s.label))) continue;
         const a=part[0].sourceStart,b=part.at(-1).sourceEnd;
-        if (at(a)<0 || at(b)<=at(a) || at(b)*bar>overlap*clip.rate+1/44100 || !aligned(a) || !aligned(b)) continue;
+        if (at(a)<0 || at(b)<=at(a) || at(b)*bar>overlap*clock(clip,incoming).rate+1/44100 || !aligned(a) || !aligned(b)) continue;
         const name=count===1?'section '+(i+1):'sections '+(i+1)+' and '+(i+2);
         return [['Loop sections','Loop '+name+' of the '+(incoming?'incoming':'outgoing')+' track once.']];
       }
@@ -141,14 +145,14 @@ function identify(text, pair) {
 
 // Translate a rendered block back to the source label occurrence understood
 // by the editor. A cropped block or repeated fragment may begin mid-section.
-function sourceCue(clip, number, downbeat) {
+function sourceCue(clip, number, downbeat, incoming) {
   const span=clip.sections?.[number-1];
   if (!span || span.seekTime==null || ['start','end'].includes(span.label)) {
     throw Error('Choose a numbered musical block on that song. Start and end markers have no cue.');
   }
   const occurrence=clip.sourceSections.slice(0,span.sourceIndex+1).filter(s=>s.label===span.label).length;
   const section=clip.sourceSections[span.sourceIndex];
-  const period=240/clip.sourceBpm;
+  const period=240/clock(clip,incoming).sourceBpm;
   const grid=clip.track.features?.algorithms?.find(a=>a.algorithm_id==='rhythm')?.values?.downbeats_s;
   if (!grid?.length) throw Error('No downbeats available for this song.');
   const anchor=grid.reduce((best,t)=>Math.abs(t-section.start)<Math.abs(best-section.start)?t:best);
@@ -192,7 +196,7 @@ export function resolveEdit(text,selected,clips) {
   const beat=beats[0];
   const value=beat && (beat[1]??beat[2]).toLowerCase();
   const downbeat=beat ? (words.includes(value) ? words.indexOf(value)+1 : parseInt(value,10)) : 1;
-  const cue=sourceCue(pair[side],block,downbeat);
+  const cue=sourceCue(pair[side],block,downbeat,side===1);
   // Replace the block and its local beat together. The source bar can differ
   // from the visible number, so never leave a conflicting beat in the request.
   let start=blocks[0].index, end=start+blocks[0][0].length;

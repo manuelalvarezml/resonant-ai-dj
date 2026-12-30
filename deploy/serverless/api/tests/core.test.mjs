@@ -107,11 +107,14 @@ test('deck timing projects only mix cues and gain for active owner jobs in this 
  assert.equal(response.statusCode,200);
  assert.deepEqual(JSON.parse(response.body),{duration:32,segments:[{track_id:'one',start_s:0,end_s:32,gain_db:-2}],transitions:[{style:'clean_handoff_v1'}]});
  const eq={style:'section_eq_v1',duration_bars:16,overlap_s:32,swap_s:16,hold_s:28,ramp_s:.12,attack_s:.04};
+ const ramp={start_s:4,end_s:22,source_bpm:122,target_bpm:128};
+ job.plan.segments[0].tempo_ramp={...ramp,debug:'private'};
  job.plan.segments[0].source_bpm=123;
  job.plan.transitions=[{...eq,drift_p95_s:.02,reason:'private'}];
  const section=JSON.parse((await request()).body);
  assert.deepEqual(section.transitions,[eq]);
  assert.equal(section.segments[0].source_bpm,123);
+ assert.deepEqual(section.segments[0].tempo_ramp,ramp);
  for(const change of [{owner:'other'},{ttl:1},{releaseId:'old'},{status:'cancelled'},{status:'playable',deadline:1}]){
   h.db.rows.set('MIX#'+id,{...job,...change});
   assert.equal((await request()).statusCode,404);

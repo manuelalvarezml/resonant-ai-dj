@@ -11,6 +11,48 @@ function renderBpm(bpm, grid) {
 
 const sample = seconds => Math.round(seconds * 44100) / 44100;
 
+// The solo rate follows smoothstep. Its integral converts output time to
+// source position. Both overlapping decks stay on their constant handles.
+function rampClock(s, cue, rate) {
+  const {start_s:first,end_s:last,source_bpm:sourceBpm,target_bpm:tempo}=s.tempo_ramp;
+  const exit=tempo/sourceBpm;
+  if (!(first>=cue && first<last && last<=s.end_s && sourceBpm>0 &&
+        Math.max(Math.abs(rate-1),Math.abs(exit-1))<=.070001)) return null;
+  return {first,last,sourceBpm,tempo,rate:exit,offset:(first-cue)/rate,
+    duration:2*(last-first)/(rate+exit)};
+}
+
+const smooth = x => x*x*(3-2*x);
+const integrated = x => x*x*x*(1-x/2);
+
+export function sourceAt(clip,time) {
+  const {cue,start,rate,ramp:r}=clip, t=time-start;
+  if (!r || t<=r.offset) return cue+t*rate;
+  const dt=t-r.offset;
+  if (dt>=r.duration) return r.last+(dt-r.duration)*r.rate;
+  return r.first+dt*rate+r.duration*(r.rate-rate)*integrated(dt/r.duration);
+}
+
+export function timeAt(clip,position) {
+  const {cue,start,rate,ramp:r}=clip;
+  if (!r || position<=r.first) return start+(position-cue)/rate;
+  if (position>=r.last) return start+r.offset+r.duration+(position-r.last)/r.rate;
+  // With the 7% speed bound, three Newton steps resolve sub-sample timing.
+  const delta=r.rate-rate, y=(position-r.first)/r.duration;
+  let x=(position-r.first)/(r.last-r.first);
+  for (let i=0;i<3;i++) x-=(rate*x+delta*integrated(x)-y)/(rate+delta*smooth(x));
+  return start+r.offset+x*r.duration;
+}
+
+export function tempoAt(clip,time) {
+  const r=clip.ramp;
+  if (!r) return clip;
+  const x=smooth(clamp((sourceTime(clip,time)-clip.start-r.offset)/r.duration));
+  const rate=clip.rate+x*(r.rate-clip.rate);
+  const sourceBpm=clip.sourceBpm+x*(r.sourceBpm-clip.sourceBpm);
+  return {rate,sourceBpm,tempo:rate*sourceBpm};
+}
+
 // The mixed file advances continuously. Each deck has one unmodified source
 // timeline. Pieces are private playback visits, never waveform copies.
 function mapVisits(clip, loops) {
@@ -31,7 +73,8 @@ function mapVisits(clip, loops) {
         !Number.isInteger(repeats) || repeats<1 || repeats>8 ||
         start<cursor-1/44100 || start+length>clip.out+1/44100 ||
         (exit && loop!==loops.at(-1))) return false;
-    const span=sample(length/clip.rate), offset=sample((start-clip.cue)/clip.rate);
+    const visitStart=timeAt(clip,start), offset=sample(visitStart-clip.start);
+    const span=sample(timeAt(clip,start+length)-visitStart);
     if (span<=0) return false;
     visit(cursor,offset-elapsed);
     const region={start:clip.start+offset,end:clip.start+offset+span,
@@ -52,7 +95,7 @@ function mapVisits(clip, loops) {
 export function sourceTime(clip,time) {
   if (!clip.pieces?.length) return time;
   const piece=clip.pieces.find(p=>time<p.end) ?? clip.pieces.at(-1);
-  return clip.start+(piece.cue-clip.cue)/clip.rate+(time-piece.start);
+  return timeAt(clip,piece.cue)+(time-piece.start);
 }
 
 function firstVisit(clip,source) {
@@ -84,10 +127,13 @@ export function mixTimeline(plan, tracks) {
       const rate = aligned || s.source_bpm != null ? tempo / sourceBpm : 1;
       const cue = aligned ? grid[s.start_downbeat_index] : s.start_s;
       const out = aligned ? grid[s.end_downbeat_index] : s.end_s;
-      const duration = sample((out - cue) / rate);
+      const ramp=s.tempo_ramp ? rampClock(s,cue,rate) : null;
+      if (s.tempo_ramp && !ramp) return null;
+      const duration = sample(timeAt({cue,start:0,rate,ramp},out));
       if (!(cue >= 0 && rate > 0 && duration > 0 && Number.isFinite(duration))) return null;
       const next = plan.transitions[index];
       const clip = {track, start, end:start+duration, cue, out, rate, gain:s.gain_db, sourceBpm, tempo, index};
+      if (ramp) clip.ramp=ramp;
       if (s.loops != null && !mapVisits(clip,s.loops)) return null;
       const end = clip.end;
       clips.push(clip);
@@ -149,7 +195,8 @@ export function deckFrame(clips, joins, time) {
     const source=clip.source ?? clip;
     const position=clamp((sourceTime(clip,t)-source.start)/(source.end-source.start));
     const visit=clip.pieces?.find(p=>p.loop && t>=p.start && t<p.end);
-    return {clip, position, level, bands:[low, upper, upper],visit,
+    const {tempo,rate,sourceBpm}=tempoAt(clip,t);
+    return {clip, position, tempo, rate, sourceBpm, level, bands:[low, upper, upper],visit,
       loop:visit?.repeat ? visit : undefined,
       state:t < clip.start ? 'Cued' : t >= clip.end ? 'Ended' :
         t >= join.start && t < join.end ? (side ? 'In' : 'Out') : 'Solo'};
@@ -165,13 +212,16 @@ export function sectionSpans(clip, sections) {
   const span=clip.out!=null ? clip.out-clip.cue : (source.end-source.start)*clip.rate;
   return (sections ?? []).flatMap(({start,end,label,used},sourceIndex) => {
     if (!Number.isFinite(start) || !Number.isFinite(end) || typeof label !== 'string') return [];
-    const left = clamp((start-clip.cue)/span), right = clamp((end-clip.cue)/span);
+    const a = clamp((start-clip.cue)/span), b = clamp((end-clip.cue)/span);
+    const fraction = x => !clip.ramp || x===0 || x===1 ? x :
+      (timeAt(source,clip.cue+x*span)-source.start)/(source.end-source.start);
+    const left = fraction(a), right = fraction(b);
     if (!(right > left)) return [];
     // The first surviving sample of a trimmed section can be the clip's cue.
     // A future per-mix annotation can keep an unused span visible without a target.
     const seekTime=used===false ? null : firstVisit(clip,source.start+left*(source.end-source.start));
     return [{left, right, label, seekTime, sourceIndex,
-      sourceStart:clip.cue+left*span, sourceEnd:clip.cue+right*span}];
+      sourceStart:clip.cue+a*span, sourceEnd:clip.cue+b*span}];
   }).map((section,i)=>{
     // Section labels are estimated. The actual cue can be milliseconds
     // before or after the label. Keep a skipped tail unseekable in either case.
@@ -198,11 +248,11 @@ export function canSeekSection({seekTime}, available) {
 // Both lanes use the render clock. Keep measured beat offsets (including
 // drift) instead of synthesizing a perfectly aligned grid from nominal BPM.
 export function beatMarkers(clip, gridOffset=0) {
-  const {track,start,end,cue,rate}=clip.source ?? clip;
+  const {track,start,end}=clip.source ?? clip;
   const rhythm = track.features?.algorithms?.find(a=>a.algorithm_id==='rhythm')?.values;
   const bars = new Set(rhythm?.downbeats_s ?? []);
   return (rhythm?.beats_s ?? [...bars]).flatMap(source => {
-    const time = start + (source+gridOffset-cue)/rate;
+    const time = timeAt(clip,source+gridOffset);
     return time >= start && time < end ? [{time, bar:bars.has(source)}] : [];
   });
 }
