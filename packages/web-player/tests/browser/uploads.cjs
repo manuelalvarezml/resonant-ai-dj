@@ -14,6 +14,8 @@ const bucket='resonant-uploads-browser';
 const origin='https://'+bucket+'.s3.us-east-2.amazonaws.com';
 
 async function fixture(){
+ const {personalCatalog,personalView}=await import('../../../../deploy/serverless/api/personal.mjs');
+ const {organize,overlay}=await import('../../../../deploy/serverless/api/folder-service.mjs');
  const {collectionAcceptance}=await import('../../../../deploy/serverless/api/accept.mjs');
  const {uploads}=await import('../../../../deploy/serverless/api/uploads.mjs');
  const {uploadStore}=await import('../../../../deploy/serverless/api/upload-store.mjs');
@@ -22,7 +24,7 @@ async function fixture(){
  const control={enabled:true,dispatch:true,remainingMicros:30000000,heldMicros:0,expiry:3000000000};
  const rows=new Map([['UPLOAD#CONTROL',control]]),parts=new Set(),admissions=[];
  const db={
-  get:pk=>structuredClone(rows.get(pk)),
+  get:pk=>structuredClone(rows.get(pk)),profilePage:async()=>({items:[]}),
   transact:ops=>{
    for(const {Put,Update} of ops){
     if(Put)rows.set(Put.Item.pk,structuredClone(Put.Item));
@@ -30,7 +32,9 @@ async function fixture(){
    }
   }
  };
- const store={origin,grant:signer.grant,start:async()=>randomUUID(),abort:async()=>{},
+ const store={origin,resultOrigin:'https://results.test',play:signer.play,readManifest:async()=>admissions[0],
+  features:async row=>({sha256:row.id,policy:'maest-top6-v1',status:'complete',genres:[{genre:'House'}]}),
+  grant:signer.grant,start:async()=>randomUUID(),abort:async()=>{},
   parts:async key=>parts.has(key)?[{PartNumber:1}]:[],
   finish:async key=>{assert(parts.has(key));return 'version';},
   prepare:async job=>{
@@ -46,8 +50,21 @@ async function fixture(){
   admissions.push(JSON.parse(raw));
   return {key,versionId:'v1',sha256:digest};
  };
- const accept=collectionAcceptance(store);
- return {serve:uploads({db,store,now:()=>Math.floor(Date.now()/1000),accept}),admissions,parts};
+ const accept=collectionAcceptance(store,organize);
+ const catalog=()=>personalCatalog({id:user,role:'listener'},rows.get('LIBRARY#'+user),{
+  releaseId:'c'.repeat(64),libraries:[{id:'default',releaseId:'a'.repeat(64)}]
+ },{libraryAccess:true});
+ function publish(){
+  const record=rows.get('LIBRARY#'+user),row=record.tracks[0];
+  const release='f'.repeat(64);
+  row.status='ready';row.featuresSha256='0'.repeat(64);
+  row.featuresKey='catalogs/'+release+'/display/'+row.id+'.json';
+  record.engineReleaseId=release;record.revision++;
+  const job=rows.get('ANALYSIS#'+user+'#'+row.uploadId);
+  job.progress.ready=1;job.state='complete';
+ }
+ return {serve:uploads({db,store,now:()=>Math.floor(Date.now()/1000),accept,preview:organize}),admissions,parts,publish,
+  descriptor:()=>catalog()?.descriptor,personal:p=>personalView(p,user,catalog(),store),lists:()=>overlay(admissions[0]?.organization,[])};
 }
 async function select(page,rows){
  await page.locator('#upload-files').evaluate((input,names)=>{
@@ -65,9 +82,9 @@ async function select(page,rows){
  },rows);
 }
 (async()=>{
- const {serve,admissions,parts}=await fixture();
+ const {serve,admissions,parts,publish,descriptor,personal,lists}=await fixture();
  const errors=[],actions=[];
- let puts=0;
+ let puts=0,plays=0;
  const browser=await chromium.launch({channel:'chrome'});
  try{
   const page=await browser.newPage({viewport:{width:320,height:740}});
@@ -78,6 +95,12 @@ async function select(page,rows){
   await page.route('**/*',async route=>{
    try{
     const request=route.request(),url=new URL(request.url()),p=url.pathname;
+    if(url.origin===origin&&request.method()==='GET'){
+     assert(p.startsWith('/accepted/'+user+'/'));
+     assert.equal(url.searchParams.get('versionId'),'version');
+     plays++;
+     return route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':host},body:Buffer.alloc(16)});
+    }
     if(url.origin===origin){
      const bytes=request.postDataBuffer();
      const checksum=createHash('sha256').update(bytes).digest('base64');
@@ -94,7 +117,12 @@ async function select(page,rows){
     if(p==='/config.json')return route.fulfill({json:{contract_version:'resonant-player/config/1',mode:'http',edition:'web',serverless:true}});
     if(p===catalog.manifestPath)return route.fulfill({json:{contract_version:'resonant-player/static-library/1',releaseId,trackCount:1,pages:[basePath+'page-0.json']}});
     if(p===basePath+'page-0.json')return route.fulfill({json:{releaseId,tracks:[{id:'default',fileHash:releaseId,title:'Fixture',artist:'Band',duration:30,status:'ready'}]}});
-    if(p==='/api/session')return route.fulfill({json:{user:{id:user,role:'listener'},libraryId:'default',libraries:[catalog],libraryAccess:true,csrf:'test',expiresAt:Date.now()+86400000}});
+    if(p==='/api/session')return route.fulfill({json:{user:{id:user,role:'listener'},libraryId:'default',libraries:[catalog,descriptor()].filter(Boolean),libraryAccess:true,csrf:'test',expiresAt:Date.now()+86400000}});
+    if(p.startsWith('/api/personal')){
+     assert.equal(request.headers()['x-resonant-library'],'personal');
+     return route.fulfill({json:await personal(p)});
+    }
+    if(p==='/api/profile'&&request.headers()['x-resonant-library']==='personal')return route.fulfill({json:{items:lists()}});
     if(p==='/api/events'||p==='/api/profile')return route.fulfill({json:{items:[]}});
     if(p==='/api/uploads'){
      const body=request.method()==='POST'?request.postDataJSON():{};
@@ -135,6 +163,29 @@ async function select(page,rows){
   await page.locator('[data-upload=files]').waitFor();
   assert.equal(admissions.length,1);
   assert.equal(actions.at(-1),'cancel');
+  await page.locator('[data-action=close-dialog]').click();
+  await page.locator('#library-source').selectOption('personal');
+  await page.getByText(/Analyzing · Playable now/).waitFor();
+  const song=page.locator('.web-track-card');
+  await page.locator('#search').fill('Another/Set warm');
+  assert.equal(await song.count(),1);
+  await page.locator('#search').fill('other tag');
+  assert.equal(await song.count(),0);
+  await page.locator('#search').fill('');
+  await song.click();
+  await page.waitForFunction(()=>document.querySelector('audio').src.startsWith('https://resonant-uploads-'));
+  assert.equal(await page.locator('audio').getAttribute('crossorigin'),'anonymous');
+  await page.locator('#navigation [href="#playlists"]').click();
+  await page.locator('#folder-search').fill('Crate/Set');
+  assert.equal(await page.locator('[data-library-playlist]:visible').count(),1);
+  await page.locator('#navigation [href="#playlistiq"]').click();
+  await page.getByText(/after|first track finishes analysis/).first().waitFor();
+  assert.equal(await page.locator('#playlistiq-form button').first().isDisabled(),true);
+  publish();
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await page.waitForFunction(()=>!document.querySelector('#playlistiq-form button').disabled);
+  assert(plays>0);
+  assert(!await page.evaluate(()=>[JSON.stringify(localStorage),JSON.stringify(sessionStorage)].some(s=>s.includes('X-Amz-Signature'))));
   assert.deepEqual(errors,[]);
   console.log('Browser upload flow passed with real API handler, synthetic S3 grants, folder duplicates, failure, skip, single admission and cancellation.');
  }catch(error){console.error({errors,actions});throw error;}

@@ -39,7 +39,7 @@ export function libraryDirectory(config){
     original.size!==own.size||[...original].some(([id,digest])=>own.get(id)!==digest))invalid();
  const privateHashes=new Set(own.values());
  if([...shared.values()].some(digest=>privateHashes.has(digest)))invalid();
- const descriptors=[describe(common),describe(personal)];
+ const descriptors=[describe(common),{...describe(personal),aliases:config.aliases??[]}];
  const commonPath=descriptors[0].basePath;
  return {
   dual:true,paths:['/',...personalPaths,commonPath],
@@ -51,9 +51,9 @@ export function libraryDirectory(config){
   },
   // Only the owner can read both namespaces. Their paths are disjoint,
   // so a browser never sends two CloudFront policies on the same request.
-  grants(access){
+  grants(access,user){
    if(!access.libraryAccess)return [];
-   return access.libraries.length===2?personalPaths:[commonPath];
+   return user?.id===config.personalUserId&&user.role==='owner'?personalPaths:[commonPath];
   }
  };
 }
@@ -61,7 +61,8 @@ export function libraryDirectory(config){
 // Existing Personal keys remain unchanged. This gives the verified owner their
 // original history and leaves every listener's pre-isolation rows quarantined.
 export function stateOwner(config,owner){
- return config.libraryId==='default'?owner+'#default':owner;
+ if(config.libraryId==='default')return owner+'#default';
+ return config.libraryId==='personal'&&config.personalUserId!==owner?owner+'#personal':owner;
 }
 export function jobScope(config){
  return config.dualLibrary?{libraryId:config.libraryId}:{};
@@ -69,6 +70,11 @@ export function jobScope(config){
 export function ownsJob(config,job,owner){
  if(!job||job.owner!==owner)return false;
  if(!config.dualLibrary)return !job.libraryId;
+ if(config.personalAccount){
+  if(owner!==config.personalAccount)return false;
+  if(job.libraryId===undefined)return owner===config.personalUserId&&job.releaseId===config.personalReleaseId;
+  return job.libraryId==='personal'&&(job.releaseId===config.releaseId||config.personalHistory.has(job.releaseId));
+ }
  if(job.releaseId!==config.releaseId)return false;
  if(config.libraryId==='personal'&&owner!==config.personalUserId)return false;
  return job.libraryId===config.libraryId||

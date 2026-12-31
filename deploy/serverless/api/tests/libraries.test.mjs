@@ -14,7 +14,7 @@ const config={origin,keyPairId:'KTEST',dualLibrary:true,personalUserId:owner,lib
  releaseId:own.releaseId,tracks:own.tracks,mixBuild:'build',mixEnabled:true};
 const body=r=>JSON.parse(r.body);
 
-function fixture(){
+function fixture(uploadStore){
  const rows=new Map(),tokens=new Map(),events=[],signed=[];
  const keyFor=(pk,sk='META')=>pk+'|'+sk;
  const put=(pk,data,sk='META')=>rows.set(keyFor(pk,sk),{pk,sk,...data});
@@ -41,7 +41,7 @@ function fixture(){
   put('USER#'+id,{id,role:id===owner?'owner':'listener',username:id});
  }
  const dispatch=event=>events.push(event);
- const handler=createHandler({config,db,dispatch,dispatchMix:dispatch,now:()=>stamp,
+ const handler=createHandler({config,db,uploadStore,dispatch,dispatchMix:dispatch,now:()=>stamp,
   secrets:()=>({signingKey:key,originSecret:'origin'}),
   objects:{immutableRequest:()=>{},resultUrl:k=>{signed.push(k);return 'signed';},
    mixManifest:k=>{signed.push(k);return '#EXTM3U\nsegment-00000.m4s\n';}}});
@@ -208,4 +208,45 @@ test('a listener who owns a pre-isolation mix cannot renew or retrieve it after 
   }
  }
  assert.equal(signed.length,1);
+});
+
+test('a listener with uploads never receives owner grants, identifiers or historical jobs',async()=>{
+ const uploadId=randomUUID(),hashes=['p','q','r'].map(sha),signed=[];
+ const {call,put,get,events}=fixture({origin:'https://example.test',resultOrigin:'https://state.test',
+  features:async row=>({sha256:row.id,policy:'maest-top6-v1',status:'complete'}),
+  play:async row=>{signed.push(row.id);return 'signed';}});
+ const tracks=hashes.map(id=>({id,playableSha256:id,sha256:id,sourceKey:'accepted/'+listener+'/'+uploadId+'/'+id+'.mp3',
+  versionId:'v1',uploadId,status:'analyzing',metadata:{title:'My track',artist:'A',album:''},seconds:180,
+  uploadedAt:'2026-12-30T18:00:00Z'}));
+ put('LIBRARY#'+listener,{owner:listener,revision:1,tracks});
+ const grant=body(await call(listener,null,'/api/session')).libraries[1];
+ assert.equal(grant.readyCount,0);assert.equal(grant.trackCount,3);
+ assert.equal(grant.manifestPath,'/api/personal');
+ assert.ok(!JSON.stringify(grant).includes(own.releaseId));
+ assert.deepEqual(policies(await call(listener,'personal','/api/session/refresh',{})),['/library/catalogs/'+shared.releaseId+'/']);
+ const page=body(await call(listener,'personal','/api/personal/page-0.json'));
+ assert.equal(page.tracks.length,3);assert.equal(page.tracks[0].status,'analyzing');
+ assert.equal((await call(listener,'personal','/api/personal/media/'+hashes[0])).statusCode,200);
+ assert.equal((await call(owner,'personal','/api/personal/media/'+hashes[0])).statusCode,403);
+ assert.equal((await call(listener,'default','/api/personal/media/'+hashes[0])).statusCode,403);
+ assert.equal((await call(listener,'personal','/api/personal/media/'+own.tracks[0].sha256)).statusCode,403);
+ assert.deepEqual(signed,[hashes[0]]);
+ const submit=(releaseId,ids)=>call(listener,'personal','/api/playlist',{releaseId,idempotencyKey:randomUUID(),
+  prompt:'warm house',tracks:ids.map(id=>({id,sha256:id}))});
+ assert.equal((await submit(grant.releaseId,hashes)).statusCode,400);
+ const record=get('LIBRARY#'+listener);
+ const ready=sha('complete');
+ record.revision++;record.engineReleaseId=ready;
+ for(const row of record.tracks.slice(0,2))Object.assign(row,{status:'ready',featuresKey:'catalogs/'+ready+'/display/'+row.id+'.json',featuresSha256:sha('feature')});
+ assert.equal((await submit(grant.releaseId,[hashes[0]])).statusCode,409);
+ assert.equal((await submit(ready,hashes)).statusCode,400);
+ assert.equal((await submit(ready,[hashes[0]])).statusCode,202);
+ const mix=ids=>call(listener,'personal','/api/mixes',{releaseId:ready,idempotencyKey:randomUUID(),trackIds:ids,title:'Set'});
+ assert.equal((await mix(hashes)).statusCode,400);
+ assert.equal((await mix(hashes.slice(0,2))).statusCode,202);
+ assert.equal(events.length,2);
+ assert.equal(body(await call(listener,null,'/api/session')).libraries[1].readyCount,2);
+ const legacy=randomUUID();
+ put('JOB#'+legacy,{owner:listener,id:legacy,status:'succeeded',releaseId:own.releaseId,ttl:stamp+300});
+ assert.equal((await call(listener,'personal','/api/jobs/'+legacy)).statusCode,404);
 });

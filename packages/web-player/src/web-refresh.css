@@ -450,3 +450,21 @@
 @media(max-width:380px) {
  body.web-edition .sidebar:has(#library-source):has(#add-music:not([hidden])) .brand {font-size:21px}
 }
+
+.web-edition .playlist-index [data-library-playlist]>span:first-child {
+  white-space:normal;
+  overflow-wrap:anywhere;
+  text-transform:none;
+}
+.web-edition [data-library-playlist]>span:last-child {flex:none}
+.web-edition [data-library-playlist][hidden] {display:none}
+.web-edition .playlist-index [data-library-playlist] small {
+  display:block;
+  color:var(--muted);
+  font-size:12px;
+  font-weight:400;
+  margin-bottom:4px;
+}
+.web-edition .pending-analysis {font-size:13px;color:#b5cdbd}
+.web-edition .personal-tags {display:flex;gap:6px;flex-wrap:wrap}
+.web-edition .personal-tags span {padding:4px 8px;background:var(--raised);overflow-wrap:anywhere}

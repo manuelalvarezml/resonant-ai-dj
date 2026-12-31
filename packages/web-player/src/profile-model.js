@@ -61,5 +61,5 @@ export function mutateProfileItem(previous,op,key){
  return row;
 }
 export function preferencesFromItems(items,device={}){
- return {...device,favorites:items.filter(r=>r.kind==='favorite'&&r.loved).map(r=>r.trackId),playlists:items.filter(r=>r.kind==='playlist'&&!r.deleted).map(({id,name,trackIds,requestId})=>({id,name,trackIds,...(requestId?{requestId}:{})}))};
+ return {...device,favorites:items.filter(r=>r.kind==='favorite'&&r.loved).map(r=>r.trackId),playlists:items.filter(r=>r.kind==='playlist'&&!r.deleted).map(({id,name,trackIds,requestId,folderId})=>({id,name,trackIds,...(validId(folderId)?{folderId}:{}),...(requestId?{requestId}:{})}))};
 }

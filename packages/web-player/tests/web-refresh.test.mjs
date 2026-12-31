@@ -4,8 +4,10 @@ import {uniqueAudioTracks,deduplicateCollection} from '../src/model.js';
 import {uniqueMatches,playPlaylistMatch,intentHTML} from '../src/playlistiq.js';
 import {bindPlaybackLifecycle} from '../src/playback-lifecycle.js';
 import {isIOSWebKit,swipeDirection} from '../src/mobile-player.js';
-const a='b23cf7fc573254db349ab179fdcc406c5da159186b04b1fe914ff913d83e4ae2';
-const b='4d1b398a896faa64804dea2b7ccdc59ac416be35b23bbe84b90e9f1b42d25e24';
+import {recordingAliases} from '../src/recording-identity.js';
+const a='a'.repeat(64),b='b'.repeat(64);
+test.beforeEach(()=>recordingAliases([[b,a]]));
+test.afterEach(()=>recordingAliases());
 const track=(id,hash=id)=>({id,fileHash:hash,title:'Same title',artist:'Same artist',kind:'cloud',status:'ready'});
 const match=id=>({track:{track_id:id,title:id},score:.5,reasons:[],score_contributions:[]});
 test('web removes verified identical streams but keeps other recordings and originals',()=>{
@@ -43,4 +45,9 @@ test('horizontal swipes change tracks without interpreting taps or vertical scro
 test('an old recommendation for a hidden alias resolves to the retained recording',()=>{
  const out=uniqueMatches([match(b),match(a)],[track(a)]);
  assert.deepEqual(out.map(m=>m.track.track_id),[a]);
+});
+
+test('switching away from Personal clears its recording aliases',()=>{
+ recordingAliases();
+ assert.equal(uniqueAudioTracks([track(a),track(b)]).length,2);
 });

@@ -15,7 +15,7 @@ from pathlib import Path
 import boto3
 from botocore.config import Config
 from edit_intent import translate
-from catalogs import Policy, default_mix
+from catalogs import Policy, default_mix, personal_engine
 
 from dj_collection_set_builder.ingest import sha256_file
 from dj_collection_set_builder.mix_lab import compile_lab
@@ -70,7 +70,7 @@ def handler(event, context):
             ExpressionAttributeNames={"#s": "status", "#r": "releaseId", "#o": "owner", "#l": "libraryId"},
             ExpressionAttributeValues={
                 ":running": "preparing", ":release": job["releaseId"], ":owner": job["owner"],
-                **({":library": binding} if "libraryId" in job else {}),
+                **({":library": job["libraryId"]} if "libraryId" in job else {}),
                 ":pending": "dispatching",
                 ":attempt": attempt,
                 ":prefix": prefix,
@@ -128,10 +128,18 @@ def handler(event, context):
     try:
         if binding == "default":
             catalog = default_mix(s3, os.environ["RESONANT_STATE_BUCKET"], policy.default)
+        elif binding == "uploaded":
+            _, catalog = personal_engine(s3, os.environ["RESONANT_STATE_BUCKET"], job["releaseId"],
+                                         job["owner"], "dj")
         else:
+            catalog = {}
+        if binding == "personal" or (binding == "uploaded" and job["owner"] == policy.owner):
             evidence = json.loads(Path("/opt/resonant/evidence.json").read_text())
             bank = json.loads(Path("/opt/resonant/sections.json").read_text())["tracks"]
-            catalog = {t["id"]: dict(t, sections=bank[t["id"]]) for t in evidence["tracks"]}
+            for t in evidence["tracks"]:
+                if t["id"] in catalog:
+                    raise RenderError("Duplicate private source")
+                catalog[t["id"]] = dict(t, sections=bank[t["id"]])
         rows = [render_coordinates(catalog[key]) for key in job["trackIds"]]
         editing = "parentId" in job
         lab = job.get("lab") is True
@@ -225,12 +233,17 @@ def handler(event, context):
                 raise RenderError("Mix cancelled.")
             # Content-addressed keys are immutable by release policy; pin the S3
             # version from HEAD, then hash bytes against the frozen analysis.
-            head = s3.head_object(Bucket=bucket, Key=t["object_key"])
+            version = t.get("version_id") if binding == "uploaded" else None
+            source_bucket = os.environ["RESONANT_UPLOAD_BUCKET"] if version else bucket
+            head = s3.head_object(Bucket=source_bucket, Key=t["object_key"],
+                                  **({"VersionId": version} if version else {}))
+            if version and head.get("VersionId") != version:
+                raise RenderError("Source version changed.")
             if head["ContentLength"] != t["bytes"] or not head.get("VersionId"):
                 raise RenderError("Source version or size mismatch.")
             dest = source / f"{t['sha256']}.mp3"
             s3.download_file(
-                bucket,
+                source_bucket,
                 t["object_key"],
                 str(dest),
                 ExtraArgs={"VersionId": head["VersionId"]},

@@ -56,7 +56,8 @@ export function mountPlaylistIQ(root,{candidates,total,localJob,onSave,onPlay,on
   if(!root.isConnected)return;
   text.disabled=draft.busy;const scope=root.querySelector('#estimator-scope');if(scope){scope.disabled=draft.busy;scope.value=draft.candidateScope;}root.querySelector('#estimator-profile').disabled=draft.busy;root.querySelector('#estimator-profile').value=draft.estimatorProfile;
   root.querySelector('#playlistiq-form button').disabled=draft.busy||!selectedCandidates().length;
-  status.textContent=webEdition&&draft.busy?jobQuip(draft.status):draft.status;
+  status.textContent=webEdition&&!candidates.length?'PlaylistIQ will be available when the first track finishes analysis.':
+    webEdition&&draft.busy?jobQuip(draft.status):draft.status;
   const run=draft.run?.result?{...draft.run,result:{...draft.run.result,matches:uniqueMatches(draft.run.result.matches,candidates)}}:draft.run;
   result.innerHTML=run?(webEdition?webIntentHTML(run):intentHTML(run)):'';
   if(onMix&&run?.result?.matches?.length>=2){const b=document.createElement('button');b.className='button secondary';b.textContent='Create mix';b.dataset.iqMix='';b.onclick=async()=>{b.disabled=true;try{await onMix(draft.prompt,run.result.matches);}catch(e){notice(e.message,true);}finally{b.disabled=false;}};result.querySelector('.iq-result-heading')?.append(b);}
@@ -70,6 +71,7 @@ export function mountPlaylistIQ(root,{candidates,total,localJob,onSave,onPlay,on
   draft.prompt=attempt.prompt;draft.run=attempt.run;draft.estimatorProfile=attempt.estimatorProfile??'reference';draft.candidateScope=attempt.candidateScope??'all';draft.clarifications=attempt.clarifications??[];draft.status='Showing saved results; no new playlist request was sent.';
   text.value=draft.prompt;render();result.scrollIntoView({block:'start',behavior:'smooth'});
  }});
+ let pendingCandidates;
  async function submit(answers){
   if(draft.busy)return;
   const prompt=text.value.trim();if(!prompt)return;
@@ -84,7 +86,7 @@ export function mountPlaylistIQ(root,{candidates,total,localJob,onSave,onPlay,on
    const recorded=recordReviewAttempt({prompt,clarifications:answers,run,candidates:selectedCandidates(),candidateScope:draft.candidateScope,estimatorProfile:draft.estimatorProfile,elapsedMs:Math.round(performance.now()-started)});
    if(!recorded.saved)notice('Review is held in memory. Export it to preserve this session.',true);
   }catch(error){draft.status=error.message;if(webEdition)try{onRecordPrompt({...record,status:'failed',trackIds:[],error:error.message,elapsedMs:Math.round(performance.now()-started)});}catch(e){notice(e.message,true);}recordReviewAttempt({prompt,clarifications:answers,error:error.message,candidates:selectedCandidates(),candidateScope:draft.candidateScope,estimatorProfile:draft.estimatorProfile,elapsedMs:Math.round(performance.now()-started)});}
-  finally{draft.busy=false;refreshCurrent();}
+  finally{draft.busy=false;if(pendingCandidates)candidates=pendingCandidates;pendingCandidates=null;refreshCurrent();}
  }
  if(root.querySelector('#estimator-scope'))root.querySelector('#estimator-scope').onchange=e=>{draft.candidateScope=e.target.value;draft.run=null;draft.status='';render();};
  root.querySelector('#estimator-profile').onchange=e=>{draft.estimatorProfile=e.target.value;draft.run=null;draft.status='';render();};
@@ -92,4 +94,10 @@ export function mountPlaylistIQ(root,{candidates,total,localJob,onSave,onPlay,on
  root.querySelector('#playlistiq-form').onsubmit=e=>{e.preventDefault();draft.run=null;draft.clarifications=[];void submit([]);};
  refreshCurrent=()=>{if(text.isConnected){render();review();}};
  refreshCurrent();
+ return next=>{
+  const rows=uniqueAudioTracks(next);
+  if(draft.busy){pendingCandidates=rows;return;}
+  candidates=rows;
+  if(text.isConnected)render();
+ };
 }

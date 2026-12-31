@@ -14,6 +14,13 @@ const db = value => value <= .0001 ? '−∞' : (20 * Math.log10(value)).toFixed
 const banks = new WeakMap();
 async function loadSections(clips) {
   const transport = serverlessTransport();
+  for(const clip of clips){
+    const sections=clip.track.features?.sections;
+    if(Array.isArray(sections)){
+      clip.sourceSections=sections;
+      clip.sections=sectionSpans(clip,sections);
+    }
+  }
   const path = transport?.manifest?.sectionsUrl;
   const prefix=transport?.basePath+'sections/';
   if (typeof path!=='string'||!path.startsWith(prefix)||!/^[a-f0-9]{64}\.json$/.test(path.slice(prefix.length))) return;

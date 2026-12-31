@@ -54,7 +54,10 @@ def promote(before, approval, archive, owner):
     personal = {r["sha256"] for r in current["tracks"]}
     require(before["probe"] in personal and not personal.intersection(r["sha256"] for r in rows),
             "Overlapping catalogs or missing personal probe")
-    membership = dict(current, dualLibrary=True, personalUserId=owner, libraries=[
+    aliases = approval.get("aliases", [])
+    require(all(len(pair) == 2 and pair[0] != pair[1] and set(pair) <= personal for pair in aliases),
+            "Unverified owner aliases")
+    membership = dict(current, aliases=aliases, dualLibrary=True, personalUserId=owner, libraries=[
         dict(id="default", releaseId=selected["defaultReleaseId"], tracks=rows),
         dict(id="personal", releaseId=before["release"], tracks=current["tracks"])])
     binding = encode(dict(personalUserId=owner, defaultReleaseId=selected["defaultReleaseId"]))

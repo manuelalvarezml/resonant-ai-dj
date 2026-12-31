@@ -5,13 +5,18 @@ import {serveAudio} from './mix-service.mjs';
 const mixKey='12fd88424ba311ff55d3d55d85a9a169d095e61620099f4a3ac6698971350b41';
 export function createWebService({manifest,sources}){
  const byId=new Map(manifest.tracks.map(t=>[t.id,t]));
+ // Local owner preview only. Never ship prior catalog hashes in the player.
+ const aliases=[
+ ['4d1b398a896faa64804dea2b7ccdc59ac416be35b23bbe84b90e9f1b42d25e24',
+  'b23cf7fc573254db349ab179fdcc406c5da159186b04b1fe914ff913d83e4ae2']
+].filter(pair=>pair.every(hash=>byId.has(hash)));
  return async(req,res,port)=>{
   const u=new URL(req.url,'http://localhost'),send=(code,data)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
   if(!u.pathname.startsWith('/api/web/')&&!u.pathname.startsWith('/api/v1/'))return false;
   try{
    if(req.method==='GET'&&u.pathname==='/api/v1/tracks'){
     const cursor=Number(u.searchParams.get('cursor')||0);if(!Number.isSafeInteger(cursor)||cursor<0)throw Error('Invalid cursor');
-    send(200,{contract_version:'resonant-player/library/1',revision:manifest.revision,tracks:manifest.tracks.slice(cursor,cursor+100),next_cursor:cursor+100<manifest.tracks.length?String(cursor+100):null});return true;
+    send(200,{contract_version:'resonant-player/library/1',revision:manifest.revision,aliases,tracks:manifest.tracks.slice(cursor,cursor+100),next_cursor:cursor+100<manifest.tracks.length?String(cursor+100):null});return true;
    }
    if(req.method==='POST'&&u.pathname==='/api/v1/playback-sessions'){
     if(req.headers.origin!==`http://${req.headers.host}`)throw Error('Use this app to play music.');

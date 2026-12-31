@@ -32,7 +32,7 @@ export function deduplicateCollection(tracks,preferences) {
 }
 export function filterTracks(tracks, { search = '', sort = 'recent', favorites, ids } = {}) {
   const terms = search.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
-  let result = tracks.filter(t => (!favorites || favorites.includes(t.id)) && (!ids || ids.includes(t.id)) && terms.every(term => `${t.title} ${t.artist} ${t.album ?? ''}`.toLocaleLowerCase().includes(term)));
+  let result = tracks.filter(t => (!favorites || favorites.includes(t.id)) && (!ids || ids.includes(t.id)) && terms.every(term => `${t.title} ${t.artist} ${t.album ?? ''} ${(t.tags??[]).join(' ')} ${t.uploadedAt??''}`.toLocaleLowerCase().includes(term)));
   if (sort === 'playlist' && ids) return ids.map(id => result.find(t => t.id === id)).filter(Boolean);
   return result.sort((a,b) => (sort === 'title' ? a.title.localeCompare(b.title) : sort === 'artist' ? a.artist.localeCompare(b.artist) : sort === 'duration' ? (a.duration ?? Infinity) - (b.duration ?? Infinity) : b.addedAt - a.addedAt) || a.id.localeCompare(b.id));
 }
@@ -45,22 +45,25 @@ export function shuffled(items, random = Math.random) {
   for (let i = copy.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [copy[i], copy[j]] = [copy[j], copy[i]]; }
   return copy;
 }
+export const canPlay=t=>t?.status==='ready'||(t?.kind==='cloud'&&t.status==='analyzing');
 export function validateTrack(t) {
-  if (!t || typeof t.id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(t.id) || typeof t.title !== 'string' || !t.title.trim() || t.title.length > 500 || typeof t.artist !== 'string' || t.artist.length > 500 || !['ready','unavailable','processing'].includes(t.status)) throw new Error('The library returned an invalid track.');
+  if (!t || typeof t.id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(t.id) || typeof t.title !== 'string' || !t.title.trim() || t.title.length > 500 || typeof t.artist !== 'string' || t.artist.length > 500 || !['ready','unavailable','processing','analyzing'].includes(t.status)) throw new Error('The library returned an invalid track.');
   if (t.duration !== null && (!Number.isFinite(t.duration) || t.duration < 0)) throw new Error('The library returned an invalid duration.');
   const evidence = Array.isArray(t.evidence) ? t.evidence.map(e => {
     if (!e || typeof e.field !== 'string' || typeof e.value !== 'string' || typeof e.source !== 'string' || !AUTHORITIES.has(e.authority)) throw new Error('The library returned invalid evidence.');
     return { field: e.field, value: e.value, authority: e.authority, source: e.source };
   }) : [];
   // Select public display fields only; never pass arbitrary service data into local persistence.
-  return {id:t.id, fileHash:/^[a-f0-9]{64}$/.test(t.fileHash??'')?t.fileHash:null, title:t.title, artist:t.artist, album:typeof t.album === 'string' ? t.album.slice(0,500) : '', duration:t.duration, status:t.status, addedAt:Number.isFinite(t.addedAt) ? t.addedAt : 0, sourceVersion:typeof t.sourceVersion === 'string' ? t.sourceVersion : t.id, kind:t.kind === 'demo' ? 'demo' : t.kind === 'local' ? 'local' : 'cloud', features:t.features?.policy==='maest-top6-v1'?t.features:null, color:Number.isInteger(t.color) ? Math.abs(t.color)%6 : 0, evidence};
+  const uploadedAt=typeof t.uploadedAt==='string'&&Number.isFinite(Date.parse(t.uploadedAt))?new Date(t.uploadedAt).toISOString():null;
+  const tags=Array.isArray(t.tags)?t.tags.filter(tag=>typeof tag==='string'&&tag.trim()&&tag.length<=1024):[];
+  return {...(uploadedAt?{uploadedAt}:{}),...(tags.length?{tags}:{}),id:t.id, fileHash:/^[a-f0-9]{64}$/.test(t.fileHash??'')?t.fileHash:null, title:t.title, artist:t.artist, album:typeof t.album === 'string' ? t.album.slice(0,500) : '', duration:t.duration, status:t.status, addedAt:uploadedAt?Date.parse(uploadedAt):Number.isFinite(t.addedAt) ? t.addedAt : 0, sourceVersion:typeof t.sourceVersion === 'string' ? t.sourceVersion : t.id, kind:t.kind === 'demo' ? 'demo' : t.kind === 'local' ? 'local' : 'cloud', features:t.features?.policy==='maest-top6-v1'?t.features:null, color:Number.isInteger(t.color) ? Math.abs(t.color)%6 : 0, evidence};
 }
 export function cleanPreferences(value) {
   const v = value && typeof value === 'object' ? value : {};
   const strings = x => Array.isArray(x) ? [...new Set(x.filter(s => typeof s === 'string' && /^[\w-]{1,128}$/.test(s)))].slice(0,5000) : [];
   return {
     favorites: strings(v.favorites),
-    playlists: Array.isArray(v.playlists) ? v.playlists.filter(p => p && typeof p.id === 'string' && /^[\w-]{1,128}$/.test(p.id) && typeof p.name === 'string' && p.name.trim()).slice(0,100).map(p => ({id:p.id, name:p.name.slice(0,80), trackIds:strings(p.trackIds),...(typeof p.requestId==='string'&&/^[\w-]{1,128}$/.test(p.requestId)?{requestId:p.requestId}:{})})) : [],
+    playlists: Array.isArray(v.playlists) ? v.playlists.filter(p => p && typeof p.id === 'string' && /^[\w-]{1,128}$/.test(p.id) && typeof p.name === 'string' && p.name.trim()).slice(0,100).map(p => ({id:p.id, name:p.name.slice(0,80), trackIds:strings(p.trackIds),...(typeof p.folderId==='string'&&/^[\w-]{1,128}$/.test(p.folderId)?{folderId:p.folderId}:{}),...(typeof p.requestId==='string'&&/^[\w-]{1,128}$/.test(p.requestId)?{requestId:p.requestId}:{})})) : [],
     volume: Number.isFinite(v.volume) ? Math.min(1, Math.max(0, v.volume)) : 0.65,
     repeat: ['off','all','one'].includes(v.repeat) ? v.repeat : 'off',
     shuffle: v.shuffle === true

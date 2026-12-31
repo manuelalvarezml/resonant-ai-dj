@@ -66,6 +66,8 @@ class Catalog(unittest.TestCase):
                                    libraryAccess=who == "owner" or "libraryPolicy" in self.state)), headers
             if path.endswith("/index.html"):
                 return b"<title>Resonant", headers
+            if path == "/library/current.json" and expected == 200:
+                return encode(dict(releaseId="a"*64, trackCount=187)), headers
             if path.endswith("current.json") and expected == 200:
                 return self.manifest, headers
             return b'{"mixes":[]}', headers
