@@ -8,7 +8,7 @@ from pathlib import Path
 def package():
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as z:
-        for name in ("__init__", "bundle", "build", "cloud", "controller", "verify"):
+        for name in ("__init__", "bundle", "build", "cloud", "controller", "verify", "catalog"):
             path = Path(__file__).with_name(name + ".py")
             z.writestr(zipfile.ZipInfo("production/" + path.name), path.read_bytes(), zipfile.ZIP_DEFLATED)
     return data.getvalue()

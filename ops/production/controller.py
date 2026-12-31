@@ -5,7 +5,7 @@ import json
 import re
 import traceback
 from concurrent.futures import ThreadPoolExecutor
-from . import build
+from . import build, catalog
 from .build import encode, require, sha
 from .bundle import unpack
 from .cloud import Cloud
@@ -28,6 +28,18 @@ def prepare(cloud, before, event):
     source = unpack(checked(cloud.read(after["source"])[0], after["sourceHash"]))
     old = unpack(checked(cloud.read(before["source"])[0], before["sourceHash"]))
     delta = build.changes(old, source)
+    membership = None
+    # Only a second run of the already verified main revision may promote a
+    # separately installed private catalog. No switch inputs come from the ZIP.
+    if before.get("commit") == event["sha"] and not catalog.policy(before):
+        approval = json.loads(cloud.read(catalog.APPROVAL)[0])
+        if approval and approval["previousRun"] == before["run"]:
+            require(not any(delta.values()), "Promotion requires unchanged code")
+            owner = json.loads(cloud.secret(HEALTH))["owner"]["id"]
+            raw = checked(cloud.read(before["api"])[0], before["apiHash"])
+            after["libraryPolicy"], membership, binding = catalog.promote(before, approval, raw, owner)
+            for name in ("mix", "worker"):
+                delta[name]["library-policy.json"] = (None, binding)
     pending = {}
     profile = None
 
@@ -41,7 +53,7 @@ def prepare(cloud, before, event):
 
         with ThreadPoolExecutor(max_workers=6) as pool:
             files = dict(pool.map(load, before["assets"]))
-        ident, hashes = build.app(files, delta["web"], event["sha"])
+        ident, hashes = build.app(files, delta["web"], event["sha"], lambda k: cloud.read(k)[0])
         after.update(app=ident, assets=hashes)
         if "src/profile-model.js" in delta["web"]:
             profile = files["src/profile-model.js"]
@@ -58,9 +70,9 @@ def prepare(cloud, before, event):
 
     for key, pair in delta["login"].items():
         pending[key] = build.reconcile(pointer(key), *pair)
-    if delta["api"] or profile is not None:
+    if delta["api"] or profile is not None or membership is not None:
         raw = checked(cloud.read(before["api"])[0], before["apiHash"])
-        package = build.api_package(raw, delta["api"], source, profile)
+        package = build.api_package(raw, delta["api"], source, profile, membership)
         after.update(api=f"production/runs/{run}/api.zip", apiHash=sha(package))
         cloud.write(after["api"], package)
         after["aliases"]["api"] = cloud.publish("api", after, ZipFile=package)
@@ -115,6 +127,7 @@ def move(cloud, journal, reverse=False):
 
 
 def inspect(cloud, state):
+    catalog.policy(state)
     cloud.guard(state)
     for key, entry in state["pointers"].items():
         raw, _, version = cloud.read(key, True)

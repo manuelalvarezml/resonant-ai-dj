@@ -4,7 +4,9 @@ from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from http.cookies import SimpleCookie
 from .build import require, sha
+from .catalog import policy
 
 HOST = "https://resonant.lat"
 
@@ -18,6 +20,13 @@ def request(path, session=None, expected=200, data=None, head=False):
     headers = {"Origin": HOST, "Content-Type": "application/json", "Cache-Control": "no-cache"}
     if session:
         headers.update(session)
+        jar = headers.pop("_cookies", [])
+        cookies = [value for prefix, value in jar if path.split("?")[0].startswith(prefix)]
+        if cookies:
+            headers["Cookie"] = "; ".join(cookies)
+        if not path.startswith("/api/"):
+            for name in ("X-Resonant-Library", "X-Resonant-CSRF", "X-Resonant-User"):
+                headers.pop(name, None)
     req = Request(HOST + path, headers=headers, data=json.dumps(data).encode() if data is not None else None,
                   method="HEAD" if head else "POST" if data is not None else "GET")
     try:
@@ -30,18 +39,34 @@ def request(path, session=None, expected=200, data=None, head=False):
 
 
 @contextmanager
-def account(credential, owner):
+def account(credential, owner, selected=None, personal_id=None):
     body, headers = request("/api/session/login", data={"identifier": credential["username"],
                                                        "password": credential["password"]})
     auth = json.loads(body)
-    cookies = [v.split(";")[0] for v in headers.get_all("set-cookie", []) if v.split(";")[0].split("=", 1)[1]]
-    session = {"Cookie": "; ".join(cookies), "X-Resonant-User": auth["user"]["id"],
+    cookies = []
+    for raw in headers.get_all("set-cookie", []):
+        for key, entry in SimpleCookie(raw).items():
+            if entry.value and entry["max-age"] != "0":
+                cookies.append((entry["path"] or "/", key + "=" + entry.value))
+    session = {"_cookies": cookies, "X-Resonant-User": auth["user"]["id"],
                "X-Resonant-CSRF": auth["csrf"]}
     try:
-        require(auth["user"]["id"] == credential["id"] and auth["libraryAccess"] is owner
+        require(auth["user"]["id"] == credential["id"] and auth["libraryAccess"] is (owner or bool(selected))
                 and (auth["user"]["role"] == "owner") is owner, "Access policy changed")
-        if not owner:
-            require(not any(v.startswith("CloudFront-") for v in cookies), "Unexpected media grant")
+        grants = {prefix for prefix, entry in cookies if entry.startswith("CloudFront-")}
+        if selected:
+            libraries = {entry["id"]: entry for entry in auth["libraries"]}
+            require(libraries["default"]["releaseId"] == selected["defaultReleaseId"]
+                    and libraries["default"]["trackCount"] == 100 and "/" not in grants,
+                    "Unexpected default access")
+            if owner:
+                require(libraries["personal"]["releaseId"] == personal_id, "Wrong personal library")
+            else:
+                require(personal_id not in {entry["releaseId"] for entry in auth["libraries"]},
+                        "Owner catalog disclosed")
+            session["X-Resonant-Library"] = "personal" if owner else "default"
+        elif not owner:
+            require(not grants, "Unexpected media grant")
         yield session
     finally:
         request("/api/session/logout", session, data={})
@@ -57,8 +82,15 @@ def verify(state, credentials):
     request("/library/current.json", expected=403)
     media = "/media/" + state["probe"] + ".mp3"
     request(media, expected=403, head=True)
+    selected = policy(state)
+    if selected:
+        root = "/library/catalogs/" + selected["defaultReleaseId"] + "/"
+        current = root + "current.json"
+        sample = root + "media/" + selected["probe"] + ".mp3"
+        request(current, expected=403)
+        request(sample, expected=403, head=True)
     edit = None
-    with account(credentials["owner"], True) as session:
+    with account(credentials["owner"], True, selected, state["release"]) as session:
         request(media, session, head=True)
         files = {"app/releases/" + state["app"] + "/" + k: v for k, v in state["assets"].items()}
         files.update({k: v["sha"] for k, v in state["pointers"].items()})
@@ -83,10 +115,21 @@ def verify(state, credentials):
         request("/api/session/refresh", session, data={})
     if edit:
         request(edit, expected=401)
-    with account(credentials["listener"], False) as session:
+    with account(credentials["listener"], False, selected, state["release"]) as session:
         for path in (media, "/library/current.json", "/library/releases/" + state["release"] + "/page-0.json"):
             request(path, session, 403, head=True)
+        if selected:
+            raw = request(current, session)[0]
+            require(sha(raw) == selected["manifestSha256"], "Default manifest mismatch")
+            manifest = json.loads(raw)
+            require(manifest["releaseId"] == selected["defaultReleaseId"] and manifest["trackCount"] == 100,
+                    "Wrong catalog")
+            request(sample, session, head=True)
+            request("/api/mixes", session)
+            request("/api/session/refresh", session, data={})
+            session = dict(session, **{"X-Resonant-Library": "personal"})
         for path in ("/api/mixes", "/api/profile", edit):
             if path:
                 request(path, session, 403)
-        request("/api/session/refresh", session, 403, data={})
+        if not selected:
+            request("/api/session/refresh", session, 403, data={})
