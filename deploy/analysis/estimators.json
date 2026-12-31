@@ -1,0 +1,113 @@
+{
+  "aggression_vggish": {
+    "config": "7eebcce5f0463db99a61318bbd4daf48cdd751c9349276091d5d45027519b3ef",
+    "implementation": "aggression_vggish-v1",
+    "model_id": "aggression_vggish-v1:480939630297011ee5e03d974834fe965f5114509bb86973d61e1e8d936154df",
+    "version": "1.0.0"
+  },
+  "allin1": {
+    "device": "cpu",
+    "model": "harmonix-all",
+    "seed": 1234,
+    "threads": 4,
+    "upstream_commit": "18e78903c0365147a2c5d4e5e57ebf88cb7d800e",
+    "versions": {
+      "allin1": "1.1.0",
+      "demucs": "4.0.1",
+      "madmom": "0.17.dev0",
+      "natten": "0.14.6+torch200cpu",
+      "numpy": "1.23.5",
+      "torch": "2.0.0+cpu"
+    },
+    "weight_files": [
+      {
+        "name": "harmonix-fold0-0vra4ys2.pth",
+        "sha256": "0db596dfb0995f41d62f6267d76a9d54c046f1649bd35e1dbeca0c5f9a7b8acd"
+      },
+      {
+        "name": "harmonix-fold1-3ozjhtsj.pth",
+        "sha256": "607b4864eaabccd4f6951410d5ea6676666ad1cfa6ce2e18bc99f3824b77c3b7"
+      },
+      {
+        "name": "harmonix-fold2-gmgo0nsy.pth",
+        "sha256": "67c28ec7ca612d365e5fcb152f6530eb53e34c4303940afb30fd17a295c958a4"
+      },
+      {
+        "name": "harmonix-fold3-i92b7m8p.pth",
+        "sha256": "446d05672b2669cdb7d9b8bbbc228a4f3592484335a7995cca89a744e3950ddc"
+      },
+      {
+        "name": "harmonix-fold4-1bql5qo0.pth",
+        "sha256": "96327222ab9b33c005388b788ba602f529aa03cc4dde1c859c011f1004490493"
+      },
+      {
+        "name": "harmonix-fold5-x4z5zeef.pth",
+        "sha256": "c87f162a1090290bcbb863688746784919cf912c56744fb3d81a1a7dba3b114e"
+      },
+      {
+        "name": "harmonix-fold6-x7t226rq.pth",
+        "sha256": "13e7e639bf30fcd3fa049ad863088773a4e57b06d7c68581385b3ef625c60688"
+      },
+      {
+        "name": "harmonix-fold7-qwwskhg6.pth",
+        "sha256": "b888b7fba95efa3d5a37ca013fe7efe2741621ea9ca335e6b2723e4fd0fade57"
+      }
+    ],
+    "weights_revision": "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"
+  },
+  "emotion_music2emo": {
+    "config": "9d57bf4d24e79e359545c19875e5d075fa2ad9d25a57018fd6e5665a5357c0a9",
+    "implementation": "music2emo-j-all-modefix-v1",
+    "model_id": "music2emo-j-all-modefix-v1:3df32c0382062291ccdc9aa2563e95148037098ec06e128e681e9df3ac7bd8e1",
+    "version": "1.0.0"
+  },
+  "genre_maest": {
+    "config": "9121505ac303766655230720621e058bdb459d9d3d7d15e53b994231605f3bba",
+    "implementation": "essentia-maest-discogs519-v1",
+    "version": "2.1b6.dev1389"
+  },
+  "instrument_passt": {
+    "config": "3c9d623e5e55918d76882609c00438dcf7ca43613385014918cfc582792740ba",
+    "implementation": "instrument_passt-v1",
+    "model_id": "instrument_passt-v1:0e24beb2194883b38fafcb5d0874ccfb3db612c2e89da79bce2cabf61fb0b7ad",
+    "version": "1.0.0"
+  },
+  "key_sheetsage2": {
+    "config": "1eae6426647dbbfdead7a62fd02b83bb1160c1b43d19085ed59812349d1ff162",
+    "implementation": "key_sheetsage2-v1",
+    "model_id": "key_sheetsage2-v1:7b1e4c56b03d1e8902863d3254d5243852dc05c3f1f5291b8f03011aff2161ca",
+    "version": "1.0.0"
+  },
+  "loudness": {
+    "config": "17a2c07a3a80d15ad67dcf5bf7423352aa8e8634f04aa962ca380979c1c31a26",
+    "implementation": "ffmpeg-loudnorm",
+    "version": "ffmpeg version 4.4.2-0ubuntu0.22.04.1 Copyright (c) 2000-2021 the FFmpeg developers"
+  },
+  "metadata": {
+    "config": "17a2c07a3a80d15ad67dcf5bf7423352aa8e8634f04aa962ca380979c1c31a26",
+    "implementation": "ffprobe",
+    "version": "ffprobe version 4.4.2-0ubuntu0.22.04.1 Copyright (c) 2007-2021 the FFmpeg developers"
+  },
+  "rhythm": {
+    "config": "3128ef7ffc4fa9d8435ceb4fdf2aca4b3daa8fd4f61b8be670841939f5f3ae8a",
+    "implementation": "beat-this-final0-cpu",
+    "version": "1.1.0"
+  },
+  "semantic": {
+    "config": "9e7ecd423f165046e16e2f8bef8a61f88f0730f1d7b68e60c96ed253fda40810",
+    "implementation": "essentia-discogs-effnet-selected-v4",
+    "version": "2.1b6.dev1389"
+  },
+  "semantic_audio": {
+    "config": "efaf5a64ef67b36a95062e123dcc7dc271394e010614e021c83d881d885c21f3",
+    "encoder_id": "OpenMuQ/MuQ-MuLan-large@2e01c796b71dca71b45251384c04cd7b237c9020#0b7f4106a5b6b3b9b2824f452289527c7f5005b552b96c6a4efb58594145b06b",
+    "implementation": "muq-3x10s-v1",
+    "version": "1.0.0"
+  },
+  "vocal_musicnn": {
+    "config": "c45133a2895af9a50e191a8a40ae343d48bb17fb63257f2e3303e8d8a2390668",
+    "implementation": "vocal_musicnn-v1",
+    "model_id": "vocal_musicnn-v1:874c567961b8df776c2f2cf5b163233baa2f7d4759d1566e1ac24c74cf2c9c71",
+    "version": "1.0.0"
+  }
+}
