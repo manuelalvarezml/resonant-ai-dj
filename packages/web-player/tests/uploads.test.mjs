@@ -99,3 +99,23 @@ test('unfinished, all-skipped or failed collections cannot start analysis; stale
  const view=draftPanel({files:[{sha256:'a',name:'<b>bad<\/b>',bytes:1,status:'failed'}]},new Map(),new Set());
  assert.match(view,/Retry/);assert.match(view,/Skip/);assert.doesNotMatch(view,/<b>/);
 });
+test('worker ETA ranges age from their snapshot, mark the first ten and respect publication boundaries',()=>{
+ const row={ready:2,total:100,state:'running',firstTenRange:[300,600],remainingRange:[5400,7500],updatedAt:500};
+ const opening=importSummary(row,500);
+ assert.match(opening,/First 10 in about 5–10 min/);
+ assert.match(opening,/All ready in about 1 hr 30 min to 2 hr 5 min/);
+ assert.match(importSummary(row,560),/about 4–9 min/);
+ for(const t of [300,690])assert.doesNotMatch(importSummary(row,t),/about/);
+ for(const patch of [{ready:10},{total:10},{firstTenRange:null},{firstTenRange:[5,2]}]){
+  assert.doesNotMatch(importSummary({...row,...patch},500),/First 10/);
+ }
+ const publishing=importSummary({...row,state:'publishing',ready:100,remainingRange:null},500);
+ assert.match(publishing,/Publishing results/);
+ assert.doesNotMatch(publishing,/about/);
+ assert.match(importSummary({...row,state:'queued',remainingRange:null,firstTenRange:null},500),/Waiting for an analysis slot/);
+ assert.match(importSummary({...row,state:'review'},500),/Needs review/);
+ assert.match(importSummary({...row,state:'complete',ready:100},500),/Ready · 100 of 100 ready/);
+ for(const state of ['complete','review','failed','blocked','paused','cancelled']){
+  assert.doesNotMatch(importSummary({...row,state},500),/about/);
+ }
+});
