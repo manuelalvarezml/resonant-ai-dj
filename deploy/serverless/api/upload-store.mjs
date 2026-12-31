@@ -26,6 +26,16 @@ export function uploadStore(s3,lambda,env){
   page:(release,n)=>readJSON(env.RESONANT_MEDIA_BUCKET,'library/releases/'+release+'/page-'+n+'.json'),
   play:row=>getSignedUrl(s3,new GetObjectCommand({Bucket,Key:row.sourceKey,VersionId:row.versionId}),{expiresIn:1800}),
   origin:'https://'+Bucket+'.s3.us-east-2.amazonaws.com',
+  async artwork(ref){
+   const response=await s3.send(new GetObjectCommand({Bucket,Key:ref.key,VersionId:ref.versionId}));
+   if(response.VersionId!==ref.versionId||response.ContentLength!==ref.bytes||ref.bytes>65536){
+    response.Body.destroy();throw Error('Incorrect artwork version');
+   }
+   const bytes=Buffer.from(await response.Body.transformToByteArray());
+   if(bytes.length!==ref.bytes||createHash('sha256').update(bytes).digest('hex')!==ref.sha256||
+     bytes.readUInt16BE()!==0xffd8)throw Error('Artwork verification failed');
+   return bytes.toString('base64');
+  },
   async readManifest(ref,owner){
    if(!ref.key.startsWith('accepted/'+owner+'/')||!ref.key.endsWith('/manifests/'+ref.sha256+'.json')||!ref.versionId)
     throw Error('Unexpected collection reference');

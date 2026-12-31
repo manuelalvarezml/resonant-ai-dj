@@ -1,0 +1,82 @@
+{
+  "AWSTemplateFormatVersion":"2010-09-09",
+  "Description":"Add private engine reads and optional upload routes to the existing Resonant runtime",
+  "Parameters":{
+    "HttpApiId":{"Type":"String","AllowedPattern":"[a-z0-9]{8,20}"},
+    "IntegrationId":{"Type":"String","AllowedPattern":"[a-z0-9]{4,20}"},
+    "WorkerRoleName":{"Type":"String","AllowedPattern":"[a-zA-Z0-9_+=,.@-]{1,64}"},
+    "MixRoleName":{"Type":"String","AllowedPattern":"[a-zA-Z0-9_+=,.@-]{1,64}"},
+    "StateBucket":{"Type":"String","AllowedPattern":"[a-z0-9.-]{3,63}"},
+    "MediaBucket":{"Type":"String","AllowedPattern":"[a-z0-9.-]{3,63}"},
+    "UploadBucket":{"Type":"String","Default":"","AllowedPattern":"(|resonant-uploads-[0-9]{12}-us-east-2)"}
+  },
+  "Conditions":{
+    "Uploads":{"Fn::Not":[{"Fn::Equals":[{"Ref":"UploadBucket"},""]}]}
+  },
+  "Resources":{
+    "PlannerReads":{
+      "Type":"AWS::IAM::Policy",
+      "Properties":{
+        "PolicyName":"resonant-planner-catalog-reads",
+        "Roles":[{"Ref":"WorkerRoleName"}],
+        "PolicyDocument":{"Version":"2012-10-17","Statement":[
+          {"Effect":"Allow","Action":"s3:GetObject","Resource":[
+            {"Fn::Sub":"arn:${AWS::Partition}:s3:::${StateBucket}/catalogs/*/index.json"},
+            {"Fn::Sub":"arn:${AWS::Partition}:s3:::${StateBucket}/catalogs/*/planner.json"}
+          ]}
+        ]}
+      }
+    },
+    "MixReads":{
+      "Type":"AWS::IAM::Policy",
+      "Properties":{
+        "PolicyName":"resonant-mix-catalog-reads",
+        "Roles":[{"Ref":"MixRoleName"}],
+        "PolicyDocument":{"Version":"2012-10-17","Statement":[
+          {"Effect":"Allow","Action":"s3:GetObject","Resource":[
+            {"Fn::Sub":"arn:${AWS::Partition}:s3:::${StateBucket}/catalogs/*/index.json"},
+            {"Fn::Sub":"arn:${AWS::Partition}:s3:::${StateBucket}/catalogs/*/dj.json"}
+          ]},
+          {"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion"],
+            "Resource":{"Fn::Sub":"arn:${AWS::Partition}:s3:::${MediaBucket}/library/catalogs/*/media/*.mp3"}}
+        ]}
+      }
+    },
+    "MixUploadReads":{
+      "Type":"AWS::IAM::Policy","Condition":"Uploads",
+      "Properties":{
+        "PolicyName":"resonant-mix-accepted-playback-reads",
+        "Roles":[{"Ref":"MixRoleName"}],
+        "PolicyDocument":{"Version":"2012-10-17","Statement":[
+          {"Effect":"Allow","Action":"s3:GetObjectVersion",
+            "Resource":{"Fn::Sub":"arn:${AWS::Partition}:s3:::${UploadBucket}/accepted/*/*/*.mp3"}}
+        ]}
+      }
+    },
+    "ReadUpload":{
+      "Type":"AWS::ApiGatewayV2::Route","Condition":"Uploads",
+      "Properties":{"ApiId":{"Ref":"HttpApiId"},"RouteKey":"GET /api/uploads",
+        "Target":{"Fn::Sub":"integrations/${IntegrationId}"}}
+    },
+    "WriteUpload":{
+      "Type":"AWS::ApiGatewayV2::Route","Condition":"Uploads",
+      "Properties":{"ApiId":{"Ref":"HttpApiId"},"RouteKey":"POST /api/uploads",
+        "Target":{"Fn::Sub":"integrations/${IntegrationId}"}}
+    },
+    "ReadPersonal":{
+      "Type":"AWS::ApiGatewayV2::Route","Condition":"Uploads",
+      "Properties":{"ApiId":{"Ref":"HttpApiId"},"RouteKey":"GET /api/personal",
+        "Target":{"Fn::Sub":"integrations/${IntegrationId}"}}
+    },
+    "ReadPage":{
+      "Type":"AWS::ApiGatewayV2::Route","Condition":"Uploads",
+      "Properties":{"ApiId":{"Ref":"HttpApiId"},"RouteKey":"GET /api/personal/{page}",
+        "Target":{"Fn::Sub":"integrations/${IntegrationId}"}}
+    },
+    "PlayTrack":{
+      "Type":"AWS::ApiGatewayV2::Route","Condition":"Uploads",
+      "Properties":{"ApiId":{"Ref":"HttpApiId"},"RouteKey":"GET /api/personal/media/{hash}",
+        "Target":{"Fn::Sub":"integrations/${IntegrationId}"}}
+    }
+  }
+}

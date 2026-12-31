@@ -10,7 +10,7 @@ const checksum=Buffer.alloc(32).toString('base64');
 const part={sha256:file.sha256,part:1,checksum};
 function setup(accept){
  const rows=new Map(),calls=[];
- const ctrl={enabled:true,dispatch:true,remainingMicros:30000000,heldMicros:0,expiry:3000000000};
+ const ctrl={enabled:true,dispatch:true,audience:'trial',trialOnly:true,trialCreditsMicros:30000000,verifiedAt:2000000000,remainingMicros:30000000,heldMicros:0,expiry:3000000000};
  rows.set('UPLOAD#CONTROL',ctrl);
  const race=()=>{throw Error('race');};
  const key=i=>i.sk==='META'?i.pk:i.pk+'|'+i.sk;
@@ -105,7 +105,7 @@ function accepting(){
   await h.post('part',part);await h.post('complete',part);
   const prep=h.rows.get('PREP#'+owner+'#'+h.id+'#'+file.sha256);
   const key='accepted/'+owner+'/'+h.id+'/'+file.sha256+'.mp3';
-  Object.assign(prep,{status:'ready',result:{...file,sourceKey:key,originalKey:key,versionId:'v',originalVersionId:'v'}});
+  Object.assign(prep,{status:'ready',result:{...file,sourceKey:key,originalKey:key,versionId:'v',originalVersionId:'v',encoder:'unchanged'}});
  };
  return h;
 }
@@ -144,4 +144,58 @@ test('cancel 30 out of 100, abandon physical transfers, release all capacity',as
  assert.equal(h.rows.has('LIBRARY#'+owner),false);
  assert.equal(h.ctrl.heldMicros,0);
  assert.equal(h.calls.filter(x=>x==='abort').length,30);
+});
+
+test('trial gates reject paid, stale, underfunded and wrong-audience uploads before transfer',async()=>{
+ for(const change of [{trialOnly:false},{verifiedAt:1999900000},{trialCreditsMicros:99},{audience:other},{expiry:2000000300}]){
+  const h=setup();Object.assign(h.ctrl,change);
+  assert.equal((await h.serve(owner,'GET')).enabled,false);
+  await assert.rejects(h.post('begin'),{status:409});
+  assert.equal(h.calls.length,0);
+ }
+ const h=setup();h.ctrl.audience=owner;await h.begin();
+ h.ctrl.trialOnly=false;
+ await assert.rejects(h.post('part',part),{status:409});
+ await h.post('cancel');assert.equal(h.ctrl.heldMicros,0);
+});
+test('queued conversions and active leases can outlive one Lambda timeout',async()=>{
+ const h=setup();await h.begin();await h.post('part',part);await h.post('complete',part);
+ const prep=h.rows.get('PREP#'+owner+'#'+h.id+'#'+file.sha256);
+ const state=async()=>(await h.serve(owner,'GET')).draft.files[0].status;
+ prep.started-=1800;assert.equal(await state(),'preparing');
+ prep.started-=3000;prep.prepUntil=2000000010;assert.equal(await state(),'preparing');
+ prep.prepUntil-=120;assert.equal(await state(),'failed');
+});
+test('recent imports emit approved progress fields only',async()=>{
+ const h=accepting();await h.begin();await h.prepared();await h.post('accept');
+ const job=h.rows.get('ANALYSIS#'+owner+'#'+h.id);
+ job.progress.internal='private';job.progress.firstTenRange=[40,80];
+ const [row]=(await h.serve(owner,'GET')).imports;
+ assert.deepEqual(row.firstTenRange,[40,80]);assert.equal(row.id,h.id);
+ assert.equal('manifest' in row,false);assert.equal('internal' in row,false);
+});
+test('accepted artwork has its own private version, never a client-selected pointer',async()=>{
+ const h=accepting();await h.begin();await h.prepared();
+ const result=h.rows.get('PREP#'+owner+'#'+h.id+'#'+file.sha256).result;
+ result.artwork={key:'other-account',versionId:'image',sha256:'c'.repeat(64),bytes:800};
+ await assert.rejects(h.post('accept'),{status:409});
+ result.artwork.key='accepted/'+owner+'/'+h.id+'/artwork/'+file.sha256+'.jpg';
+ await h.post('accept');
+ const track=h.rows.get('LIBRARY#'+owner).tracks[0];
+ assert.equal(track.encoder,'unchanged');assert.deepEqual(track.artwork,result.artwork);
+ assert.deepEqual(h.rows.get('COLLECTION#'+owner+'#'+h.id).keep.at(-2),[result.artwork.key,'image']);
+});
+test('temporary transfer bounds survive cancellation without consuming accepted-track quota',async()=>{
+ for(const recent of [{bytes:18*1024**3,files:50},{bytes:50000,files:300}]){
+  const h=setup(),draftKey='UPLOAD#'+owner;
+  h.rows.set(draftKey,{id:randomUUID(),state:'cancelled',revision:1,
+   recentTransfers:[{slot:Math.floor(2000000000/300),...recent}]});
+  await h.begin();
+  await assert.rejects(h.post('part',part),{status:429});
+  h.rows.get(draftKey).recentTransfers[0].slot-=19;
+  await h.post('part',part);await h.post('part',part);
+  assert.equal(h.rows.get(draftKey).recentTransfers[0].files,1);
+  await h.post('cancel');assert.equal(h.ctrl.heldMicros,0);
+  assert.equal((await h.serve(owner,'GET')).used.tracks,0);
+ }
 });

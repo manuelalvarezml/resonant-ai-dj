@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {describeFile,manifestPages,partSize,readyToAccept,sourceHash,totals,transferProgress,uploadPath} from '../src/upload-model.js';
+import {describeFile,folderDestination,manifestPages,partSize,readyToAccept,sourceHash,totals,transferProgress,uploadPath} from '../src/upload-model.js';
 import {UploadService,signedPartUrl} from '../src/upload-service.js';
-import {importSummary,draftPanel} from '../src/uploads.js';
+import {importSummary,draftPanel,closureMessage} from '../src/uploads.js';
 
 const owner=randomUUID(),id=randomUUID(),signal=new AbortController().signal;
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -33,8 +33,8 @@ test('AIFF common chunk gives a duration where native metadata is unavailable',a
  assert.equal(row.seconds,216);assert.equal(row.provisional,false);
 });
 test('manifest pages obey JSON byte and count limits, duplicate references only charge once',()=>{
- const a={sha256:'a',bytes:1024,seconds:20,path:'House'},b={...a,path:'House/Warm'};
- assert.deepEqual(totals([a,b]),{tracks:1,seconds:20,bytes:1024});
+ const a={sha256:'a',bytes:1024,seconds:20,name:'song.MP3',path:'House'},b={...a,path:'House/Warm'};
+ assert.deepEqual(totals([a,b]),{tracks:1,seconds:20,bytes:1024,storageBytes:1024});
  const files=Array.from({length:240},(_,i)=>({name:'🪩'.repeat(i%2?2000:4)}));
  const pages=manifestPages(files);
  assert.deepEqual(pages.flat(),files);
@@ -114,8 +114,39 @@ test('worker ETA ranges age from their snapshot, mark the first ten and respect 
  assert.doesNotMatch(publishing,/about/);
  assert.match(importSummary({...row,state:'queued',remainingRange:null,firstTenRange:null},500),/Waiting for an analysis slot/);
  assert.match(importSummary({...row,state:'review'},500),/Needs review/);
+ for(const [delayReason,pattern] of [['offline',/temporarily offline/],['paused',/is paused/],['retry',/Retrying/]]){
+  const delayed=importSummary({...row,delayReason},500);
+  assert.match(delayed,pattern);
+  assert.doesNotMatch(delayed,/about/);
+ }
  assert.match(importSummary({...row,state:'complete',ready:100},500),/Ready · 100 of 100 ready/);
  for(const state of ['complete','review','failed','blocked','paused','cancelled']){
   assert.doesNotMatch(importSummary({...row,state},500),/about/);
+ }
+});
+
+test('concurrent cancellation and acceptance report the persisted winner and reject ambiguous replies',()=>{
+ const accepted={id,state:'accepted'},cancelled={id,state:'cancelled'};
+ assert.match(closureMessage('accept',id,accepted),/Upload complete/);
+ assert.match(closureMessage('cancel',id,accepted),/already accepted/);
+ assert.match(closureMessage('accept',id,cancelled),/Analysis will not start/);
+ assert.match(closureMessage('cancel',id,cancelled),/cancelled/);
+ for(const invalid of [{id,state:'uploading'},{id:randomUUID(),state:'accepted'},null]){
+  assert.throws(()=>closureMessage('accept',id,invalid),/Could not confirm/);
+ }
+});
+
+test('estimated storage includes a playback MP3 only for non-MP3 sources, charged once per digest',()=>{
+ const mp3={name:'song.Mp3',sha256:'a',bytes:1200,seconds:30};
+ const wav={name:'song.wav',sha256:'b',bytes:20000,seconds:30.1};
+ const rows=[mp3,wav,{...mp3,path:'Other',name:'track.wav'},{...wav,path:'Other'}];
+ assert.deepEqual(totals(rows),{tracks:2,bytes:21200,seconds:61,storageBytes:21200+31*40000});
+});
+test('folder edits support nested paths or opting out without granting filesystem paths',()=>{
+ assert.equal(folderDestination('Crate/Night/Set'),'Crate/Night/Set');
+ assert.equal(folderDestination('  '),'');
+ assert.equal(folderDestination('a'.repeat(100)+'/Jazz'),'a'.repeat(100)+'/Jazz');
+ for(const path of ['a'.repeat(81),'Set/../Moved','/Root','C:/Files','Set//Jazz','folder/','a\\b','a\nb']){
+  assert.throws(()=>folderDestination(path));
  }
 });

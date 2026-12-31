@@ -9,7 +9,9 @@ starts with its schedule disabled. No Mac process is part of the runtime.
    root. With an explicitly selected reviewed candidate, set
    `RESONANT_DEFAULT_EVIDENCE` to its private directory to check the saved
    stage pins offline. Test malformed jobs and expired leases before deployment.
-2. Build the Dockerfile from repository root on an x86-64 Linux builder. Check
+2. Build with `docker build -f deploy/analysis/Dockerfile .` from repository
+   root on a Linux x86-64 BuildKit builder, using the adjacent
+   `Dockerfile.dockerignore` allowlist. Check
    the Ubuntu FFmpeg build against the estimator pins. Use the archived
    matching package if the live apt mirror no longer serves it. Keep the CPU
    environments separate. Bake the digest-pinned container and verified
@@ -19,11 +21,15 @@ starts with its schedule disabled. No Mac process is part of the runtime.
    `torch` and `huggingface` caches. Include the exact demixing model and all
    eight harmonix folds. Do not include any audio or existing feature cache.
    Provide container access to the instance metadata identity endpoint. Use a
-   fresh scratch directory on the boot disk. The agent starts four slots.
+   fresh scratch directory on the boot disk. Before opening its four slots,
+   the agent verifies all five dependency locks, Python and FFmpeg versions,
+   estimator identities, the 205-file model inventory, the htdemucs checkpoint
+   and all eight harmonix-all folds.
 3. Package the dispatcher code as `deploy/analysis/` in a private versioned
    Lambda ZIP, including estimators.json, google-auth with AWS workload
    federation support, requests and the boto3 SDK. Generate CloudFormation
-   with `python3 deploy/analysis/stack.py`. Supply the existing Ohio table,
+   with `python3 deploy/analysis/stack.py`. Set `StateTable` to the dedicated
+   `resonant-uploads` table from the Ohio upload storage stack. Supply the
    versioned private upload and state buckets and pinned ZIP object version.
    The state bucket must retain `analysis/` and `catalogs/` independently
    of short-lived requests. Restrict bucket writes to the intended prefix.
@@ -62,6 +68,12 @@ the state bucket. A version and digest are pinned at
 transaction reply is lost, the next claimant reads that object first. Repair
 missing replicas or index rows from verified bytes. Never overwrite a
 conflicting result or infer it again automatically.
+
+If the original MP3 fails the SheetSage2 interval check, the worker can retry
+the same paper preset once under the original timeout. Recovery requires a
+positive duration discrepancy between 1 ms and 1 s and an exact float32 PCM
+round trip. The original audio stays untouched. The result records the MP3,
+decoded sample and temporary WAV hashes in `decoder_evidence`.
 
 To pause, turn off dispatch and leave the watchdog enabled. It drains current
 leases, deletes the VM and checks both resources before settlement. Check

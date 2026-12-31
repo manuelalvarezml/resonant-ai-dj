@@ -2,7 +2,7 @@
   "AWSTemplateFormatVersion": "2010-09-09",
   "Description": "Private Resonant upload preparation, one verified file per invocation",
   "Parameters": {
-    "StateTable": {"Type":"String","AllowedPattern":"[a-zA-Z0-9._-]{3,255}"},
+    "StateTable": {"Type":"String","Default":"resonant-uploads","AllowedValues":["resonant-uploads"]},
     "UploadBucket": {"Type":"String","AllowedPattern":"[a-z0-9.-]{3,63}"},
     "CodeBucket": {"Type":"String","AllowedPattern":"[a-z0-9.-]{3,63}"},
     "CodeKey": {"Type":"String","MinLength":1},
@@ -44,6 +44,7 @@
             "Resource":[
               {"Fn::Sub":"arn:${AWS::Partition}:s3:::${UploadBucket}/staging/*/*/*/audio.mp3"},
               {"Fn::Sub":"arn:${AWS::Partition}:s3:::${UploadBucket}/accepted/*/*/*.mp3"},
+              {"Fn::Sub":"arn:${AWS::Partition}:s3:::${UploadBucket}/accepted/*/*/artwork/*.jpg"},
               {"Fn::Sub":"arn:${AWS::Partition}:s3:::${UploadBucket}/accepted/*/*/originals/*"}
             ]
           }

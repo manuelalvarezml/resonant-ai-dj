@@ -45,3 +45,26 @@ and its `sha256`. Require a conditional create and verify the whole build
 before promotion. GitHub cannot supply or write these objects. A missing
 resolution, changed input or invalid digest stops the deployment. This
 mechanism does not cover credentials, configuration, login or backend code.
+
+## Install uploads after catalog acceptance
+
+Preserve the two releases as separate operations. A switch to Default uses
+the private approval described above. Include only verified pairs of
+previously equivalent personal hashes in `aliases`. Do not put the mapping in
+the shared player. Confirm that the active receipt, AWS aliases, hosted build,
+private source digest and the green merged revision agree before staging.
+If the live build contains changes absent from main, reconcile that work
+through its PR and repeat the private staging checks before continuing.
+
+After verifying Default and the private switch, follow the
+[trial runbook](../../deploy/uploads/TRIAL.md). Install storage, converter,
+grants, cleanup and the independently gated analysis infrastructure. Keep
+admission closed. Use a fresh conditional write of the private approval with
+`operation` set to `install-uploads`, the active `previousRun`, `commit` and
+`defaultReleaseId`, plus the exact retained `uploadBucket` and the converter
+output `prepareAlias`. Check the Ohio account, bucket and live alias against
+the reviewed stack outputs. The second unchanged-code run binds the
+resources to the API and mixer. Clear the approval conditionally after the
+attempt. Verify the new receipt and both account probes before opening an
+isolated upload. A healthy deployment never starts an analysis or creates a
+draft. Reverting a failed activation must leave the original signer intact.

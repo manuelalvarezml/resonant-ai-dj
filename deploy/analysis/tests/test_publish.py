@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from deploy.analysis import artifacts as a
@@ -34,22 +34,36 @@ class Objects:
 
 
 class Published(unittest.TestCase):
+    def test_paused_publication_does_not_read_queue_or_objects(self):
+        with patch.dict("sys.modules", boto3=Mock()), patch.dict(os.environ, STATE_TABLE="state"), \
+                patch.object(p.queue, "Ledger") as factory:
+            ledger = factory.return_value
+            for control in ({}, {"publish": False}, {"publish": "true"}):
+                ledger.get.return_value = control
+                self.assertEqual(p.handler({}, None), {"published": 0, "paused": True})
+            ledger.jobs.assert_not_called()
+
     def test_partial_coverage_and_stable_history(self):
         r = job(count=2)
         owner, upload = r["job"]["owner"], r["job"]["uploadId"]
         first, second = [t["sha256"] for t in r["job"]["tracks"]]
         library = dict(owner=owner, imports=[dict(id=upload)], engineReleaseId="a" * 64)
-        r.update(completed={first: list(a.STAGES)}, state="running", reservedMicros=0)
+        r.update(completed={first: list(a.STAGES)}, state="running", reservedMicros=730000)
         db = Mock()
         with self.assertRaises(a.Conflict):
             p.advance(db, r, library, [second], "b" * 64, 1)
         db.commit.assert_not_called()
         p.advance(db, r, library, [first], "b" * 64, 2)
+        ops = db.commit.call_args.kwargs["extra"]
+        self.assertIn("#publish", ops[0]["ConditionCheck"]["ConditionExpression"])
         self.assertEqual(library["engineHistory"], ["a" * 64])
         self.assertEqual(r["progress"]["ready"], 1)
         self.assertEqual(r["state"], "running")
         r["completed"][second] = list(a.STAGES)
         p.advance(db, r, library, [second], "c" * 64, 3)
+        ops = db.commit.call_args.kwargs["extra"]
+        self.assertEqual(len(ops), 2)
+        self.assertIn("#publish", ops[0]["Update"]["ConditionExpression"])
         self.assertEqual(r["state"], "complete")
         self.assertEqual(r["progress"]["ready"], 2)
         self.assertEqual(library["engineHistory"], ["a" * 64, "b" * 64])
@@ -62,7 +76,7 @@ class Published(unittest.TestCase):
         tracks = [t for t in m["tracks"] if all(s["origin"] == "gcp" for s in t["stages"].values())][:2]
         first, second = [t["sha256"] for t in tracks]
         row = job(count=2)
-        row.update(completed={}, state="running", reservedMicros=0)
+        row.update(completed={}, state="running", reservedMicros=730000)
         owner, upload = row["job"]["owner"], row["job"]["uploadId"]
         records = {}
         library = dict(owner=owner, imports=[dict(id=upload)], tracks=[])

@@ -97,6 +97,7 @@ export class ServerlessTransport{
        !/^[a-f0-9]{64}$/.test(raw.fileHash))throw Error('Invalid library track.');
     const entry={sourceVersion:t.sourceVersion,fileHash:raw.fileHash};
     if(library?.personalApi){
+     if(/^[a-f0-9]{64}$/.test(raw.coverSha256)&&t.id===raw.fileHash)entry.coverSha256=raw.coverSha256;
      const legacyPath='/media/'+raw.fileHash+'.mp3';
      if(raw.mediaUrl===legacyPath&&this.user.role==='owner'&&t.status==='ready')entry.legacyPath=legacyPath;
      else if(raw.mediaUrl)entry.media=personalMedia(raw.mediaUrl,this.user.id,raw.fileHash,manifest.uploadOrigin);

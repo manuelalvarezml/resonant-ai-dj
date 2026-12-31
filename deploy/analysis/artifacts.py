@@ -68,6 +68,16 @@ def validate(t, evidence, duration_ms):
     for field in ("encoder_id", "model_id"):
         if field in pin:
             require(v[field] == pin[field])
+    if "decoder_evidence" in evidence:
+        d = evidence["decoder_evidence"]
+        require(s == "key_sheetsage2" and d["policy"] == "soundfile-lossless-f32-v1"
+                and d["mp3_sha256"] == source and d["identical_samples"] is True
+                and SHA.fullmatch(d["wave_sha256"]) and SHA.fullmatch(d["pcm_sha256"])
+                and d["decoder"] and 8000 <= d["rate"] <= 48000 and d["frames"] > 0
+                and d["frames"] / d["rate"] == d["decoded_duration_s"]
+                and .001 < d["decoded_duration_s"] - d["mp3_reported_seconds"] < 1
+                and abs(d["mp3_reported_seconds"] - duration_ms / 1000) <= .25
+                and abs(d["decoded_duration_s"] - v["duration_s"]) < .001)
     if s == "genre_maest":
         require(len(v["scores"]) == 519 and all(0 <= n <= 1 for n in v["scores"].values()))
     if s == "rhythm":

@@ -633,8 +633,9 @@ async function boot() {
     renderLibrary();renderPlayer();queueVisibility(!document.body.classList.contains('queue-hidden'));
     const cloud=serverlessTransport();
     if(cloud?.library)mountUploads({cloud,trigger:$('#add-music'),openDialog,notice,onCatalogChange:updatePersonal});
-    const delivery=cloud&&!cloud.legacy?cloud.manifest.artwork:config.artwork;
-    const stopArtwork=startArtwork({library,getTracks:()=>tracks,enabled:!config.serverless||Boolean(delivery),delivery,basePath:cloud?.basePath});
+    const ownerPersonal=cloud?.library?.id==='personal'&&cloud.user.role==='owner';
+    const delivery=cloud&&!cloud.legacy&&!ownerPersonal?cloud.manifest.artwork:config.artwork;
+    const stopArtwork=startArtwork({library,getTracks:()=>tracks,enabled:!config.serverless||Boolean(delivery),delivery,cloud,basePath:ownerPersonal?'/library/':cloud?.basePath});
     window.addEventListener('pagehide',stopArtwork,{once:true});
     if(initError)notice(initError,true);else if(restored)notice(`Restored saved analysis for ${restored} track${restored===1?'':'s'}.`);
     player.addEventListener('change',renderPlayer);player.addEventListener('progress',updateProgress);

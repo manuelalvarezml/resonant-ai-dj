@@ -113,3 +113,18 @@ class Catalog(unittest.TestCase):
             build.resolved(key, *inputs, read)
         with self.assertRaises(ValueError):
             build.resolved("config.json", *inputs, read)
+
+    def test_separate_upload_install_preserves_catalog_and_account(self):
+        selected, body, _ = self.promote()
+        state = dict(self.state, libraryPolicy=selected)
+        api = build.api_package(self.archive, {}, {}, None, body)
+        record = dict(self.approval, operation="install-uploads",
+                      uploadBucket="resonant-uploads-111111111111-us-east-2",
+                      prepareAlias="arn:aws:lambda:us-east-2:111111111111:function:prepare:live")
+        after, membership, binding = catalog.install_uploads(state, record, api, self.user)
+        self.assertEqual(json.loads(membership)["libraries"], json.loads(body)["libraries"])
+        self.assertEqual(after["uploadResources"]["bucket"], json.loads(binding)["uploadBucket"])
+        with self.assertRaises(ValueError):
+            catalog.install_uploads(state, dict(record, uploadBucket="another"), api, self.user)
+        with self.assertRaises(ValueError):
+            catalog.install_uploads(state, record, api, str(uuid.uuid4()))

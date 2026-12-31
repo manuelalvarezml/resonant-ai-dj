@@ -18,6 +18,7 @@ def template():
     params = {name: {"Type": "String"} for name in (
         "StateTable", "StateBucket", "UploadBucket", "CodeBucket", "CodeKey", "CodeVersion",
         "Project", "Image", "ImageId", "TrialAccount", "Subnet", "WorkerEmail", "WorkerSubject", "Federation")}
+    params["StateTable"].update(Default="resonant-uploads", AllowedValues=["resonant-uploads"])
     params["Watchdog"] = {"Type": "String", "AllowedValues": ["ENABLED", "DISABLED"], "Default": "DISABLED"}
     resources = {}
 
@@ -67,7 +68,7 @@ def template():
     resources["Permission"] = dict(Type="AWS::Lambda::Permission", Properties=dict(
         FunctionName=ref("Controller"), Action="lambda:InvokeFunction", Principal="events.amazonaws.com",
         SourceArn=arn("Tick")))
-    publish_access = allow("dynamodb:GetItem dynamodb:Query dynamodb:UpdateItem dynamodb:PutItem dynamodb:DeleteItem", table)
+    publish_access = allow("dynamodb:GetItem dynamodb:Query dynamodb:UpdateItem dynamodb:PutItem dynamodb:DeleteItem dynamodb:ConditionCheckItem", table)
     publish_access["Condition"] = {"ForAllValues:StringLike": {"dynamodb:LeadingKeys": [
         "ANALYSIS#*", "LIBRARY#*", "EVIDENCE#*", "UPLOAD#CONTROL"]}}
     catalogs = sub("arn:${AWS::Partition}:s3:::${StateBucket}/catalogs/*")

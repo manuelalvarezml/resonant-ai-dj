@@ -21,7 +21,7 @@ async function fixture(){
  const {uploadStore}=await import('../../../../deploy/serverless/api/upload-store.mjs');
  const s3=new S3Client({region:'us-east-2',credentials:{accessKeyId:'fixture',secretAccessKey:'fixture'}});
  const signer=uploadStore(s3,null,{RESONANT_UPLOAD_BUCKET:bucket,RESONANT_PREPARE_ALIAS:'fixture'});
- const control={enabled:true,dispatch:true,remainingMicros:30000000,heldMicros:0,expiry:3000000000};
+ const control={enabled:true,dispatch:true,audience:'trial',trialOnly:true,trialCreditsMicros:30000000,verifiedAt:Math.floor(Date.now()/1000),remainingMicros:30000000,heldMicros:0,expiry:3000000000};
  const rows=new Map([['UPLOAD#CONTROL',control]]),parts=new Set(),admissions=[];
  const db={
   get:pk=>structuredClone(rows.get(pk)),profilePage:async()=>({items:[]}),
@@ -43,7 +43,7 @@ async function fixture(){
    state.status=job.name==='Bad.aif'?'failed':'ready';
    const prefix='accepted/'+user+'/'+job.uploadId+'/';
    const sha256='b'.repeat(64);
-   state.result={sha256,bytes:38,seconds:2,versionId:'version',originalVersionId:'original',
+   state.result={sha256,bytes:38,seconds:2,versionId:'version',originalVersionId:'original',encoder:'ffmpeg/fixture',
     sourceKey:prefix+sha256+'.mp3',originalKey:prefix+'originals/'+job.sha256};
   }};
  store.manifest=async(key,raw,digest)=>{
@@ -63,7 +63,7 @@ async function fixture(){
   const job=rows.get('ANALYSIS#'+user+'#'+row.uploadId);
   job.progress.ready=1;job.state='complete';
  }
- return {serve:uploads({db,store,now:()=>Math.floor(Date.now()/1000),accept,preview:organize}),admissions,parts,publish,
+ return {serve:uploads({db,store,now:()=>Math.floor(Date.now()/1000),accept,preview:organize}),admissions,parts,publish,pause:value=>{control.enabled=!value;},
   descriptor:()=>catalog()?.descriptor,personal:p=>personalView(p,user,catalog(),store),lists:()=>overlay(admissions[0]?.organization,[])};
 }
 async function select(page,rows){
@@ -82,7 +82,7 @@ async function select(page,rows){
  },rows);
 }
 (async()=>{
- const {serve,admissions,parts,publish,descriptor,personal,lists}=await fixture();
+ const {serve,admissions,parts,publish,pause,descriptor,personal,lists}=await fixture();
  const errors=[],actions=[];
  let puts=0,plays=0;
  const browser=await chromium.launch({channel:'chrome'});
@@ -140,9 +140,25 @@ async function select(page,rows){
   await page.locator('#add-music').click();
   const rows=[['First.aif','Crate/Set',88000],['First.aif','Another/Set',88000],['Bad.aif','Crate/Late',88100]];
   await select(page,rows);
+  const review=page.locator('#upload-review');
+  await review.getByText(/originals and playback MP3s privately on AWS/).waitFor();
+  assert.match(await review.innerText(),/cancel the entire upload until all files are prepared or skipped.*temporary copies on Google Cloud/);
+  await review.getByText(/Estimated storage .* including playback MP3s/).waitFor();
+  await review.getByText('Review 3 folder playlists').click();
+  const folder=review.locator('[data-folder="Another/Set"]');
+  await folder.fill('../outside');
   await page.locator('[name=playlist]').fill('Friday');
   await page.locator('[name=tags]').fill('warm,late');
   await page.locator('.upload-check input').check();
+  await page.getByText('Start upload').click();
+  await page.getByText(/Use a relative folder path/).waitFor();
+  assert.deepEqual(actions,[]);
+  await folder.fill('Renamed/Warm set');
+  await page.locator('[data-action=close-dialog]').click();
+  await page.locator('#add-music').click();
+  assert.equal(await folder.inputValue(),'Renamed/Warm set');
+  assert.equal(await page.locator('[name=playlist]').inputValue(),'Friday');
+  assert(!await page.evaluate(()=>document.querySelector('dialog').scrollWidth>document.querySelector('dialog').clientWidth));
   await page.getByText('Start upload').click();
   await page.locator('[data-upload=skip]').waitFor();
   assert.equal(puts,2);
@@ -151,11 +167,23 @@ async function select(page,rows){
   await page.locator('[data-upload=skip]').click();
   await page.getByText(/0 of 1 ready/).waitFor();
   assert.equal(admissions.length,1);
-  assert.deepEqual(admissions[0].files.map(row=>row.path),rows.slice(0,2).map(row=>row[1]));
+  assert.deepEqual(admissions[0].files.map(row=>row.path),['Crate/Set','Renamed/Warm set']);
   assert.equal(admissions[0].files[0].playlist,'Friday');
   assert.deepEqual(admissions[0].files[0].tags,['warm','late']);
   assert.equal(actions.filter(a=>a==='accept').length,1);
+  pause(true);
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await page.getByText(/New uploads are paused/).waitFor();
+  assert.equal(await page.locator('[data-upload=files]').count(),0);
+  await page.locator('[data-action=close-dialog]').click();
+  assert.equal(await page.locator('#add-music').isVisible(),true);
+  await page.locator('#add-music').click();
+  await page.getByText(/0 of 1 ready/).waitFor();
+  pause(false);
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await page.locator('[data-upload=files]').waitFor();
   await select(page,[rows[2]]);
+  assert.equal(await page.locator('.upload-check input').isChecked(),false);
   await page.locator('.upload-check input').check();
   await page.getByText('Start upload').click();
   await page.locator('[data-upload=skip]').waitFor();
@@ -167,7 +195,7 @@ async function select(page,rows){
   await page.locator('#library-source').selectOption('personal');
   await page.getByText(/Analyzing · Playable now/).waitFor();
   const song=page.locator('.web-track-card');
-  await page.locator('#search').fill('Another/Set warm');
+  await page.locator('#search').fill('Renamed/Warm warm');
   assert.equal(await song.count(),1);
   await page.locator('#search').fill('other tag');
   assert.equal(await song.count(),0);

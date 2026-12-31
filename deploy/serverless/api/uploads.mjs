@@ -13,7 +13,10 @@ const replace=(Item,revision)=>revision==null?insert(Item):({Put:{Item,
 const controlKey='UPLOAD#CONTROL';
 const active=c=>c?.enabled===true&&c.dispatch===true&&Number.isSafeInteger(c.remainingMicros)&&
  c.remainingMicros<=30000000&&Number.isSafeInteger(c.heldMicros)&&c.heldMicros>=0&&c.remainingMicros>=c.heldMicros;
-const open=(c,now)=>active(c)&&c.expiry>now+2100&&c.remainingMicros>c.heldMicros;
+const attested=(c,now)=>active(c)&&c.trialOnly===true&&Number.isSafeInteger(c.verifiedAt)&&Number.isSafeInteger(c.expiry)&&Number.isSafeInteger(c.trialCreditsMicros)&&c.verifiedAt>now-86400&&c.verifiedAt<=now&&
+ c.trialCreditsMicros>=c.remainingMicros&&c.expiry>now+2760;
+const admitted=(c,owner)=>c?.audience==='trial'||c?.audience===owner;
+const open=(c,now,owner)=>attested(c,now)&&admitted(c,owner)&&c.remainingMicros-c.heldMicros>=730000;
 const paused='New uploads are paused. Your existing library is still available.';
 const size=value=>Buffer.byteLength(JSON.stringify(value));
 function clean(row){
@@ -26,6 +29,19 @@ function clean(row){
   typeof playlist==='string'&&playlist.length<=80&&Array.isArray(tags)&&tags.length<=32&&
   tags.every(v=>segment(v)&&v.length<=80),400,'Check file type, path, size, duration and playlist names.');
  return {sha256,name,path,bytes,seconds:Math.ceil(seconds),playlist,tags};
+}
+// Bound repeated abandoned multipart transfers through the final cleanup
+// interval. Five-minute bins survive draft changes but contain no filenames.
+function stageTransfer(d,now,bytes){
+ const slot=Math.floor(now/300);
+ const recent=(d.recentTransfers??[]).filter(bin=>bin.slot>=slot-18);
+ const latest=recent.at(-1);
+ const bin=latest?.slot===slot?latest:{slot,bytes:0,files:0};
+ bin.files++;bin.bytes+=bytes;
+ if(bin!==latest)recent.push(bin);
+ guard(recent.reduce((n,v)=>n+v.bytes,0)<=3*limits.bytes&&recent.reduce((n,v)=>n+v.files,0)<=3*limits.tracks,
+  429,'Too many recent file transfers. Resume this upload after temporary files have been cleaned up.');
+ d.recentTransfers=recent;
 }
 function charged(d,used){
  const sum={...used};
@@ -41,14 +57,14 @@ function charged(d,used){
 }
 const reserve=(d,used)=>{
  const seconds=charged(d,used).seconds-used.seconds;
- return seconds?Math.ceil(130000+seconds*96):0;
+ return seconds?Math.max(730000,Math.ceil(130000+seconds*96)):0;
 };
 function funding(c,delta,now){
- guard(active(c)&&c.expiry>now+2100&&c.heldMicros+delta<=c.remainingMicros,409,paused);
+ guard(attested(c,now)&&c.heldMicros+delta<=c.remainingMicros,409,paused);
  return {Update:{Key:item(controlKey),UpdateExpression:'ADD heldMicros :delta',
-  ConditionExpression:'#enabled = :yes AND #dispatch = :yes AND expiry > :deadline AND remainingMicros = :balance AND heldMicros = :held',
+  ConditionExpression:'#enabled = :yes AND #dispatch = :yes AND expiry > :deadline AND trialOnly = :yes AND verifiedAt = :attestation AND trialCreditsMicros = :credit AND audience = :audience AND remainingMicros = :balance AND heldMicros = :held',
   ExpressionAttributeNames:{'#enabled':'enabled','#dispatch':'dispatch'},
-  ExpressionAttributeValues:{':yes':true,':deadline':now+2100,':delta':delta,':balance':c.remainingMicros,':held':c.heldMicros}}};
+  ExpressionAttributeValues:{':yes':true,':deadline':now+2760,':attestation':c.verifiedAt,':credit':c.trialCreditsMicros,':audience':c.audience,':delta':delta,':balance':c.remainingMicros,':held':c.heldMicros}}};
 }
 const release=n=>({Update:{Key:item(controlKey),UpdateExpression:'ADD heldMicros :minus',
  ConditionExpression:'heldMicros >= :n',ExpressionAttributeValues:{':minus':-n,':n':n}}});
@@ -71,7 +87,7 @@ export function uploads({db,store,now,accept,preview}){
   const t=now(),account='LIBRARY#'+owner,draftKey='UPLOAD#'+owner;
   const [control,library,current]=await Promise.all([db.get(controlKey),db.get(account),db.get(draftKey)]);
   const used=library?.used??empty();
-  const enabled=!!store&&open(control,t);
+  const enabled=!!store&&open(control,t,owner);
   const d=current&&structuredClone(current);
   const running=d&&['draft','uploading'].includes(d.state);
   const keyFor=f=>stagingKey(owner,d.id,f.sha256);
@@ -95,7 +111,7 @@ export function uploads({db,store,now,accept,preview}){
     if(prep?.attempt!==f.attempt)return;
     if(prep.status==='ready'){
      f.result=prep.result;f.status='ready';changed=true;
-    }else if(prep.status==='failed'||prep.started+960<t){
+    }else if(prep.status==='failed'||(prep.prepUntil?prep.prepUntil+60:prep.started+3600+960)<t){
      f.status='failed';f.error='Could not prepare this file. Retry or skip it.';changed=true;
     }
    });
@@ -121,7 +137,11 @@ export function uploads({db,store,now,accept,preview}){
    const history=library?.imports??[];
    info.imports=await tasks(history.slice(-10),async rec=>{
     const job=await db.get('ANALYSIS#'+owner+'#'+rec.id);
-    return {...rec,...job?.progress,state:job?.state??rec.state};
+    const {id,uploadedAt,ready,total}=rec;
+    const progress=job?.progress??{};
+    const visible=['updatedAt','elapsedSeconds','firstTenSeconds','firstTenRange','remainingSeconds','remainingRange','delayReason','ready','total'];
+    return {id,uploadedAt,ready,total,state:job?.state??rec.state,
+     ...Object.fromEntries(visible.filter(k=>Object.hasOwn(progress,k)).map(k=>[k,progress[k]]))};
    });
    return info;
   }
@@ -136,7 +156,7 @@ export function uploads({db,store,now,accept,preview}){
    guard(enabled,409,paused);
    guard(!body.targetUploadId||library?.groups?.some(g=>g.uploadId===body.targetUploadId),400,'Select an existing import.');
    const next=item(draftKey,{owner,id,state:'draft',started:t,expires:t+86400,revision:(current?.revision??0)+1,
-    entries:{},files:[],targetUploadId:body.targetUploadId??null,reservedMicros:0});
+    recentTransfers:current?.recentTransfers??[],entries:{},files:[],targetUploadId:body.targetUploadId??null,reservedMicros:0});
    await commit([replace(next,current?.revision),insert({pk:'UPLOAD#PENDING',sk:owner+'#'+id,expires:next.expires})]);
    return {draft:draftView(next)};
   }
@@ -173,14 +193,15 @@ export function uploads({db,store,now,accept,preview}){
   }
   guard(d.state==='uploading',409,'Finish selecting files first.');
   if(action==='accept'){
-   guard(accept,409,'Upload acceptance is disabled.');
+   guard(accept&&admitted(control,owner),409,'Upload acceptance is disabled.');
    await sync();
    guard(Object.values(d.entries).every(f=>['duplicate','ready','skipped'].includes(f.status)),409,'Retry or skip unfinished files first.');
    guard(d.files.some(v=>d.entries[v.sha256].status!=='skipped'),409,'There are no files to import.');
    const reserved=reserve(d,used);
    const ops=await accept({owner,d,library,db,legacy,used:charged(d,used),reserved,now:t});
    const retained=ops[0].Put.Item;
-   const keep=retained.tracks.filter(row=>row.uploadId===id).flatMap(row=>[[row.sourceKey,row.versionId],[row.originalKey,row.originalVersionId]]);
+   const keep=retained.tracks.filter(row=>row.uploadId===id).flatMap(row=>[[row.sourceKey,row.versionId],[row.originalKey,row.originalVersionId],
+    ...(row.artwork?[[row.artwork.key,row.artwork.versionId]]:[])]);
    const ref=retained.imports.at(-1).manifest;
    keep.push([ref.key,ref.versionId]);
    d.state='accepted';
@@ -192,11 +213,12 @@ export function uploads({db,store,now,accept,preview}){
    f.status='skipped';
    return save();
   }
-  guard(active(control)&&control.expiry>t+2100,409,paused);
+  guard(attested(control,t)&&admitted(control,owner),409,paused);
   if(action==='part'){
    guard(f.status==='pending'&&Number.isInteger(body.part)&&body.part>=1&&body.part<=Math.ceil(f.bytes/partBytes)&&
     typeof body.checksum==='string'&&/^[A-Za-z0-9+/]{43}=$/.test(body.checksum),400,'Invalid upload part.');
    if(!f.transfer){
+    stageTransfer(d,t,f.bytes);
     f.transfer=await store.start(keyFor(f));
     try{await save();}catch(e){await store.abort(keyFor(f),f.transfer);throw e;}
    }

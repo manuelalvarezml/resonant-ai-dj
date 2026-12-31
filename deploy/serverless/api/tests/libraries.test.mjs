@@ -250,3 +250,80 @@ test('a listener with uploads never receives owner grants, identifiers or histor
  put('JOB#'+legacy,{owner:listener,id:legacy,status:'succeeded',releaseId:own.releaseId,ttl:stamp+300});
  assert.equal((await call(listener,'personal','/api/jobs/'+legacy)).statusCode,404);
 });
+
+test('duplicate-only owner imports keep their original identities and can project a new folder',async()=>{
+ const {call,put}=fixture({readManifest:async()=>({owner,uploadId:'first',organization:{
+  folders:[{id:'existing',name:'Archived',parentId:null}],tagsByTrack:{}}})});
+ put('LIBRARY#'+owner,{owner,tracks:[],revision:1,folderUploadId:'first',folderRef:{key:'fixture'}});
+ const descriptor=body(await call(owner,null,'/api/session')).libraries[1];
+ assert.equal(descriptor.releaseId,own.releaseId);
+ assert.equal(descriptor.readyCount,own.tracks.length);
+ const data=body(await call(owner,'personal','/api/personal'));
+ assert.equal(data.folders[0].name,'Archived');
+ assert.equal((await call(listener,'personal','/api/personal')).statusCode,403);
+});
+test('catalog-only releases do not install upload writes or profile guards',async()=>{
+ const {call}=fixture();
+ assert.equal(body(await call(listener,'default','/api/uploads')).enabled,false);
+ assert.equal((await call(owner,'personal','/api/uploads',{action:'begin',id:randomUUID()})).statusCode,409);
+});
+test('the personal UUID alone cannot expose legacy library or upload state after a role change',async()=>{
+ const {call,get,put}=fixture({});
+ get('USER#'+owner).role='listener';
+ put('LIBRARY#'+owner,{owner,tracks:[{id:'private'}]});
+ assert.deepEqual(body(await call(owner,null,'/api/session')).libraries.map(c=>c.id),['default']);
+ assert.equal((await call(owner,'default','/api/uploads')).statusCode,403);
+ assert.equal((await call(owner,'personal','/api/profile')).statusCode,403);
+});
+test('only an authorized account can fetch its verified embedded JPEG',async()=>{
+ const uploadId=randomUUID(),id=sha('artwork-track'),requests=[];
+ const {call,put}=fixture({artwork:async ref=>{requests.push(ref);return 'fixture';}});
+ const track={uploadId,id,playableSha256:id,sha256:id,status:'analyzing',versionId:'v1',
+  metadata:{title:'Song'},sourceKey:'accepted/'+listener+'/'+uploadId+'/'+id+'.mp3',
+  artwork:{key:'accepted/'+listener+'/'+uploadId+'/artwork/'+id+'.jpg',versionId:'v2',sha256:sha('image'),bytes:30}};
+ put('LIBRARY#'+listener,{owner:listener,revision:1,tracks:[track]});
+ const route='/api/personal/cover-'+id+'.json';
+ assert.equal((await call(owner,'personal',route)).statusCode,403);
+ assert.equal((await call(listener,'default',route)).statusCode,403);
+ assert.equal(body(await call(listener,'personal',route)).jpeg,'fixture');
+ assert.equal(requests.length,1);
+ track.artwork.key='another-account';
+ assert.equal((await call(listener,'personal',route)).statusCode,403);
+ assert.equal(requests.length,1);
+});
+test('99 new tracks are immediately playable and only the first seven published tracks enter engine scopes',async()=>{
+ const uploadId=randomUUID(),signed=[];
+ const {call,put,get,events}=fixture({origin:'https://uploads.test',play:async row=>{signed.push(row.id);return 'signed';},
+  features:async row=>({sha256:row.id,policy:'maest-top6-v1',status:'complete'})});
+ const tracks=Array.from({length:99},(_,i)=>{
+  const id=sha('upload'+i);
+  return {id,playableSha256:id,sha256:id,uploadId,sourceKey:'accepted/'+listener+'/'+uploadId+'/'+id+'.mp3',
+   versionId:'v1',metadata:{title:'Song '+i},status:'analyzing',seconds:180,uploadedAt:'2026-12-30T00:00:00Z'};
+ });
+ put('LIBRARY#'+listener,{owner:listener,revision:1,tracks});
+ const manifest=body(await call(listener,'personal','/api/personal'));
+ assert.equal(manifest.pages.length,4);
+ for(const url of manifest.pages){
+  const page=body(await call(listener,'personal',url));
+  for(const row of page.tracks){
+   assert.equal(row.status,'analyzing');
+   assert.equal((await call(listener,'personal','/api/personal/media/'+row.id)).statusCode,200);
+  }
+ }
+ assert.deepEqual(signed,tracks.map(row=>row.id));
+ assert.equal(events.length,0);
+ const record=get('LIBRARY#'+listener),releaseId=sha('seven');
+ record.revision++;record.engineReleaseId=releaseId;
+ for(const row of record.tracks.slice(0,7)){
+  Object.assign(row,{status:'ready',featuresKey:'catalogs/'+releaseId+'/display/'+row.id+'.json',featuresSha256:sha('projection')});
+ }
+ assert.equal(body(await call(listener,null,'/api/session')).libraries[1].readyCount,7);
+ for(const n of [8,7]){
+  const scope=tracks.slice(0,n),expected=n===7?202:400;
+  assert.equal((await call(listener,'personal','/api/playlist',{releaseId,prompt:'warm house',idempotencyKey:randomUUID(),
+   tracks:scope.map(({id,sha256})=>({id,sha256}))})).statusCode,expected);
+  assert.equal((await call(listener,'personal','/api/mixes',{releaseId,idempotencyKey:randomUUID(),title:'Seven',
+   trackIds:scope.map(row=>row.id)})).statusCode,expected);
+ }
+ assert.equal(events.length,2);
+});

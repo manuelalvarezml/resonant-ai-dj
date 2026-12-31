@@ -18,5 +18,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --prefix deploy/serverless/api --ignore-scripts --no-audit
-      - run: node --test deploy/serverless/api/tests/*.mjs packages/web-player/tests/{player,mix-service,playlist*}.mjs
+      - run: node --test deploy/serverless/api/tests/*.mjs packages/web-player/tests/{player.test,mix-service.test,artwork.test,playlist*,hosted-libraries.test,personal-library.test,uploads.test}.mjs
       - run: python3 -m unittest discover -s ops
+      - run: python3 -B -m unittest discover -s deploy/uploads
+      - run: python3 -B -m unittest discover -s deploy/analysis/tests

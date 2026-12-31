@@ -1,0 +1,16 @@
+# Build from the repository root. Keep local audio, model caches, artifacts,
+# credentials and unrelated projects out of the builder's context.
+**
+!deploy/analysis/*.py
+!deploy/analysis/estimators.json
+!deploy/analysis/playlist.lock
+!deploy/analysis/sections.lock
+!deploy/first-release/requirements-build.lock
+!deploy/first-release/requirements-cpu.lock
+!deploy/serverless/requirements-aws.lock
+!packages/prompt-to-playlist/README.md
+!packages/prompt-to-playlist/pyproject.toml
+!packages/prompt-to-playlist/src/prompt_to_playlist/**/*.py
+!packages/prompt-to-playlist/src/prompt_to_playlist/**/*.json
+!packages/prompt-to-playlist/src/prompt_to_playlist/_music2emo/LICENSE*
+!packages/prompt-to-playlist/src/prompt_to_playlist/_music2emo/NOTICE.md

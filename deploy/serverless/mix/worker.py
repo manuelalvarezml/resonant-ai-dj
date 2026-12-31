@@ -234,7 +234,7 @@ def handler(event, context):
             # Content-addressed keys are immutable by release policy; pin the S3
             # version from HEAD, then hash bytes against the frozen analysis.
             version = t.get("version_id") if binding == "uploaded" else None
-            source_bucket = os.environ["RESONANT_UPLOAD_BUCKET"] if version else bucket
+            source_bucket = (policy.upload_bucket or os.environ["RESONANT_UPLOAD_BUCKET"]) if version else bucket
             head = s3.head_object(Bucket=source_bucket, Key=t["object_key"],
                                   **({"VersionId": version} if version else {}))
             if version and head.get("VersionId") != version:

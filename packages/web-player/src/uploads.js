@@ -1,5 +1,5 @@
 import {escapeHTML as esc} from './model.js';
-import {extensions,bytesLabel,describeFile,etaLabel,readyToAccept,sourceHash,totals,transferProgress,uniqueFiles} from './upload-model.js';
+import {extensions,bytesLabel,describeFile,etaLabel,folderDestination,readyToAccept,sourceHash,totals,transferProgress,uniqueFiles} from './upload-model.js';
 import {UploadService} from './upload-service.js';
 
 const terminal=new Set(['complete','ready','failed','cancelled','paused','blocked','review']);
@@ -28,6 +28,9 @@ function estimate(range,seconds,age){
 }
 
 function forecast(row,now){
+ if(row.delayReason==='paused')return 'Analysis is paused. Completed results are saved.';
+ if(row.delayReason==='offline')return 'Analysis is temporarily offline. Completed results are saved.';
+ if(row.delayReason==='retry')return 'Retrying an analysis step. Estimates will return after it succeeds.';
  const age=now-row.updatedAt;
  if(!Number.isFinite(row.updatedAt)||age>180||age< -60)return 'Updating estimate…';
  const since=Math.max(0,age);
@@ -49,6 +52,14 @@ export function importSummary(row,now=Date.now()/1000){
  ${detail?`<span>${detail}</span>`:''}<small>Uploaded ${esc(date(row.uploadedAt)??'recently')}</small></li>`;
 }
 
+// A second device may have won the race. Only the persisted state can
+// tell us which operation completed, including after a lost HTTP reply.
+export function closureMessage(action,id,draft){
+ if(draft?.id!==id||!['accepted','cancelled'].includes(draft.state))throw Error('Could not confirm the collection. Check progress before trying again.');
+ if(draft.state==='cancelled')return action==='cancel'?'Upload cancelled.':'Upload cancelled on another device. Analysis will not start.';
+ return action==='accept'?'Upload complete. Follow analysis progress in Uploads.':'This collection was already accepted. Follow its progress in Uploads.';
+}
+
 function quota({limits,used}){
  if(!limits||!used)return '';
  return `<p class="upload-quota">Remaining · ${Math.max(0,limits.tracks-used.tracks)} tracks · ${Math.max(0,Math.floor((limits.seconds-used.seconds)/60))} min · ${bytesLabel(Math.max(0,limits.bytes-used.bytes))}</p>`;
@@ -59,18 +70,40 @@ function choices(groups){
   ${groups.map(g=>`<option value="${esc(g.uploadId)}">Add to ${esc(g.name)} · ${esc(date(g.uploadedAt)??'')}</option>`).join('')}
   </select></label><small>Adding to an earlier import keeps existing tracks and your edits.</small>`;
 }
-function form(selection,groups){
+function folderPreview(files){
+ const folders=new Map();
+ for(const file of files){
+  if(!file.path)continue;
+  if(!folders.has(file.path))folders.set(file.path,new Set());
+  folders.get(file.path).add(file.sha256);
+ }
+ const entries=[...folders].sort(([a],[b])=>a.localeCompare(b));
+ if(!entries.length)return '';
+ return `<details><summary>Review ${entries.length} folder ${entries.length===1?'playlist':'playlists'}</summary>
+  <p>Each path becomes a playlist and a tag. Use / to nest folders. Matching paths merge. Clear a path to skip its playlist and tag.</p>
+  <ul class="upload-files">${entries.map(([path,hashes])=>`<li>
+   <label>${esc(path)} · ${hashes.size} ${plural(hashes.size)}
+    <input class="text-input" maxlength="1024" data-folder="${esc(path)}" value="${esc(path)}" autocomplete="off">
+   </label></li>`).join('')}</ul>
+ </details>`;
+}
+function form(selection,{groups,used,limits}){
  const {files}=selection;
  if(!files.length)return picker(false)+'<p class="muted">MP3, M4A, WAV, FLAC or AIFF · up to 1 GiB per file</p>';
- const count=totals(files),folders=new Set(files.map(f=>f.path).filter(Boolean));
+ const count=totals(files),preview=folderPreview(files);
+ const over=limits&&used&&(count.tracks>limits.tracks-used.tracks||
+  count.seconds>limits.seconds-used.seconds||count.storageBytes>limits.bytes-used.bytes);
  return `<form id="upload-review">
-  <h3>${count.tracks} ${plural(count.tracks)} · ${Math.ceil(count.seconds/60)} min · ${bytesLabel(count.bytes)}</h3>
+  <h3>${count.tracks} ${plural(count.tracks)} · ${Math.ceil(count.seconds/60)} min</h3>
+  <p>${bytesLabel(count.bytes)} to upload · Estimated storage ${bytesLabel(count.storageBytes)} including playback MP3s.</p>
+  ${over?'<p role="status">This selection may exceed your remaining allowance. Existing tracks won’t count against it again.</p>':''}
   ${files.some(f=>f.provisional)?'<p>Duration is provisional. Files this browser cannot read count as four minutes each until verification.</p>':''}
-  ${folders.size?`<p>${folders.size} ${folders.size===1?'folder':'folders'} · Each folder becomes a playlist. Nested folders keep their paths as tags.</p>${choices(groups)}`:''}
+  ${preview}${preview?choices(groups):''}
   ${files.length>count.tracks?'<p>Repeated files keep their folder memberships and transfer once.</p>':''}
   <details><summary>Review files</summary><ul class="upload-files">${files.map(f=>`<li>${esc([f.path,f.name].filter(Boolean).join('/'))}</li>`).join('')}</ul></details>
   <label>Extra playlist for this collection <span>(optional)</span><input name="playlist" class="text-input" maxlength="80" placeholder="Friday night"></label>
   <label>Tags <span>(optional)</span><input name="tags" class="text-input" maxlength="300" placeholder="warm-up, house"></label>
+  <p class="muted">Resonant stores your originals and playback MP3s privately on AWS. You can cancel the entire upload until all files are prepared or skipped. Resonant then accepts the collection automatically and uses temporary copies on Google Cloud to analyze new tracks.</p>
   <label class="upload-check"><input type="checkbox" required> I have permission to upload and privately process this music.</label>
   <div class="upload-actions"><button class="button primary" type="submit">Start upload</button>${button('reset','Clear selection')}</div>
  </form>`;
@@ -104,11 +137,12 @@ export function mountUploads({cloud,trigger,openDialog,notice,onCatalogChange}){
  const api=new UploadService(cloud);
  const sources=new Map(),completed=new Map();
  let status={},selection={files:[],warnings:[]},failures=new Set();
- let previousImports='',retryCatalog=false;
+ let previousImports='',retryCatalog=false,confirmation='';
  async function publication(){
   const fingerprint=JSON.stringify((status.imports??[]).map(r=>[r.id,r.ready,r.state]));
-  if(!onCatalogChange||(!retryCatalog&&fingerprint===previousImports))return;
-  if(!previousImports&&fingerprint==='[]'){previousImports=fingerprint;return;}
+  if(!onCatalogChange){retryCatalog=false;return;}
+  if(!retryCatalog&&fingerprint===previousImports)return;
+  if(!previousImports&&fingerprint==='[]'){previousImports=fingerprint;retryCatalog=false;return;}
   try{await onCatalogChange();previousImports=fingerprint;retryCatalog=false;}
   catch{retryCatalog=true;}
  }
@@ -123,8 +157,8 @@ export function mountUploads({cloud,trigger,openDialog,notice,onCatalogChange}){
  };
  function render(){
   const draft=current();
-  trigger.hidden=!status.enabled&&!draft&&!activity;
-  trigger.querySelector('span').textContent=activity||draft||pendingImports()?'Uploads':'Add music';
+  trigger.hidden=!status.enabled&&!draft&&!activity&&!status.imports?.length;
+  trigger.querySelector('span').textContent=activity||draft||pendingImports()||!status.enabled?'Uploads':'Add music';
   const active=status.imports?.find(activeImport);
   const label=trigger.querySelector('span').textContent;
   trigger.title=active?label+' · '+active.ready+' of '+active.total+' ready · '+forecast(active,Date.now()/1000):label;
@@ -141,15 +175,21 @@ export function mountUploads({cloud,trigger,openDialog,notice,onCatalogChange}){
   const scroll=root.querySelector('.upload-files')?.scrollTop;
   const missing=draft?.files.some(row=>row.status==='pending'&&!sources.has(row.sha256));
   root.innerHTML=`<p>Music goes to your private Personal library. Analysis starts once every file is prepared or skipped.</p>
+   ${status.enabled?'':'<p role="status">New uploads are paused. Your existing library is still available.</p>'}
    ${quota(status)}<p class="error-text" role="alert" data-error>${esc(error)}</p>
-   ${activity?`<p role="status">${esc(activity)}</p>`:''}
+   ${activity||confirmation?`<p role="status">${esc(activity||confirmation)}</p>`:''}
    ${selection.warnings.length?`<details><summary>${selection.warnings.length} files excluded</summary><ul class="upload-files">${selection.warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></details>`:''}
    ${draft?draftPanel(draft,completed,failures,eta,Boolean(error)):''}
    ${!activity&&draft?.state==='uploading'&&missing?'<p>Reselect the original files or folder. Verified parts will be reused.</p>'+picker(true):''}
    ${!activity&&draft?.state==='draft'?button('resume','Resume import'):''}
-   ${activity==='Cancelling upload…'||activity==='Starting analysis…'?'':activity||draft?button('cancel',draftId||draft?'Cancel upload':'Cancel selection'):status.enabled?form(selection,status.groups):''}
+   ${activity==='Cancelling upload…'||activity==='Starting analysis…'?'':activity||draft?button('cancel',draftId||draft?'Cancel upload':'Cancel selection'):status.enabled?form(selection,status):''}
    ${!activity&&draft&&error?button('refresh','Check progress'):''}
    ${imports.length?`<h3>Recent imports</h3>${active?'<p class="muted">Play uploaded tracks in Personal now. PlaylistIQ and DJMix use ready tracks. Estimates change as analysis progresses.</p>':''}<ul class="upload-history" aria-live="polite">${imports.map(row=>importSummary(row)).join('')}</ul>`:''}`;
+  // Keep unsent edits only for this in-memory selection while the user
+  // closes the panel to browse. A new selection gets a fresh consent box.
+  const review=root.querySelector('#upload-review');
+  if(review&&selection.review)review.replaceWith(selection.review);
+  else if(review)selection.review=review;
   const list=root.querySelector('.upload-files');
   if(list&&scroll)list.scrollTop=scroll;
   if(root.querySelector('#upload-folder')&&!('webkitdirectory' in root.querySelector('#upload-folder')))root.querySelector('[data-upload=folder]').hidden=true;
@@ -184,7 +224,7 @@ export function mountUploads({cloud,trigger,openDialog,notice,onCatalogChange}){
   clearTimeout(timer);
   ++revision;
   const controller=task=new AbortController();
-  error='';activity=label;render();
+  error='';confirmation='';activity=label;render();
   try{await operation(controller.signal);}
   catch(err){
    if(task===controller&&!controller.signal.aborted){
@@ -204,16 +244,21 @@ export function mountUploads({cloud,trigger,openDialog,notice,onCatalogChange}){
    }
   }
  }
- async function accept(signal){
-  const id=current().id;
-  activity='Starting analysis…';render();
-  await api.send('accept',id,{},signal);
+ async function settle(action,id,signal){
+  const {draft}=await api.send(action,id,{},signal);
   signal.throwIfAborted();
+  const message=closureMessage(action,id,draft);
   status.draft=null;
   forget(id);reset();
-  notice('Upload complete. Follow analysis progress in Uploads.');
+  if(root?.isConnected&&root.closest('dialog').open)confirmation=message;else notice(message);
+  // A connectivity failure after settlement must retry status only.
+  retryCatalog=true;
   status=await api.get(signal);
   await publication();
+ }
+ async function accept(signal){
+  activity='Starting analysis…';render();
+  await settle('accept',current().id,signal);
  }
  async function reconcile(signal){
   const next=await api.get(signal);
@@ -286,12 +331,10 @@ export function mountUploads({cloud,trigger,openDialog,notice,onCatalogChange}){
   const id=draftId||current()?.id;
   ++revision;task?.abort();task=null;
   if(!id){reset();activity='';render();schedule();return;}
-  await run('Cancelling upload…',async signal=>{
-   await api.send('cancel',id,{},signal);
-   forget(id);reset();status.draft=null;status=await api.get(signal);
-  });
+  await run('Cancelling upload…',signal=>settle('cancel',id,signal));
  }
  function show(){
+  confirmation='';
   openDialog('Add music','<section id="upload-panel"></section>');
   root=document.querySelector('#upload-panel');
   render();
@@ -304,7 +347,15 @@ export function mountUploads({cloud,trigger,openDialog,notice,onCatalogChange}){
    event.preventDefault();
    const data=new FormData(event.target),playlist=data.get('playlist').trim();
    const tags=[...new Set(data.get('tags').split(',').map(t=>t.trim()).filter(Boolean))];
-   const files=selection.files.map(({provisional,...file})=>({...file,...(playlist?{playlist}:{}),...(tags.length?{tags}:{})}));
+   const paths=new Map();
+   for(const input of event.target.querySelectorAll('[data-folder]')){
+    try{paths.set(input.dataset.folder,folderDestination(input.value));}
+    catch(err){
+     input.closest('details').open=true;
+     error=err.message;render();input.focus();return;
+    }
+   }
+   const files=selection.files.map(({provisional,...file})=>({...file,path:paths.get(file.path)??file.path,...(playlist?{playlist}:{}),...(tags.length?{tags}:{})}));
    if(tags.length>32||tags.some(tag=>tag.length>80||/[\\/\u0000-\u001f\u007f]/.test(tag)||tag==='.'||tag==='..')){
     error='Use up to 32 tags of up to 80 characters, without slashes.';render();return;
    }

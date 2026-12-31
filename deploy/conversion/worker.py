@@ -3,6 +3,7 @@ import base64
 from contextlib import closing
 from decimal import Decimal
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,8 @@ from uuid import UUID
 
 MAX_BYTES = 1024**3
 MAX_SECONDS = 400 * 60
+MAX_COVER_BYTES = 64 * 1024
+MAX_PIXELS = 4096 * 4096
 FORMATS = {".mp3": "mp3", ".m4a": "mov", ".wav": "wav", ".flac": "flac",
            ".aif": "aiff", ".aiff": "aiff"}
 BAD_AUDIO = "This audio could not be decoded. Retry with a playable audio file."
@@ -48,10 +51,12 @@ def validate(event):
         raise ValueError("Invalid preparation filename")
 
 
-def run_tool(command, context, work):
+def run_tool(command, context, work, *, max_seconds=None):
     # Only the two media tools inherit this minimal environment. In particular,
     # neither gets cloud credentials, network protocols or arbitrary input URLs.
     seconds = context.get_remaining_time_in_millis() / 1000 - 40
+    if max_seconds:
+        seconds = min(seconds, max_seconds)
     if seconds <= 0:
         raise Rejected("Audio preparation timed out. Retry this file.")
     with tempfile.TemporaryFile(dir=work) as output:
@@ -73,7 +78,7 @@ def run_tool(command, context, work):
 def input_args(path, fmt):
     # Force the declared local demuxer, never auto-open a playlist or side file.
     return ["-hide_banner", "-v", "error", "-max_alloc", "67108864",
-            "-protocol_whitelist", "file", "-f", fmt, "-i", str(path)]
+            "-max_pixels", str(MAX_PIXELS), "-protocol_whitelist", "file", "-f", fmt, "-i", str(path)]
 
 
 def metadata(path, fmt, name, context):
@@ -137,7 +142,13 @@ def prepare(path, name, context):
         raise Rejected("Choose an MP3, M4A, WAV, FLAC or AIFF file.")
     tags = metadata(path, fmt, name, context)
     playable = path
+    encoder = "unchanged"
     if fmt != "mp3":
+        banner = run_tool(["ffmpeg", "-version"], context, path.parent, max_seconds=5)
+        version = re.match(rb"ffmpeg version ([a-zA-Z0-9_.+~-]{1,64})\s", banner)
+        if not version:
+            raise Rejected(FAILED)
+        encoder = f"ffmpeg/{version[1].decode('ascii')} libmp3lame V2 44100Hz stereo ID3v2.3"
         playable = path.parent / "audio.mp3"
         decode(path, fmt, context, playable, tags)
     size = playable.stat().st_size
@@ -146,7 +157,58 @@ def prepare(path, name, context):
     seconds = decode(playable, "mp3", context)
     with playable.open("rb") as audio:
         checksum = hashlib.file_digest(audio, "sha256").hexdigest()
-    return playable, {**tags, "seconds": seconds, "bytes": size, "sha256": checksum}
+    return playable, {**tags, "seconds": seconds, "bytes": size, "sha256": checksum, "encoder": encoder}
+
+
+def thumbnail(path, fmt, context):
+    # Require an attached picture. A music video, a URL tag or a generic
+    # video stream is never a source of artwork.
+    raw = run_tool(["ffprobe", "-select_streams", "v", "-show_entries",
+                    "stream=index,codec_name,width,height:stream_disposition=attached_pic",
+                    "-of", "json", *input_args(path, fmt)], context, path.parent, max_seconds=4)
+    for stream in json.loads(raw).get("streams", []):
+        if (stream.get("codec_name") not in ("mjpeg", "png")
+                or stream.get("disposition", {}).get("attached_pic") != 1):
+            continue
+        width, height, index = (int(stream.get(key, 0)) for key in ("width", "height", "index"))
+        if not (2 <= width <= 4096 and 2 <= height <= 4096 and 0 <= index < 128):
+            continue
+        for size, quality in ((320, 5), (224, 9)):
+            edge = min(max(width, height), size)
+            scale = f"scale={edge}:{edge}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1"
+            image = run_tool(["ffmpeg", "-nostdin", "-xerror", "-threads", "1", "-filter_threads", "1",
+                              *input_args(path, fmt), "-map", f"0:{index}", "-an", "-sn", "-dn",
+                              "-map_metadata", "-1", "-map_chapters", "-1", "-frames:v", "1",
+                              "-vf", scale, "-threads", "1", "-c:v", "mjpeg", "-q:v", str(quality),
+                              "-pix_fmt", "yuvj420p", "-flags:v", "+bitexact", "-f", "image2pipe", "pipe:1"],
+                             context, path.parent, max_seconds=4)
+            if len(image) <= MAX_COVER_BYTES and image.startswith(b"\xff\xd8\xff") and image.endswith(b"\xff\xd9"):
+                return image
+        break
+    return None
+
+
+def artwork(s3, bucket, key, path, name, context, created):
+    # Leave ample time for the mandatory attempt-fenced result write.
+    if context.get_remaining_time_in_millis() < 110000:
+        return None
+    image = thumbnail(path, FORMATS[Path(name).suffix.casefold()], context)
+    if not image:
+        return None
+    digest = hashlib.sha256(image).digest()
+    check = base64.b64encode(digest).decode()
+    reply = s3.put_object(Bucket=bucket, Key=key, Body=BytesIO(image), ContentLength=len(image),
+                          ContentType="image/jpeg", ChecksumSHA256=check,
+                          ServerSideEncryption="AES256", CacheControl="private,no-store")
+    version = reply.get("VersionId")
+    if not version or version == "null":
+        return None
+    handle = dict(Bucket=bucket, Key=key, VersionId=version)
+    if reply.get("ChecksumSHA256") != check:
+        s3.delete_object(**handle)
+        return None
+    created.append(handle)
+    return dict(key=key, versionId=version, sha256=digest.hex(), bytes=len(image))
 
 
 def download(s3, bucket, event, key, path):
@@ -245,6 +307,15 @@ def execute(event, context, *, table, s3, bucket):
                                                  original_key, digest, "application/octet-stream", created)
             result.update(sourceKey=mp3_key, versionId=mp3_version,
                           originalKey=original_key, originalVersionId=original_version)
+            try:
+                cover = artwork(s3, bucket, accepted + "artwork/" + result["sha256"] + ".jpg",
+                                original, event["name"], context, created)
+                if cover:
+                    result["artwork"] = cover
+            except Exception:
+                # Optional cover failure must not block verified audio. The
+                # collection sweeper discards any unacknowledged versions.
+                pass
         status, field, payload = "ready", "result", result
     except Exception as error:
         # FFmpeg errors and provider messages may include private file details.

@@ -8,9 +8,10 @@ const requireAccess=ok=>{if(!ok)throw Object.assign(Error('Personal library unav
 const check=ok=>{if(!ok)throw Error('Invalid private catalog');};
 
 export function personalCatalog(user,record,config,access){
- if(!access.libraryAccess||!record||!record.tracks?.length)return null;
- requireAccess(record.owner===user.id&&record.pk==='LIBRARY#'+user.id&&record.tracks.length<=100);
  const legacy=user.id===config.personalUserId&&user.role==='owner';
+ if(user.id===config.personalUserId&&!legacy)return null;
+ if(!access.libraryAccess||!record||!record.tracks?.length&&!(legacy&&record.folderRef))return null;
+ requireAccess(record.owner===user.id&&record.pk==='LIBRARY#'+user.id&&record.tracks.length<=100);
  const previous=legacy?config.tracks:[];
  const originals=new Map(previous.map(t=>[t.id,t.sha256]));
  const members=[...previous],ids=new Set(originals.keys());
@@ -40,6 +41,13 @@ export async function personalView(path,owner,personal,store){
  requireAccess(personal?.record?.owner===owner&&store);
  const {record,descriptor,legacy,originals}=personal;
  const {releaseId,revision,trackCount}=descriptor;
+ const cover=path.match(/^\/api\/personal\/cover-([a-f0-9]{64})\.json$/);
+ if(cover){
+  const row=record.tracks.find(t=>t.id===cover[1]);
+  requireAccess(row?.artwork?.key==='accepted/'+owner+'/'+row?.uploadId+'/artwork/'+cover[1]+'.jpg'&&
+   hash.test(row.artwork.sha256)&&row.artwork.versionId&&row.artwork.versionId!=='null');
+  return {sha256:row.artwork.sha256,jpeg:await store.artwork(row.artwork)};
+ }
  const match=path.match(/^\/api\/personal\/media\/([a-f0-9]{64})$/);
  if(match){
   const track=record.tracks.find(row=>row.id===match[1]);
@@ -70,7 +78,7 @@ export async function personalView(path,owner,personal,store){
    if(ready)check(features.sha256===row.id&&features.policy==='maest-top6-v1'&&features.status==='complete');
    return {id:row.id,sourceVersion:row.id,fileHash:row.id,title:row.metadata.title,
     artist:row.metadata.artist,album:row.metadata.album,duration:row.seconds,color:(start+i)%6,
-    status:ready?'ready':'analyzing',features,kind:'cloud',evidence:[],uploadedAt:row.uploadedAt,
+    status:ready?'ready':'analyzing',features,kind:'cloud',evidence:[],...(row.artwork?{coverSha256:row.artwork.sha256}:{}),uploadedAt:row.uploadedAt,
     addedAt:Date.parse(row.uploadedAt),tags:org?.tagsByTrack[row.id]??[]};
   }));
  }
