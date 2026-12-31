@@ -1,0 +1,81 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Private Resonant upload preparation, one verified file per invocation",
+  "Parameters": {
+    "StateTable": {"Type":"String","AllowedPattern":"[a-zA-Z0-9._-]{3,255}"},
+    "UploadBucket": {"Type":"String","AllowedPattern":"[a-z0-9.-]{3,63}"},
+    "CodeBucket": {"Type":"String","AllowedPattern":"[a-z0-9.-]{3,63}"},
+    "CodeKey": {"Type":"String","MinLength":1},
+    "CodeVersion": {"Type":"String","MinLength":1},
+    "CodeSha256": {"Type":"String","AllowedPattern":"[A-Za-z0-9+/]{43}="},
+    "FFmpegLayer": {"Type":"String","AllowedPattern":"arn:aws:lambda:[a-z0-9-]+:[0-9]{12}:layer:[a-zA-Z0-9_-]+:[0-9]+"},
+    "ReservedConcurrency": {"Type":"Number","Default":1,"AllowedValues":[0,1,2,3,4]}
+  },
+  "Resources": {
+    "Logs": {
+      "Type":"AWS::Logs::LogGroup",
+      "Properties":{"LogGroupName":{"Fn::Sub":"/aws/lambda/${AWS::StackName}-prepare"},"RetentionInDays":7}
+    },
+    "Role": {
+      "Type":"AWS::IAM::Role",
+      "Properties":{
+        "AssumeRolePolicyDocument":{"Version":"2012-10-17","Statement":[
+          {"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}
+        ]},
+        "Policies":[{"PolicyName":"prepare-only","PolicyDocument":{"Version":"2012-10-17","Statement":[
+          {
+            "Effect":"Allow","Action":["logs:CreateLogStream","logs:PutLogEvents"],
+            "Resource":{"Fn::GetAtt":["Logs","Arn"]}
+          },
+          {
+            "Effect":"Allow","Action":["dynamodb:UpdateItem","dynamodb:GetItem"],
+            "Resource":{"Fn::Sub":"arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${StateTable}"},
+            "Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":["PREP#*"]}}
+          },
+          {
+            "Effect":"Allow","Action":"s3:GetObjectVersion",
+            "Resource":[
+              {"Fn::Sub":"arn:${AWS::Partition}:s3:::${UploadBucket}/staging/*/*/*/source"},
+              {"Fn::Sub":"arn:${AWS::Partition}:s3:::${UploadBucket}/staging/*/*/*/audio.mp3"}
+            ]
+          },
+          {
+            "Effect":"Allow","Action":["s3:PutObject","s3:DeleteObjectVersion"],
+            "Resource":[
+              {"Fn::Sub":"arn:${AWS::Partition}:s3:::${UploadBucket}/staging/*/*/*/audio.mp3"},
+              {"Fn::Sub":"arn:${AWS::Partition}:s3:::${UploadBucket}/accepted/*/*/*.mp3"},
+              {"Fn::Sub":"arn:${AWS::Partition}:s3:::${UploadBucket}/accepted/*/*/originals/*"}
+            ]
+          }
+        ]}}]
+      }
+    },
+    "Prepare": {
+      "Type":"AWS::Lambda::Function",
+      "Properties":{
+        "FunctionName":{"Fn::Sub":"${AWS::StackName}-prepare"},
+        "Role":{"Fn::GetAtt":["Role","Arn"]},
+        "Runtime":"python3.12","Architectures":["x86_64"],"Handler":"worker.handler",
+        "MemorySize":3072,"Timeout":900,"EphemeralStorage":{"Size":3072},
+        "ReservedConcurrentExecutions":{"Ref":"ReservedConcurrency"},
+        "Layers":[{"Ref":"FFmpegLayer"}],
+        "Environment":{"Variables":{"UPLOAD_BUCKET":{"Ref":"UploadBucket"},"STATE_TABLE":{"Ref":"StateTable"}}},
+        "Code":{"S3Bucket":{"Ref":"CodeBucket"},"S3Key":{"Ref":"CodeKey"},"S3ObjectVersion":{"Ref":"CodeVersion"}}
+      }
+    },
+    "Version":{
+      "Type":"AWS::Lambda::Version","DeletionPolicy":"Retain","UpdateReplacePolicy":"Retain",
+      "Properties":{"FunctionName":{"Ref":"Prepare"},"CodeSha256":{"Ref":"CodeSha256"},
+        "Description":{"Fn::Sub":"${CodeSha256} ${FFmpegLayer}"}}
+    },
+    "Live":{
+      "Type":"AWS::Lambda::Alias",
+      "Properties":{"Name":"live","FunctionName":{"Ref":"Prepare"},"FunctionVersion":{"Fn::GetAtt":["Version","Version"]}}
+    },
+    "AsyncPolicy":{
+      "Type":"AWS::Lambda::EventInvokeConfig","DependsOn":"Live",
+      "Properties":{"FunctionName":{"Ref":"Prepare"},"Qualifier":"live","MaximumRetryAttempts":0,"MaximumEventAgeInSeconds":3600}
+    }
+  },
+  "Outputs":{"PrepareAlias":{"Value":{"Ref":"Live"}}}
+}
