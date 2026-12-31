@@ -1,0 +1,59 @@
+// The client receives only a short-lived grant for one checksummed part.
+// The bucket and every key are derived from server-side records.
+import {
+ AbortMultipartUploadCommand, CompleteMultipartUploadCommand,
+ CreateMultipartUploadCommand, HeadObjectCommand, ListPartsCommand, UploadPartCommand
+} from '@aws-sdk/client-s3';
+import {getSignedUrl} from '@aws-sdk/s3-request-presigner';
+import {InvokeCommand} from '@aws-sdk/client-lambda';
+
+export const partBytes=8*1024**2;
+export const stagingKey=(owner,id,sha256)=>'staging/'+owner+'/'+id+'/'+sha256+'/source';
+export function uploadStore(s3,lambda,env){
+ const Bucket=env.RESONANT_UPLOAD_BUCKET,FunctionName=env.RESONANT_PREPARE_ALIAS;
+ if(!/^resonant-uploads-[a-z0-9-]+$/.test(Bucket)||!FunctionName)return null;
+ return {
+  origin:'https://'+Bucket+'.s3.us-east-2.amazonaws.com',
+  async start(Key){
+   const result=await s3.send(new CreateMultipartUploadCommand({Bucket,Key,
+    ContentType:'application/octet-stream',ServerSideEncryption:'AES256',ChecksumAlgorithm:'SHA256'}));
+   return result.UploadId;
+  },
+  async abort(Key,UploadId){
+   try{await s3.send(new AbortMultipartUploadCommand({Bucket,Key,UploadId}));}
+   catch(error){if(error.name!=='NoSuchUpload')throw error;}
+  },
+  async grant(Key,UploadId,PartNumber,ContentLength,ChecksumSHA256){
+   const command=new UploadPartCommand({Bucket,Key,UploadId,PartNumber,ContentLength,ChecksumSHA256});
+   const url=await getSignedUrl(s3,command,{expiresIn:300,
+    signableHeaders:new Set(['content-length']),unhoistableHeaders:new Set(['x-amz-checksum-sha256'])});
+   const signed=new URL(url).searchParams.get('X-Amz-SignedHeaders')?.split(';')??[];
+   if(!['content-length','x-amz-checksum-sha256'].every(h=>signed.includes(h)))throw Error('Grant not bounded');
+   return {url,headers:{'x-amz-checksum-sha256':ChecksumSHA256}};
+  },
+  async parts(Key,UploadId){
+   const result=await s3.send(new ListPartsCommand({Bucket,Key,UploadId,MaxParts:129}));
+   if(result.IsTruncated)throw Error('Too many parts');
+   return result.Parts??[];
+  },
+  async finish(Key,UploadId,bytes){
+   try{
+    const rows=await this.parts(Key,UploadId);
+    if(rows.length!==Math.ceil(bytes/partBytes)||rows.some((p,i)=>p.PartNumber!==i+1||
+     p.Size!==Math.min(partBytes,bytes-i*partBytes)||!p.ChecksumSHA256))
+      throw Object.assign(Error('Upload all file parts before preparing playback.'),{status:409});
+    const result=await s3.send(new CompleteMultipartUploadCommand({Bucket,Key,UploadId,
+     IfNoneMatch:'*',MultipartUpload:{Parts:rows.map(({ETag,PartNumber,ChecksumSHA256})=>({ETag,PartNumber,ChecksumSHA256}))}}));
+    if(result.VersionId&&result.VersionId!=='null')return result.VersionId;
+   }catch(error){if(error.name!=='NoSuchUpload'&&error.$metadata?.httpStatusCode!==412)throw error;}
+   // The completion response can be lost after S3 has persisted the object.
+   const head=await s3.send(new HeadObjectCommand({Bucket,Key}));
+   if(head.ContentLength!==bytes||!head.VersionId||head.VersionId==='null')throw Error('Unverified upload');
+   return head.VersionId;
+  },
+  async prepare(task){
+   const r=await lambda.send(new InvokeCommand({FunctionName,InvocationType:'Event',Payload:Buffer.from(JSON.stringify(task))}));
+   if(r.StatusCode!==202)throw Error('Preparation not confirmed');
+  }
+ };
+}

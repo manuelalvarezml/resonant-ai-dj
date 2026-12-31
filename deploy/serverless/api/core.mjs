@@ -1,3 +1,4 @@
+import {uploads} from './uploads.mjs';
 import {land,submission,authenticated,milestones,profileSignals} from './funnel.mjs';
 import {createMixJobs} from './mixes.mjs';
 import {libraryDirectory,stateOwner,jobScope,ownsJob} from './libraries.mjs';
@@ -27,7 +28,7 @@ export function playlistRequest(body,member){
  const answers=body.clarifications??[];if(!Array.isArray(answers)||answers.length>3||answers.some(a=>!a||Object.keys(a).some(k=>!['question','answer'].includes(k))||typeof a.question!=='string'||!a.question.trim()||a.question.length>500||typeof a.answer!=='string'||!a.answer.trim()||a.answer.length>1000))fail(400,'Invalid clarification.');
  return{prompt:body.prompt,tracks,clarifications:answers,estimator_profile:profile};
 }
-export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,googleKeys,sendCode,mailAvailable=()=>process.env.AWS_LAMBDA_FUNCTION_NAME?mailReady():false,now=()=>Math.floor(Date.now()/1000)}){
+export function createHandler({db,objects,uploadStore,dispatch,dispatchMix,secrets,config,googleKeys,sendCode,mailAvailable=()=>process.env.AWS_LAMBDA_FUNCTION_NAME?mailReady():false,now=()=>Math.floor(Date.now()/1000)}){
  const directory=libraryDirectory(config);
  const scopes=new Map(directory.configs.map(c=>[c.libraryId,{
   config:c,members:new Map(c.tracks.map(t=>[t.id,t])),
@@ -41,6 +42,7 @@ export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,go
  }
  const allowedOrigins=new Set([config.origin,...(config.additionalOrigins??[])]);
  const accounts=createAccounts(db,now);
+ const upload=uploads({db,store:uploadStore,now});
  const cookieValue=(event,headers,name)=>(event.cookies??[headers.cookie??'']).join(';').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1);
  async function sessionFor(user,origin,values){
   const token=randomBytes(32).toString('base64url'),csrf=randomBytes(32).toString('base64url'),expires=now()+30*86400;
@@ -220,6 +222,10 @@ export function createHandler({db,objects,dispatch,dispatchMix,secrets,config,go
     if(user.googleSub)fail(409,'A Google account is already linked.');
     try{await db.transact([{Put:{Item:{pk:identityKey('google',g.sub),sk:'META',userId:user.id},ConditionExpression:'attribute_not_exists(pk)'}},{Update:{Key:{pk:user.pk,sk:'META'},UpdateExpression:'SET googleSub = :sub',ConditionExpression:'googleSub = :empty',ExpressionAttributeValues:{':sub':g.sub,':empty':null}}}]);}catch(e){if(db.conditional(e))fail(409,'This Google account is already linked.');throw e;}
     return response(200,{linked:true});
+   }
+   if(path==='/api/uploads'&&directory.dual){
+    const legacy=owner===config.personalUserId?config.tracks:[];
+    return response(200,await upload(owner,method,body,event.queryStringParameters??{},legacy));
    }
    const scope=scopes.get(directory.dual?selection??'default':undefined);
    const {mixJobs,members,config:catalog}=scope;
