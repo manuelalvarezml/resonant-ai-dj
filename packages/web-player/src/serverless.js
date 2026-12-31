@@ -1,3 +1,4 @@
+import {authorizedLibraries,chooseLibrary,validateManifest} from './hosted-libraries.js';
 import {validateTrack} from './model.js';
 let active=null;
 const transient=error=>['TypeError','TimeoutError','NetworkError'].includes(error?.name)||[408,429,500,502,503,504].includes(error?.status);
@@ -29,7 +30,8 @@ export class ServerlessTransport{
  constructor(config,request){this.config=config;this.request=request;this.csrf=null;this.expiresAt=0;this.tracks=new Map();this.pending=new Map();}
  async fetchJSON(path,options={}){
   const url=new URL(path,this.config.origin);if(url.origin!==this.config.origin||url.username||url.password)throw Error('Invalid library address.');
-  const response=await this.request(url,{credentials:'same-origin',cache:'no-store',redirect:'error',...options,headers:{...(this.user?{'X-Resonant-User':this.user.id}:{}),...(options.headers??{})},signal:options.signal??AbortSignal.timeout(15000)});
+  const scoped=this.library&&url.pathname.startsWith('/api/')&&!url.pathname.startsWith('/api/session');
+  const response=await this.request(url,{credentials:'same-origin',cache:'no-store',redirect:'error',...options,headers:{...(options.headers??{}),...(this.user?{'X-Resonant-User':this.user.id}:{}),...(scoped?{'X-Resonant-Library':this.library.id}:{})},signal:options.signal??AbortSignal.timeout(15000)});
   if(response.status===401&&typeof location!=='undefined')location.replace('/login/index.html');
   let data;try{data=await response.json();}catch(error){
    if(response.ok&&transient(error))throw error;
@@ -38,8 +40,19 @@ export class ServerlessTransport{
   if(!response.ok)throw Object.assign(Error(data.error||(response.status===403||response.status===401?'Your access has expired. Open the sign-in page to continue.':'The service is temporarily unavailable.')),{status:response.status});
   return data;
  }
- async session(){const session=await this.fetchJSON('/api/session');if(this.user&&this.user.id!==session.user?.id){location.replace('/login/index.html');throw Error('Account changed. Reload to continue.');}this.user=session.user;this.csrf=session.csrf;this.expiresAt=session.expiresAt;return session;}
- async refresh(){if(!this.csrf)await this.session();const s=await this.fetchJSON('/api/session/refresh',{method:'POST',headers:{'Content-Type':'application/json','X-Resonant-CSRF':this.csrf},body:'{}'});this.csrf=s.csrf;this.expiresAt=s.expiresAt;this.mediaRefreshed=Date.now();}
+ get scope(){return this.user.id+(this.library?':library:'+this.library.id:'');}
+ get basePath(){return this.library?.basePath??'/library/';}
+ get legacy(){return !this.library||this.library.legacy;}
+ checkAccess(session){
+  if(this.user&&this.user.id!==session.user?.id){
+   globalThis.location?.replace('/login/index.html');
+   throw Error('Account changed. Reload to continue.');
+  }
+  if(this.library&&!authorizedLibraries(session).some(row=>row.id===this.library.id&&row.releaseId===this.library.releaseId))
+   throw Error('The library changed. Reload to continue.');
+ }
+ async session(){const session=await this.fetchJSON('/api/session');this.checkAccess(session);this.user=session.user;this.csrf=session.csrf;this.expiresAt=session.expiresAt;return session;}
+ async refresh(){if(!this.csrf)await this.session();const s=await this.fetchJSON('/api/session/refresh',{method:'POST',headers:{'Content-Type':'application/json','X-Resonant-CSRF':this.csrf},body:'{}'});if(this.library||s.user)this.checkAccess(s);this.csrf=s.csrf;this.expiresAt=s.expiresAt;this.mediaRefreshed=Date.now();}
  // A media credential can expire or be replaced while the account session
  // remains valid. Only retry a static catalog read, never a job submission.
  async libraryJSON(path,{signal}={}){
@@ -57,10 +70,11 @@ export class ServerlessTransport{
  }
  async init(){
   const session=await this.session();
-  if(session.libraryAccess===false)throw Object.assign(Error('The current music library is private. Sign in with the owner account.'),{status:403});
-  this.manifest=await this.libraryJSON('/library/current.json');const m=this.manifest;
-  if(m.contract_version!=='resonant-player/static-library/1'||!/^[a-f0-9]{64}$/.test(m.releaseId)||!Array.isArray(m.pages)||!m.pages.length||m.pages.length>200||!Number.isInteger(m.trackCount)||m.trackCount<1||m.trackCount>5000||m.pages.some(p=>!new RegExp('^/library/releases/'+m.releaseId+'/page-[0-9]+\\.json$').test(p)))throw Error('Invalid published library.');
-  this.pendingKey='resonant:pending-cloud-jobs:'+this.user.id;
+  this.libraries=authorizedLibraries(session);
+  this.library=chooseLibrary(this.libraries,session);
+  const path=this.library?.manifestPath??'/library/current.json';
+  this.manifest=validateManifest(await this.libraryJSON(path),this.library);
+  this.pendingKey='resonant:pending-cloud-jobs:'+this.scope;
   try{this.pending=new Map(JSON.parse(globalThis.sessionStorage?.getItem(this.pendingKey)??'[]'));}catch{}
   if(typeof window!=='undefined'){
    this.timer=setInterval(()=>{if(this.expiresAt&&(this.expiresAt-Date.now()<300000||Date.now()-(this.mediaRefreshed??0)>12*3600000)&&!document.hidden)void this.refresh().catch(()=>{});},60000);
@@ -68,21 +82,21 @@ export class ServerlessTransport{
   }
  }
  async listTracks({signal}={}){
-  const tracks=[],seen=new Set();
+  const tracks=[],rows=new Map();
   for(const path of this.manifest.pages){
    const page=await this.libraryJSON(path,{signal});
    if(page.releaseId!==this.manifest.releaseId||!Array.isArray(page.tracks)||page.tracks.length>25)throw Error('The library changed. Refresh to try again.');
-   for(const raw of page.tracks){const t=validateTrack({...raw,kind:'cloud'});if(seen.has(t.id)||!/^[a-f0-9]{64}$/.test(raw.fileHash))throw Error('Invalid library track.');seen.add(t.id);this.tracks.set(t.id,{...t,fileHash:raw.fileHash});tracks.push(t);}
+   for(const raw of page.tracks){const t=validateTrack({...raw,kind:'cloud'});if(rows.has(t.id)||(this.library&&t.status!=='ready')||!/^[a-f0-9]{64}$/.test(raw.fileHash))throw Error('Invalid library track.');rows.set(t.id,{...t,fileHash:raw.fileHash});tracks.push(t);}
   }
   if(tracks.length!==this.manifest.trackCount)throw Error('The library is incomplete. Refresh to try again.');
+  this.tracks=rows;
   return tracks;
  }
  async resolvePlayback(track){
   const row=this.tracks.get(track.id);if(!row||row.sourceVersion!==track.sourceVersion)throw Error('Track is not in the published library.');
   if(this.expiresAt&&this.expiresAt<Date.now()+10000)await this.refresh();
-  return{url:new URL('/media/'+row.fileHash+'.mp3',this.config.origin).href,expiresAt:this.expiresAt||Date.now()+900000,release:()=>{}};
+  return{url:new URL((this.library?.mediaPath??'/media/')+row.fileHash+'.mp3',this.config.origin).href,expiresAt:this.expiresAt||Date.now()+900000,release:()=>{}};
  }
- async mix(){return this.libraryJSON('/library/releases/'+this.manifest.releaseId+'/mix.json');}
  async readPlaylistResult(state){
   const url=new URL(state.resultUrl);
   if(url.protocol!=='https:'||url.username||url.password||url.origin!==this.manifest.resultOrigin)throw Error('Invalid playlist result address.');

@@ -18,7 +18,8 @@ export function decodePeaks(buffer, sourceHash) {
 
 export async function loadPeaks(hash, hosted, signal) {
   if (!/^[a-f0-9]{64}$/.test(hash)) return;
-  const url = hosted ? '/library/peaks/v1/'+hash+'.bin' : '/api/web/peaks/'+hash;
+  if(hosted?.library&&!hosted.legacy&&!hosted.manifest.peaks)return;
+  const url = hosted ? (hosted.basePath??'/library/')+'peaks/v1/'+hash+'.bin' : '/api/web/peaks/'+hash;
   try {
     const response = await fetch(url,{signal,credentials:'same-origin'});
     if (response.ok && !signal.aborted) return decodePeaks(await response.arrayBuffer(),hash);

@@ -26,7 +26,7 @@ export const reviewPrompts=[
  ,['Intimate evening','Música para una noche íntima y romántica en el sofá después de una cita.','Quiet intimacy is not guaranteed by low arousal alone.']
  ,['Celebration','Joyful music for a celebration with friends.','Joy and communal celebration do not automatically mean maximum danceability.']
 ].map(([kind,prompt,check],i)=>({id:`P${String(i+1).padStart(2,'0')}`,kind,prompt,check}));
-const key=()=>serverlessTransport()?.user?`resonant:account:v1:${serverlessTransport().user.id}:review`:'resonant:playlist-review-v1';
+const key=()=>serverlessTransport()?.user?`resonant:account:v1:${serverlessTransport().scope}:review`:'resonant:playlist-review-v1';
 let session;
 function state(){
  if(!session){try{const value=JSON.parse(localStorage.getItem(key())||'null');session=value?.version===1&&Array.isArray(value.attempts)?value:null;}catch{}session??={version:1,attempts:[]};}

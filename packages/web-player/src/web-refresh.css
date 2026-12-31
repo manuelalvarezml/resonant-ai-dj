@@ -371,3 +371,51 @@
   .web-edition.radio-layout .player-actions{grid-column:3;justify-self:start}
   .web-edition.radio-layout #volume{width:52px}
 }
+
+/* Keep library selection available while browsing, searching and mixing. */
+.web-edition .account-controls {
+  grid-area:1/3;
+  display:flex;
+  align-items:center;
+  justify-self:end;
+  gap:18px;
+}
+.web-edition .account-controls .account-button {
+  padding:0;
+  min-height:44px;
+  font-size:12px;
+}
+.web-edition .library-picker {
+  display:flex;
+  align-items:center;
+  position:relative;
+  color:var(--text);
+}
+.web-edition .library-picker select {
+  appearance:none;
+  cursor:pointer;
+  font:600 13px Arial,sans-serif;
+  color:inherit;
+  background-color:transparent;
+  height:44px;
+  padding:0 26px 0 10px;
+  border:1px solid #515151;
+  border-radius:4px;
+}
+.web-edition .library-picker select:hover {background-color:var(--raised)}
+.web-edition .library-picker svg {width:15px;height:15px;position:absolute;right:7px;pointer-events:none}
+.web-edition .library-picker option {background-color:var(--surface)}
+@media(max-width:1000px) {
+  body.web-edition.radio-layout .sidebar:has(.account-controls) {grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:0}
+  .web-edition .account-controls {grid-area:1/2;gap:12px}
+  body.web-edition.radio-layout .sidebar:has(.account-controls) #navigation {grid-area:2/1/3/-1;justify-content:flex-start}
+}
+@media(max-width:700px) {
+  .web-edition .account-controls .account-button {font-size:12px}
+  .web-edition .library-picker select {font-size:12px;padding-left:8px}
+}
+@media(max-width:380px) {
+  body.web-edition .sidebar:has(.account-controls) .brand {font-size:25px}
+  .web-edition .account-controls {gap:9px}
+  .web-edition .library-picker select {padding-left:6px;padding-right:22px}
+}

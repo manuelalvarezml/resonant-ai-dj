@@ -1,6 +1,7 @@
 import {mountMixLab} from './mix-lab.js';
 import {mixFlow,mountPlaylistMixes} from './playlist-mixes.js';
 import {artworkThumbnail,artworkDetails,startArtwork} from './artwork.js';
+import {rememberLibrary} from './hosted-libraries.js';
 import {serverlessTransport} from './serverless.js';
 import {accountStorage,purgeLegacyHostedCaches} from './account-storage.js';
 import {showAccount} from './account-view.js';
@@ -39,7 +40,7 @@ let telemetry, profile, library, player, tracks=[], prefs, config, search='', so
 let featureColumns=false,libraryOrder=new Map();
 let libraryFilters=emptyFilters(),orderDirection='desc',librarySort='recent';
 let view=location.hash.slice(1), noticeTimer, activeDialogTrack=null, dialogObjectUrl=null;
-const storageKey = () => config.serverless?`resonant:account:v1:${serverlessTransport()?.user?.id}:preferences`:`resonant-player:preferences:1:${config.mode}`;
+const storageKey = () => config.serverless?`resonant:account:v1:${serverlessTransport().scope}:preferences`:`resonant-player:preferences:1:${config.mode}`;
 const button = (action,label,symbol,extra='') => `<button class="icon-button" data-action="${action}" aria-label="${esc(label)}" title="${esc(label)}" ${extra}>${icon(symbol)}</button>`;
 const artwork = (track,cls='') => `<span class="artwork color-${track?.color ?? 0} ${cls}" aria-hidden="true"><span>${track ? esc(track.title.slice(0,1).toUpperCase()) : icon('music')}</span></span>`;
 function rememberFocus() {
@@ -77,12 +78,46 @@ function displayed() {
   const results=filterTracks(view==='analysis'||config.edition==='web'?uniqueAudioTracks(pool):pool,{search,sort: p && sort==='recent' ? 'playlist' : sort, favorites:view==='favorites'?prefs.favorites:undefined,ids:p?.trackIds});
   return ['library','analysis'].includes(view)?queryLibrary(results,{filters:libraryFilters,sort,direction:orderDirection,favorites:prefs.favorites,randomOrder:libraryOrder}):results;
 }
+function accountControls(){
+ if(config.edition!=='web')return '';
+ const cloud=serverlessTransport();
+ const account='<button class="text-button account-button" data-action="account">Account</button>';
+ if(!cloud?.library)return account;
+ const picker=cloud.libraries.length>1?
+  `<label class="library-picker"><span class="sr-only">Music library</span><select id="library-source" aria-describedby="library-switch-hint">
+    ${cloud.libraries.map(({id})=>`<option value="${id}" ${id===cloud.library.id?'selected':''}>${id==='default'?'Default':'Personal'}</option>`).join('')}
+   </select>${icon('down')}</label><span id="library-switch-hint" class="sr-only">Switching libraries stops playback and clears the queue.</span>`:'';
+ return `<div class="account-controls">${picker}${account}</div>`;
+}
+
+async function switchLibrary(select){
+ const cloud=serverlessTransport();
+ if(select.value===cloud.library.id)return;
+ try{
+  rememberLibrary(cloud.libraries,cloud.user.id,select.value);
+ }catch{
+  select.value=cloud.library.id;
+  notice('Allow site storage to switch libraries.',true);
+  return;
+ }
+ // Keep one immutable catalog per document. An in-flight save or search
+ // must finish under its original scope even while switching.
+ select.disabled=true;
+ player.clear();
+ document.querySelector('.workspace').inert=true;
+ notice('Opening the '+(select.value==='personal'?'Personal':'Default')+' library…');
+ if(profile?.pending().length)await Promise.race([profile.sync(),new Promise(resolve=>setTimeout(resolve,1200))]);
+ const next=['library','playlistiq','playlists','mixes','lab'].includes(view)?view:'library';
+ history.replaceState(null,'','#'+next);
+ location.reload();
+}
+
 function shell() {
   $('#app').innerHTML=`
   <div class="workspace">
     <aside class="sidebar" aria-label="Main navigation">
       <a class="brand" href="#library"><span class="brand-mark">${icon('brand')}</span>resonant<span class="brand-period">.</span></a>
-      <div class="sidebar-label">YOUR SPACE</div>${config.edition==='web'?'<button class="text-button account-button" data-action="account">Account</button>':''}
+      <div class="sidebar-label">YOUR SPACE</div>${accountControls()}
       <nav id="navigation"></nav>
       <div class="playlist-heading" ${config.edition==='web'?'hidden':''}><span class="sidebar-label">${config.edition==='web'?'PLAYLIST':'PLAYLISTS'}</span>${button('new-playlist','Create playlist','plus')}${config.edition==='web'?button('show-queue','Show queue','queue','class-unused="" aria-controls="queue-panel"'):''}</div>
       <nav id="playlists-nav" aria-label="Playlists"></nav>
@@ -117,6 +152,7 @@ function shell() {
   <audio id="audio" preload="metadata"></audio>`;
   document.body.classList.toggle('web-edition',config.edition==='web');
   if(config.edition==='web'){document.title='Resonant · Library';mountSortMenu($('#sort'));}
+  $('#library-source')?.addEventListener('change',event=>void switchLibrary(event.currentTarget));
   applyFront();
   const nativeAudio=config.edition==='web'&&(isIOSWebKit()||new URLSearchParams(location.search).get('spectrum')==='recorded');
   attachSpectrogram($('#audio'),$('.spectrum-accent'),config.mode==='local'||config.edition==='web',{fixedMode:config.edition==='web'?'falling':null,webEdition:config.edition==='web',sampleSpectrum:nativeAudio?recordedSpectrum($('#audio')):null});
@@ -358,7 +394,7 @@ function renderPlaylistIQ(){
   $('#eyebrow').textContent='YOUR NEXT PLAYLIST';$('#view-description').textContent='';
   $('#track-table').innerHTML='';$('#result-count').textContent='';
   const pool=uniqueAudioTracks(tracks.filter(t=>t.kind==='local'||config.edition==='web'));
-  const candidates=pool.filter(t=>t.features?.genres?.length);
+  const candidates=pool.filter(t=>(!config.serverless||t.status==='ready')&&t.features?.genres?.length);
   const total=pool.length;
   mountPlaylistIQ($('#library-state'),{candidates,total,localJob,notice,webEdition:config.edition==='web',onMix:config.serverless?(title,matches)=>startPlaylistMix(matches.map(m=>m.track.track_id),title):undefined,onHistory:()=>void showPromptHistory(),onStats:()=>openDialog('Your listening habits',statsHTML(profile.projected(),tracks)),onRecordPrompt:row=>profile?.recordPrompt(row),onPlay:(id,matches,run)=>playPlaylistMatch(player,tracks,matches,id,{source:'playlistiq',requestId:run?.userRequestId??null}),onSave:(text,matches,run)=>{
     if(prefs.playlists.length>=100){notice('Playlist limit reached.',true);return;}
@@ -470,8 +506,7 @@ async function action(action,el) {
       busy=true;el.disabled=true;$('#add-files').disabled=true;
       try{
         const summary=await recoverAnalyzedTracks(library,message=>notice(message));
-        if(config.serverless){purgeLegacyHostedCaches(localStorage);prefs=restore();window.addEventListener('storage',e=>{if(e.key==='resonant:account-change'){player?.clear();location.replace('/login/index.html');}});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});}
-    tracks=await library.listTracks();search='';$('#search').value='';libraryFilters=emptyFilters();
+        tracks=await library.listTracks();search='';$('#search').value='';libraryFilters=emptyFilters();
         const message=`${summary.added} tracks restored · ${summary.omitted} already in your library · saved analysis reused where available`;
         if(summary.errors.length)openDialog('Recovery summary',`<p>${esc(message)}</p><ul>${summary.errors.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`);
         else notice(message);
@@ -542,13 +577,21 @@ async function boot() {
     let initError;try{await library.init();}catch(error){if(config.mode!=='local')throw error;initError=error.message;}
     if(config.serverless){purgeLegacyHostedCaches(localStorage);prefs=restore();window.addEventListener('storage',e=>{if(e.key==='resonant:account-change'){player?.clear();location.replace('/login/index.html');}});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});}
     tracks=await library.listTracks();if(config.edition==='web'){const collection=deduplicateCollection(tracks,prefs);tracks=collection.tracks;prefs=collection.preferences;save();}const restored=config.mode==='local'?await library.restoreCachedFeatures(hash=>cachedFeatures(hash)):0;if(restored)tracks=await library.listTracks();loading=false;
-    if(config.edition==='web'){let prior='';try{prior=localStorage.getItem('resonant:discovery:first')??'';}catch{}libraryOrder=freshLibraryOrder(tracks,prior);try{localStorage.setItem('resonant:discovery:first',[...libraryOrder.keys()][0]??'');}catch{}}
+    if(config.edition==='web'){
+      const key=config.serverless?'resonant:account:v1:'+serverlessTransport().scope+':discovery:first':'resonant:discovery:first';
+      let prior='';
+      try{prior=localStorage.getItem(key)??'';}catch{}
+      libraryOrder=freshLibraryOrder(tracks,prior);
+      try{localStorage.setItem(key,[...libraryOrder.keys()][0]??'');}catch{}
+    }
     if(!view)view=config.mode==='local'&&!tracks.some(t=>t.kind==='local')?'demo':'library';
     if(!['demo','library','favorites','playlists','analysis','playlistiq','mixes','status'].includes(view)&&!(config.serverless&&view==='lab')&&!prefs.playlists.some(p=>view===`playlist/${p.id}`))view='library';
     if(config.mode!=='local'&&view==='demo')view='library';
     shell();player=new Player($('#audio'),(track,options)=>track.kind==='mix'?resolveMixPlayback(track,options):library.resolvePlayback(track,options));player.repeat=prefs.repeat;player.shuffle=prefs.shuffle;player.audio.volume=prefs.volume;
     renderLibrary();renderPlayer();queueVisibility(!document.body.classList.contains('queue-hidden'));
-    const stopArtwork=startArtwork({library,getTracks:()=>tracks,enabled:!config.serverless||Boolean(config.artwork),delivery:config.artwork});
+    const cloud=serverlessTransport();
+    const delivery=cloud&&!cloud.legacy?cloud.manifest.artwork:config.artwork;
+    const stopArtwork=startArtwork({library,getTracks:()=>tracks,enabled:!config.serverless||Boolean(delivery),delivery,basePath:cloud?.basePath});
     window.addEventListener('pagehide',stopArtwork,{once:true});
     if(initError)notice(initError,true);else if(restored)notice(`Restored saved analysis for ${restored} track${restored===1?'':'s'}.`);
     player.addEventListener('change',renderPlayer);player.addEventListener('progress',updateProgress);
@@ -574,7 +617,7 @@ async function boot() {
     if('mediaSession' in navigator)for(const [name,handler] of Object.entries({play:()=>{if(!player.wantPlay)player.toggle();},pause:()=>{if(player.wantPlay)player.toggle();},nexttrack:()=>player.next(),previoustrack:()=>player.previous(),seekto:event=>player.seek(event.seekTime),seekbackward:event=>player.seek(player.audio.currentTime-(event.seekOffset??10)),seekforward:event=>player.seek(player.audio.currentTime+(event.seekOffset??10))}))try{navigator.mediaSession.setActionHandler(name,handler);}catch{}
     if(config.edition==='web'){
       bindPlaybackLifecycle(player);mountMobilePlayer(player,{nativeAudio:isIOSWebKit()||new URLSearchParams(location.search).get('spectrum')==='recorded',closeQueue:()=>queueVisibility(false)});
-      profile=new UserProfile({...(config.serverless?{storage:accountStorage(localStorage,serverlessTransport().user.id),importLegacy:false}:{}),preferences:prefs,onError:message=>notice(message,true),onRecovered:message=>{
+      profile=new UserProfile({...(config.serverless?{storage:accountStorage(localStorage,serverlessTransport().scope),importLegacy:false}:{}),preferences:prefs,onError:message=>notice(message,true),onRecovered:message=>{
         const node=$('#notice');
         if(node?.textContent===message)node.hidden=true;
       },onChange:next=>{const changed=JSON.stringify([prefs.favorites,prefs.playlists])!==JSON.stringify([next.favorites,next.playlists]);prefs={...prefs,favorites:next.favorites,playlists:next.playlists};try{localStorage.setItem(storageKey(),JSON.stringify(prefs));}catch{}if(changed){renderNavigation();if(!['playlistiq','mixes','lab'].includes(view))renderLibrary();renderPlayer();}}});

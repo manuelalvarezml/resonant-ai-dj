@@ -2,8 +2,11 @@ import {escapeHTML as esc} from './model.js';
 
 // Artwork is a display sidecar, never part of feature/ranking or audio records.
 let records={},catalog=()=>[],storedHandler=()=>{},imageBase='/api/artwork/images/';
-export function artworkDelivery(value){
- if(!value||!/^\/library\/artwork\/releases\/[a-f0-9]{64}\/manifest\.json$/.test(value.manifestURL??'')||value.imageBase!=='/library/artwork/images/')throw Error('Invalid artwork delivery configuration.');
+export function artworkDelivery(value,basePath='/library/'){
+ const prefix=basePath+'artwork/releases/';
+ if(typeof value?.manifestURL!=='string'||!value.manifestURL.startsWith(prefix)||
+    !/^[a-f0-9]{64}\/manifest\.json$/.test(value.manifestURL.slice(prefix.length))||
+    value.imageBase!==basePath+'artwork/images/')throw Error('Invalid artwork delivery configuration.');
  return {manifestURL:value.manifestURL,imageBase:value.imageBase};
 }
 export function notifyStoredArtwork(track){
@@ -36,9 +39,9 @@ export function hydrateArtwork(root=document){
   if(valid){const image=document.createElement('img');image.alt='';image.width=36;image.height=36;image.loading='lazy';image.decoding='async';image.src=imageBase+file;image.onerror=()=>image.remove();node.append(image);}
  }
 }
-export function startArtwork({library,getTracks,enabled=true,delivery=null,request=fetch}){
- catalog=getTracks;
- const hosted=delivery?artworkDelivery(delivery):null;
+export function startArtwork({library,getTracks,enabled=true,delivery=null,basePath,request=fetch}){
+ catalog=getTracks;records={};
+ const hosted=delivery?artworkDelivery(delivery,basePath):null;
  imageBase=hosted?.imageBase??'/api/artwork/images/';
  const observer=new MutationObserver(()=>hydrateArtwork());observer.observe(document.body,{childList:true,subtree:true});
  // Hosted delivery is a signed static sidecar. It never enables the local intake API.
