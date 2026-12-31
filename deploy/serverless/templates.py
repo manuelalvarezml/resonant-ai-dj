@@ -46,7 +46,15 @@ e['OAC']=resource('CloudFront::OriginAccessControl',{'OriginAccessControlConfig'
 # The app shell must be reachable before CloudFront's signed-cookie gate so a
 # first-time visitor can reach login. Library/media behaviors validate signatures;
 # the default origin contains only the allowlisted public HTML/JS/CSS shell.
-function="""function handler(event) { var r=event.request; if(r.uri!=='/' && r.uri!=='/index.html') return r; var p=r.cookies['CloudFront-Policy']; var valid=false; try { var raw=p.value.replace(/-/g,'+').replace(/_/g,'=').replace(/~/g,'/'); var policy=JSON.parse(Buffer.from(raw,'base64').toString()); valid=policy.Statement[0].Condition.DateLessThan['AWS:EpochTime']>Date.now()/1000; } catch(e) {} if(!valid) return {statusCode:302,headers:{location:{value:'/login/index.html'},'cache-control':{value:'no-store'}}}; return r; }"""
+function="""function handler(event) {
+  var r = event.request;
+  if (r.uri !== '/' && r.uri !== '/index.html') return r;
+  // Navigation only. The API checks the session and CloudFront validates
+  // signed media separately. Library-scoped cookies never reach this path.
+  var session = r.cookies['__Host-resonant_session'];
+  if (session && /^[a-zA-Z0-9_-]{43}$/.test(session.value)) return r;
+  return {statusCode:302, headers:{location:{value:'/login/index.html'}, 'cache-control':{value:'no-store'}}};
+}"""
 e['Entry']=resource('CloudFront::Function',{'Name':S('${AWS::StackName}-entry'),'AutoPublish':True,'FunctionConfig':{'Comment':'Sign-in navigation for expired document sessions','Runtime':'cloudfront-js-2.0'},'FunctionCode':function})
 cache='658327ea-f89d-4fab-a63d-7e88639e58f6';disabled='4135ea2d-6df8-44a3-9df3-4b5a84be39ad';security='67f7725c-6f97-4210-82d7-5512b31e9d03'
 def behavior(origin='s3',protected=True):

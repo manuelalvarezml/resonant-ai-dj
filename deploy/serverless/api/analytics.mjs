@@ -28,10 +28,16 @@ async function accessSummary(db,now){
  return Object.fromEntries(Object.entries(methods).map(([method,outcomes])=>[method,
   Object.fromEntries(outcomes.map(outcome=>[outcome,days.reduce((n,d)=>n+(d?.[method+'_'+outcome]??0),0)]))]));
 }
-export async function adminAnalytics(db,now){
+export async function adminAnalytics(db,now,config={}){
  const users=(await all(db,'USERS','',20)).items,rows=[];
  for(const u of users){
-  const state=await all(db,'PROFILE#'+u.id,'state#'),prompts=await all(db,'PROFILE#'+u.id,'prompt#'),events=await all(db,'EVENTS#'+u.id,'event#',1000);
+  const legacy='PROFILE#'+u.id,keys=config.dualLibrary?[legacy+'#default']:[legacy];
+  if(config.dualLibrary&&u.id===config.personalUserId)keys.push(legacy);
+  const aggregate=async prefix=>{
+   const pages=await Promise.all(keys.map(key=>all(db,key,prefix)));
+   return {items:pages.flatMap(page=>page.items),truncated:pages.some(page=>page.truncated)};
+  };
+  const state=await aggregate('state#'),prompts=await aggregate('prompt#'),events=await all(db,'EVENTS#'+u.id,'event#',1000);
   const listens=state.items.filter(i=>i.kind==='track-stats'),recent=events.items.filter(e=>e.at>(now-90*86400)*1000),counts={};for(const e of recent){const key=e.type+':'+e.view+':'+e.action;counts[key]=(counts[key]??0)+1;}
   const activeDays=new Set(recent.filter(e=>e.at<=now*1000&&e.at>=now*1000-7*86400000).map(e=>Math.floor(e.at/86400000))).size;
   rows.push({signupMethod:u.signupMethod??'unknown',activeDays,id:u.id,username:u.username,role:u.role,seconds:listens.reduce((n,i)=>n+i.seconds,0),starts:listens.reduce((n,i)=>n+i.starts,0),qualified:listens.reduce((n,i)=>n+i.qualified,0),completed:listens.reduce((n,i)=>n+i.completed,0),skipped:listens.reduce((n,i)=>n+i.skipped,0),playlists:state.items.filter(i=>i.kind==='playlist'&&!i.deleted).length,prompts:prompts.items.length,events:recent.length,eventCounts:counts,recentPath:recent.slice(0,100).reverse(),truncated:state.truncated||prompts.truncated||events.truncated});
