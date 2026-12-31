@@ -167,7 +167,7 @@ export function uploads({db,store,now,accept,preview}){
   if(action==='seal'){
    if(d.state==='uploading')return {draft:draftView(d)};
    guard(d.files.length&&enabled,409,paused);
-   if(preview)await preview({owner,d,library,db});
+   if(preview)await preview({owner,d,library,db,store});
    d.reservedMicros=reserve(d,used);d.state='uploading';
    return save([funding(control,d.reservedMicros,t)]);
   }

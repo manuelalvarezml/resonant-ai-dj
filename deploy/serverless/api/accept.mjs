@@ -33,6 +33,7 @@ export function collectionAcceptance(store,organize){
   const raw=JSON.stringify(collection),digest=sha(raw);
   const ref=await store.manifest(prefix+'manifests/'+digest+'.json',raw,digest);
   next.imports.at(-1).manifest=ref;
+  if(collection.organization)next.folderRef=ref;
   if(Buffer.byteLength(JSON.stringify(next))>320000)fail('The library metadata is too large. Contact support.');
   const write=library?{Put:{Item:next,ConditionExpression:'revision = :r',ExpressionAttributeValues:{':r':library.revision}}}:insert(next);
   const ops=[write,...edits];
