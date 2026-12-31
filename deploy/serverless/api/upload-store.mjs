@@ -1,7 +1,7 @@
 // The client receives only a short-lived grant for one checksummed part.
 // The bucket and every key are derived from server-side records.
 import {
- AbortMultipartUploadCommand, CompleteMultipartUploadCommand,
+ PutObjectCommand, AbortMultipartUploadCommand, CompleteMultipartUploadCommand,
  CreateMultipartUploadCommand, HeadObjectCommand, ListPartsCommand, UploadPartCommand
 } from '@aws-sdk/client-s3';
 import {getSignedUrl} from '@aws-sdk/s3-request-presigner';
@@ -14,6 +14,19 @@ export function uploadStore(s3,lambda,env){
  if(!/^resonant-uploads-[a-z0-9-]+$/.test(Bucket)||!FunctionName)return null;
  return {
   origin:'https://'+Bucket+'.s3.us-east-2.amazonaws.com',
+  async manifest(Key,Body,sha256){
+   const ChecksumSHA256=Buffer.from(sha256,'hex').toString('base64');
+   let result;
+   try{
+    result=await s3.send(new PutObjectCommand({Bucket,Key,Body,ContentType:'application/json',
+     CacheControl:'private,no-store',ServerSideEncryption:'AES256',IfNoneMatch:'*',ChecksumSHA256}));
+   }catch(error){
+    if(error.$metadata?.httpStatusCode!==412)throw error;
+    result=await s3.send(new HeadObjectCommand({Bucket,Key,ChecksumMode:'ENABLED'}));
+   }
+   if(result.ChecksumSHA256!==ChecksumSHA256||!result.VersionId||result.VersionId==='null')throw Error('Unverified manifest');
+   return {key:Key,versionId:result.VersionId,sha256};
+  },
   async start(Key){
    const result=await s3.send(new CreateMultipartUploadCommand({Bucket,Key,
     ContentType:'application/octet-stream',ServerSideEncryption:'AES256',ChecksumAlgorithm:'SHA256'}));

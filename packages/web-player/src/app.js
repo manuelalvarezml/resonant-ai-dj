@@ -1,6 +1,7 @@
 import {mountMixLab} from './mix-lab.js';
 import {mixFlow,mountPlaylistMixes} from './playlist-mixes.js';
 import {artworkThumbnail,artworkDetails,startArtwork} from './artwork.js';
+import {mountUploads} from './uploads.js';
 import {rememberLibrary} from './hosted-libraries.js';
 import {serverlessTransport} from './serverless.js';
 import {accountStorage,purgeLegacyHostedCaches} from './account-storage.js';
@@ -87,7 +88,7 @@ function accountControls(){
   `<label class="library-picker"><span class="sr-only">Music library</span><select id="library-source" aria-describedby="library-switch-hint">
     ${cloud.libraries.map(({id})=>`<option value="${id}" ${id===cloud.library.id?'selected':''}>${id==='default'?'Default':'Personal'}</option>`).join('')}
    </select>${icon('down')}</label><span id="library-switch-hint" class="sr-only">Switching libraries stops playback and clears the queue.</span>`:'';
- return `<div class="account-controls">${picker}${account}</div>`;
+ return `<div class="account-controls">${picker}<button type="button" class="text-button" id="add-music" aria-label="Add music" aria-haspopup="dialog" hidden>${icon('plus')}<span>Add music</span></button>${account}</div>`;
 }
 
 async function switchLibrary(select){
@@ -590,6 +591,7 @@ async function boot() {
     shell();player=new Player($('#audio'),(track,options)=>track.kind==='mix'?resolveMixPlayback(track,options):library.resolvePlayback(track,options));player.repeat=prefs.repeat;player.shuffle=prefs.shuffle;player.audio.volume=prefs.volume;
     renderLibrary();renderPlayer();queueVisibility(!document.body.classList.contains('queue-hidden'));
     const cloud=serverlessTransport();
+    if(cloud?.library)mountUploads({cloud,trigger:$('#add-music'),openDialog,notice});
     const delivery=cloud&&!cloud.legacy?cloud.manifest.artwork:config.artwork;
     const stopArtwork=startArtwork({library,getTracks:()=>tracks,enabled:!config.serverless||Boolean(delivery),delivery,basePath:cloud?.basePath});
     window.addEventListener('pagehide',stopArtwork,{once:true});

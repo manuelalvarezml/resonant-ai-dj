@@ -178,9 +178,13 @@ export function uploads({db,store,now,accept,preview}){
    guard(Object.values(d.entries).every(f=>['duplicate','ready','skipped'].includes(f.status)),409,'Retry or skip unfinished files first.');
    guard(d.files.some(v=>d.entries[v.sha256].status!=='skipped'),409,'There are no files to import.');
    const reserved=reserve(d,used);
-   const ops=await accept({owner,d,library,db,used:charged(d,used),reserved,now:t});
+   const ops=await accept({owner,d,library,db,legacy,used:charged(d,used),reserved,now:t});
+   const retained=ops[0].Put.Item;
+   const keep=retained.tracks.filter(row=>row.uploadId===id).flatMap(row=>[[row.sourceKey,row.versionId],[row.originalKey,row.originalVersionId]]);
+   const ref=retained.imports.at(-1).manifest;
+   keep.push([ref.key,ref.versionId]);
    d.state='accepted';
-   return save([funding(control,reserved-d.reservedMicros,t),insert(item(closedKey,{state:d.state,uploadedAt:new Date(t*1000).toISOString()})),...ops]);
+   return save([funding(control,reserved-d.reservedMicros,t),insert(item(closedKey,{state:d.state,keep,uploadedAt:new Date(t*1000).toISOString()})),...ops]);
   }
   const f=d.entries[body.sha256];
   guard(hash.test(body.sha256)&&f,404,'File not found.');
