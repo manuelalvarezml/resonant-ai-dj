@@ -1,5 +1,9 @@
 # Documentation and Plan Changelog
 
+## 2027-01-01 — Balance DJ handoffs
+
+[DJ mix balancing](TRACK_LOUDNESS.md#dj-mix-balancing) adds a set-wide trim calculation, smooth upper-band attenuation in beatmatched blends and equal-power short crossfades. Saved mixes retain their original audio.
+
 ## 2027-01-01 — Mix Lab recipes
 
 [Resonant 0.8.0](MIX_LAB.md) adds 12 trios of editable recipes, three independent tool selections and private comparison recall.
