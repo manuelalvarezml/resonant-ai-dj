@@ -4,6 +4,8 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 from types import SimpleNamespace
 import tempfile
 import unittest
@@ -126,6 +128,18 @@ class Rehearsal(unittest.TestCase):
             self.assertEqual(row["failures"][task["sha256"]][task["stage"]]["kind"], "conflict")
             self.assertEqual(self.db.get(*broker.ref_key(task)), {})
             self.assertNotEqual(self.call(303)["task"], task)
+
+    def test_section_worker_imports_standard_queue(self):
+        with tempfile.TemporaryDirectory() as folder:
+            command = inference.section_command(sys.executable, folder)
+            script = Path(command[-2])
+            self.assertEqual(script.name, "sections.py")
+            # Run a tiny probe beside a conflicting queue.py, as in the image.
+            probe = Path(folder) / script.name
+            probe.write_text("from queue import Queue\nassert Queue().empty()\n")
+            (probe.parent / "queue.py").write_text("raise RuntimeError('shadowed queue')\n")
+            command[-2] = str(probe)
+            subprocess.run(command, cwd=folder, check=True, env={**os.environ, "PYTHONPATH": folder})
 
     def test_image_lock_pins(self):
         folder = Path(__file__).resolve().parents[1]
