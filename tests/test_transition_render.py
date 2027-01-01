@@ -8,6 +8,7 @@ import pytest
 
 from dj_collection_set_builder.section_hls import render_hls
 from dj_collection_set_builder.section_mix import compile_sections
+from dj_collection_set_builder.transition_balance import balance
 from dj_collection_set_builder.transition_plan import revise
 from dj_collection_set_builder.transition_render import render_edit
 
@@ -78,11 +79,15 @@ def hashes(path):
     ).splitlines()
 
 
-def test_edit_reuses_packets_and_repeats_measured_audio(tmp_path: Path):
+@pytest.mark.parametrize("balanced", [False, True])
+def test_edit_reuses_packets_and_repeats_measured_audio(tmp_path: Path, balanced):
     import numpy as np
 
     rows = sources(tmp_path)
     compiled = compile_sections(rows)
+    profiles = [bytes([0, code]) * 700 for code in (170, 165, 171)]
+    if balanced:
+        balance(compiled, rows, profiles)
     render_hls(tmp_path, compiled, tmp_path / "base")
     parent = tmp_path / "base/mix.m4a"
     original = sha256(parent.read_bytes()).hexdigest()
@@ -94,6 +99,8 @@ def test_edit_reuses_packets_and_repeats_measured_audio(tmp_path: Path):
     ]
     for i, (join, edit) in enumerate(requests):
         cut = revise(plan, rows, join, edit)
+        if balanced:
+            balance(cut, rows[join - 1:join + 1], profiles[join - 1:join + 1])
         out = tmp_path / str(i)
         stages = []
         result = render_edit(tmp_path, parent, cut, out, on_stage=stages.append)
@@ -326,16 +333,21 @@ def test_ranked_set_uses_distinct_insert_chains_and_supports_local_edits(tmp_pat
     rows = sources(tmp_path)
     rows[1]["key"]["camelot"] = "9B"
     compiled = compile_sections(rows, ranked=True)
+    profiles = [bytes([168, 168]) * 700 for _ in rows]
+    balance(compiled, rows, profiles)
     plan = compiled["plan"]
     # A sweep on both sides of the middle track must address separate filters.
     for i, join in enumerate(plan["transitions"]):
         _, previews = compile_lab(rows[i:i+2])
+        assert "upper_cut_db" not in join
         assert join["recipe_name"] == "High sweep"
         assert join["recipe_name"] == previews[0]["plan"]["transitions"][0]["recipe_name"]
     result = render_hls(tmp_path, compiled, tmp_path / "ranked")
     assert result["measurements"]["aac"]["true_peak"] <= -1
     assert abs(result["duration_s"] - plan["estimated_duration_s"]) < 0.06
     cut = revise(plan, rows, 1, {"fadeBars": 2})
+    balance(cut, rows[:2], profiles[:2])
+    assert "upper_cut_db" in cut["plan"]["transitions"][0]
     assert "recipe_name" not in cut["plan"]["transitions"][0]
     assert cut["plan"]["transitions"][1] == plan["transitions"][1]
     parent = tmp_path / "ranked/mix.m4a"

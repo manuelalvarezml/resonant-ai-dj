@@ -355,7 +355,7 @@ test('new rankings bypass prior recordings while old request keys still recover 
   const h=setup(),body={...h.body(),...settings};
   const inputs=['release','build',body.trackIds];
   const prior=body.recipes?digest(['mix-lab-recipes-v1',...inputs,labRecipes(body.recipes)]):
-    body.lab?digest(['mix-lab-v2',digest(['mix-lab-v1',...inputs])]):digest(['tempo-dynamics-v1',digest(inputs)]);
+    body.lab?digest(['mix-lab-v2',digest(['mix-lab-v1',...inputs])]):digest(['transition-balance-v1',digest(inputs)]);
   const old=await h.service.submit(body,'owner');
   const row=complete(h,old.id);
   row.requestHash=prior;
@@ -363,4 +363,28 @@ test('new rankings bypass prior recordings while old request keys still recover 
   assert.equal((await h.service.submit(body,'owner')).id,old.id);
   assert.notEqual((await h.service.submit({...body,idempotencyKey:randomUUID()},'owner')).id,old.id);
  }
+});
+
+test('fresh mixes use transition balancing while prior tempo jobs and Lab stay independent',async()=>{
+ const h=setup(), b=h.body();
+ const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+ const base=digest(['release','build',b.trackIds]);
+ const old=digest(['tempo-dynamics-v1',base]);
+ const prior=await h.service.submit(b,'owner');
+ const row=complete(h,prior.id);
+ row.requestHash=old;
+ delete row.balanceVersion;
+ h.rows.set('MIXCACHE#owner#'+old,{jobId:prior.id,ttl:row.ttl});
+ assert.equal((await h.service.submit(b,'owner')).id,prior.id);
+ const next=await h.service.submit(h.body(),'owner');
+ assert.notEqual(next.id,prior.id);
+ const job=complete(h,next.id);
+ assert.equal(job.balanceVersion,1);
+ assert.equal(job.rankVersion,1);
+ assert.equal(job.requestHash,digest(['ranked-recipes-v1',digest(['transition-balance-v1',base])]));
+ h.rows.set('MIXCACHE#owner#'+job.requestHash,{jobId:job.id,ttl:job.ttl});
+ assert.equal((await h.service.submit(h.body(),'owner')).id,next.id);
+ assert.equal((await h.service.submit({...h.body(),lab:true},'owner')).balanceVersion,undefined);
+ assert.equal([...h.rows.values()].find(j=>j.lab).balanceVersion,undefined);
+ await assert.rejects(h.service.submit({...h.body(),balanceVersion:0},'owner'),{status:400});
 });

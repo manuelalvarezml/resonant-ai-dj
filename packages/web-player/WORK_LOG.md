@@ -1077,3 +1077,20 @@ After integrating the concurrent loudness release, 279 player tests,
 the local manifest check and the four Chrome layouts passed. The planner and audio checks are in the project experiment
 log. Run npm test from this package and check the production workflow after
 merge. Real-track listening and physical phone acceptance remain open.
+
+## 2027-01-01 — Ranked transitions and fourth audition
+
+Version 0.9.0 keeps three recommendations available while a catalog selection
+renders a separate preview. Use its own mix ID and preview zero for signed
+playback. Completed choices are reusable. Changing pairs, navigation and
+history reads never request another render. The timeline identifies the
+automatic recipe in full sets. See [Mix Lab](../../docs/MIX_LAB.md).
+
+Offline Chrome used four synthetic M4As generated through the worker renderer.
+The test selected an existing recipe, submitted a fourth, played the original
+during rendering, switched to and from the audition, restored it on reload
+and opened its settings. Two submissions total. No horizontal overflow at
+320, 390, 768 and 1280 px. The harness accounts for interrupted play promises
+when switching tracks quickly. The full player suite passed 280 checks, the
+API passed 103, both builds passed and the local manifest and 132 JavaScript
+modules verified. Physical devices and real-track listening remain open.

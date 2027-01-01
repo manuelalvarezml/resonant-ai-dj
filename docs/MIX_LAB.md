@@ -62,7 +62,7 @@ The [ranker](../src/dj_collection_set_builder/recipe_ranking.py) scores the ingr
 - The first recipe must preserve both solo clocks, the source progression and key lock. The planner checks the beats again before shortening a synced phrase. Recipes that insert loop visits, override tempo or retune a deck remain alternatives in Mix Lab. Full sets retain automatic beatmatching, tempo glides and manual loop edits.
 - The next choices favor different fader moves. Catalog order breaks score ties. Manual slots take precedence and the same settings cannot fill two slots.
 
-The full renderer applies the winner's automation to the corresponding channel entrance and exit. Each sweep and send has a separate filter instance. An explicit blend length, bass timing or fade change supersedes the automatic envelope on that transition. Other transitions retain their recipes.
+The full renderer applies the winner's automation to the corresponding channel entrance and exit. Each sweep and send has a separate filter instance. Full sets also apply [passage balancing](TRACK_LOUDNESS.md#dj-mix-balancing), including fixed track trims and equal-power curves on complementary unsynced switches. Separate band exchanges and short switches skip the extra upper-band attenuation. An explicit blend length, bass timing or fade change supersedes the automatic envelope on that transition. Other transitions retain their recipes.
 
 ## Delivery
 

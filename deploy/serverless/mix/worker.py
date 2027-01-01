@@ -24,6 +24,7 @@ from dj_collection_set_builder.render import RenderError
 from dj_collection_set_builder.render_timing import render_coordinates
 from dj_collection_set_builder.section_hls import render_hls
 from dj_collection_set_builder.section_mix import compile_sections
+from dj_collection_set_builder.transition_balance import balance
 from dj_collection_set_builder.transition_plan import revise
 from dj_collection_set_builder.transition_render import render_edit
 
@@ -201,7 +202,7 @@ def handler(event, context):
             update(edit=edit, editStart_s=compiled["editStart_s"])
         else:
             try:
-                compiled = compile_sections(rows, ranked=True)
+                compiled = compile_sections(rows, ranked=job.get("rankVersion") == 1)
                 # Persist and pin the same order used by the renderer and edits.
                 by_id = {r["id"]: r for r in rows}
                 rows = [by_id[s["track_id"]] for s in compiled["plan"]["segments"]]
@@ -209,14 +210,6 @@ def handler(event, context):
                 raise RenderError(
                     "Cannot fit safe transitions of at least eight bars for these tracks. Try a different order."
                 ) from error
-        if not lab:
-            update(
-                trackIds=[s["track_id"] for s in compiled["plan"]["segments"]],
-                duration_s=compiled["duration_s"],
-                warnings=compiled["warnings"],
-                plan=compiled["plan"],
-                recipe_key=compiled["key"],
-            )
         source = work / "sources"
         source.mkdir()
         out = work / "render"
@@ -259,8 +252,8 @@ def handler(event, context):
                 raise RenderError("Source checksum mismatch.")
             if cancelled():
                 raise RenderError("Mix cancelled.")
-            track_levels.prepare(levels, table.name, job, t, dest, meter_deadline)
-            return {"sha256": t["sha256"], "s3_version_id": head["VersionId"]}
+            frames = track_levels.prepare(levels, table.name, job, t, dest, meter_deadline)
+            return {"sha256": t["sha256"], "s3_version_id": head["VersionId"]}, frames
 
         phase = "fetching sources"
 
@@ -275,13 +268,24 @@ def handler(event, context):
         with ThreadPoolExecutor(max_workers=3) as pool:
             if editing:
                 prior = pool.submit(fetch_parent)
-            versions = list(pool.map(fetch, rows))
+            versions, profiles = map(list, zip(*pool.map(fetch, rows)))
             if editing:
                 recording = prior.result()
                 saved = parent["source_versions"]
                 if versions != saved[transition - 1 : transition + 1]:
                     raise RenderError("Source versions changed since this mix was created.")
                 versions = saved
+
+        if not lab:
+            if editing or job.get("balanceVersion") == 1:
+                balance(compiled, rows, profiles)
+            update(
+                trackIds=[s["track_id"] for s in compiled["plan"]["segments"]],
+                duration_s=compiled["duration_s"],
+                warnings=compiled["warnings"],
+                plan=compiled["plan"],
+                recipe_key=compiled["key"],
+            )
 
         def cache():
             table.put_item(Item={

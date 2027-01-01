@@ -106,7 +106,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
    const allowed=editing?['parentId','transition','prompt','originalPrompt']:lab?['lab','trackIds','title','recipes','auditionOf']:['trackIds','title'];
    if(Object.keys(body).some(k=>!['releaseId','idempotencyKey',...allowed].includes(k))||
       typeof body.idempotencyKey!=='string'||!uuid.test(body.idempotencyKey))fail(400,'Invalid mix request.');
-   let requestHash,previousHash,legacyHash,recipes,parentExpiry;
+   let requestHash,previousHash,tempoHash,legacyHash,recipes,parentExpiry;
    if(editing){
     if(typeof body.parentId!=='string'||!uuid.test(body.parentId)||
        !Number.isInteger(body.transition)||body.transition<1||body.transition>9||
@@ -144,7 +144,8 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
     }else{
      legacyHash=sha(JSON.stringify([config.releaseId,config.mixBuild,body.trackIds]));
      previousHash=sha(JSON.stringify(['section-eq-v1',legacyHash]));
-     requestHash=sha(JSON.stringify(['tempo-dynamics-v1',legacyHash]));
+     tempoHash=sha(JSON.stringify(['tempo-dynamics-v1',legacyHash]));
+     requestHash=sha(JSON.stringify(['transition-balance-v1',legacyHash]));
     }
    }
    // Only a retry with the original key may reconnect to a pre-ranking render.
@@ -153,7 +154,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
    const partition=stateOwner(config,owner);
    const hex=sha(partition+'\n'+body.idempotencyKey).slice(0,32),id=`${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
    const existing=await db.get('MIX#'+id);
-   if(existing){if(!ownsJob(config,existing,owner)||![requestHash,priorHash,previousHash,legacyHash].filter(Boolean).includes(existing.requestHash))fail(409,'This request key belongs to different inputs.');return send(await get(id,owner));}
+   if(existing){if(!ownsJob(config,existing,owner)||![requestHash,priorHash,previousHash,tempoHash,legacyHash].filter(Boolean).includes(existing.requestHash))fail(409,'This request key belongs to different inputs.');return send(await get(id,owner));}
    const cached=await db.get('MIXCACHE#'+owner+'#'+requestHash);
    if(cached?.ttl>now()){const j=await get(cached.jobId,owner);if(j.status==='complete')return publicJob(j);}
    let inputs;
@@ -170,7 +171,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
      ...(body.originalPrompt!==undefined?{originalPrompt:body.originalPrompt}:{}),
      revision,title:baseTitle+' · Edit '+revision
     };
-   }else inputs={...(lab?{lab:true}:{}),...(audition?{auditionOf:body.auditionOf}:{}),...(recipes?{recipes}:{}),title:body.title.trim()||'DJ mix',trackIds:body.trackIds};
+   }else inputs={rankVersion:1,...(lab?{lab:true}:{balanceVersion:1}),...(audition?{auditionOf:body.auditionOf}:{}),...(recipes?{recipes}:{}),title:body.title.trim()||'DJ mix',trackIds:body.trackIds};
    const stamp=now(),job={pk:'MIX#'+id,sk:'META',id,owner,...jobScope(config),...inputs,releaseId:config.releaseId,requestHash,status:'dispatching',created:stamp,deadline:stamp+900,ttl:parentExpiry??stamp+7*86400};
    const slot=await db.get('MIXSLOT');if(slot?.deadline>stamp){const old=await db.get('MIX#'+slot.jobId);if(old&&!terminal.has(old.status))fail(429,'A mix is rendering. Try again when it finishes.');}
    const day=new Date(stamp*1000).toISOString().slice(0,10);
