@@ -2,6 +2,7 @@ import {visibleOverlap} from './edit-progress.js';
 import {trackFacts} from './library-query.js';
 import {formatTime} from './model.js';
 import {automationBars, mountEditor} from './mix-editor.js';
+import {deckMeter} from './track-levels.js';
 import {loadPeaks, peakStrip} from './mix-waveform.js';
 import {serverlessTransport} from './serverless.js';
 import {deckFrame, sourceTime, transitions, sectionSpans, sectionStrip, activeSection, canSeekSection, beatMarkers, laneWindow} from './mix-timeline.js';
@@ -66,6 +67,7 @@ function deckHTML(letter, color) {
     <div class="mv-times"><span></span>
       <label hidden><b></b><select aria-label="Jump to section on deck ${letter}"></select></label>
       <span></span></div>
+    <div class="mv-meter" aria-label="Source loudness"><span></span><i></i><span></span></div>
     <div class="mv-controls">
       <div class="mv-tempo">Tempo<strong></strong>BPM</div>
       ${['Low','Mid','High'].map(label => `<div class="mv-eq">${label}<i></i><span></span></div>`).join('')}
@@ -431,6 +433,7 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit, 
   const menu = transitionMenu(root.querySelector('.mv-menu'),joins,playAt);
   const stack = root.querySelector('.mv-stack');
   const lanes = [...stack.querySelectorAll('.mv-wave')].map(waveLane);
+  const meters = [...root.querySelectorAll('.mv-meter')].map(deckMeter);
   let span = 6, raf, lastPaint = -Infinity, userZoom = false;
   const [out,windowLabel,into]=root.querySelector('.mv-zoom').children;
   function zoom(seconds) {
@@ -469,7 +472,10 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit, 
   const numbers=root.querySelector('.mv-ruler .mv-numbers').children;
   let lastTime, nextJoin, pair, target, releasePreview, progress;
   function paint(time) {
-    pair.forEach((deck,i)=>lanes[i].update(deck.clip,time,span));
+    pair.forEach((deck,i)=>{
+      lanes[i].update(deck.clip,time,span);
+      meters[i](deck.clip,time);
+    });
     if (target) markOverlap(waveMark,target,time-span/2,span);
     lastTime=time;
   }

@@ -1,5 +1,9 @@
 # Documentation and Plan Changelog
 
+## 2027-01-01 — Track loudness
+
+[Resonant 0.7.0](TRACK_LOUDNESS.md) adds source loudness curves during hosted mix preparation. Track details and both DJ decks use saved loudness measurements.
+
 ## 2026-12-30 — Private hosted library
 
 The personal library, PlaylistIQ results and mixes require owner access. Listener sign-in clears previous media cookies.

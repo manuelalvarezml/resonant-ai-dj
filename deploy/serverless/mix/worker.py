@@ -14,8 +14,9 @@ from pathlib import Path
 
 import boto3
 from botocore.config import Config
-from edit_intent import translate
+import track_levels
 from catalogs import Policy, default_mix, personal_engine
+from edit_intent import translate
 
 from dj_collection_set_builder.ingest import sha256_file
 from dj_collection_set_builder.mix_lab import compile_lab
@@ -228,6 +229,12 @@ def handler(event, context):
         ):
             raise RenderError("Insufficient temporary storage for this playlist.")
 
+        # Scan only cache misses while the existing, bounded download pool is active.
+        # Keep meter I/O separate from the renderer's retry policy.
+        levels = boto3.client("dynamodb", region_name="us-east-2",
+                              config=Config(connect_timeout=1, read_timeout=1,
+                                            retries={"total_max_attempts": 1}))
+
         def fetch(t):
             if cancelled():
                 raise RenderError("Mix cancelled.")
@@ -250,6 +257,9 @@ def handler(event, context):
             )
             if sha256_file(dest) != t["sha256"]:
                 raise RenderError("Source checksum mismatch.")
+            if cancelled():
+                raise RenderError("Mix cancelled.")
+            track_levels.prepare(levels, table.name, job, t, dest, meter_deadline)
             return {"sha256": t["sha256"], "s3_version_id": head["VersionId"]}
 
         phase = "fetching sources"
@@ -261,6 +271,7 @@ def handler(event, context):
                 raise RenderError("The original mix could not be verified.")
             return path
 
+        meter_deadline = time.monotonic() + min(15, context.get_remaining_time_in_millis() / 1000 - 45)
         with ThreadPoolExecutor(max_workers=3) as pool:
             if editing:
                 prior = pool.submit(fetch_parent)
