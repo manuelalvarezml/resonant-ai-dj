@@ -65,3 +65,57 @@ test('the deck faders honor delayed entries and early exits, including a dip to 
     assert.equal(render({...cue,...invalid}),null);
   }
 });
+
+import {presets,tools,recipeName,recipeSummary,recipeRequest} from '../src/lab-recipes.js';
+
+test('presets are distinct compositions with editable ingredients, including mixed automatic slots',()=>{
+  assert.equal(presets.length,36);
+  for(const {name,settings} of presets){
+    assert.equal(recipeName(settings),name);
+    assert.ok(recipeSummary(settings).length>0);
+    assert.deepEqual(Object.keys(settings).sort(),Object.keys(tools).sort());
+  }
+  const r=presets[0].settings;
+  const changed={...r,loopA:'half',loopB:'beat',platter:'brake',tail:'hall'};
+  assert.equal(recipeName(changed),'Custom');
+  assert.match(recipeSummary(changed),/Loop A.*Loop B.*Brake.*Hall reverb/);
+  assert.deepEqual(recipeRequest([changed,r,'auto']),{recipes:[changed,r,'auto']});
+  assert.throws(()=>recipeRequest([r,{...r},'auto']),/identical/);
+  assert.deepEqual(recipeRequest(['auto','auto','auto']),{});
+});
+
+test('unconfirmed recipe submissions reuse a key for the same settings only',async t=>{
+  const prior=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+  const store=new Map();
+  Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{
+    getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)
+  }});
+  t.after(()=>prior?Object.defineProperty(globalThis,'sessionStorage',prior):delete globalThis.sessionStorage);
+  const cloud={manifest:{releaseId:'release'},user:{id:'listener'}};
+  const calls=[];
+  const send=async(path,body)=>{calls.push(body);throw Error('offline');};
+  const submit=r=>assert.rejects(submitPair(cloud,tracks.slice(0,2),send,[r,'auto','auto']),/offline/);
+  const r=presets[0].settings;
+  await submit(r);
+  await submit({...r,loopA:'beat'});
+  await submit(Object.fromEntries(Object.entries(r).reverse()));
+  assert.deepEqual(calls[0],calls[2]);
+  assert.notEqual(calls[0].idempotencyKey,calls[1].idempotencyKey);
+});
+
+test('equal power, independent mids and highs, and beat rolls follow the rendered clock',()=>{
+  const s={start_s:0,end_s:21,source_bpm:120,target_bpm:120,gain_db:0};
+  const segments=[{...s,track_id:'a',end_s:19,loops:[{start_s:10.75,length_s:.25,repeats:8}]},{...s,track_id:'b'}];
+  const join={style:'section_eq_v1',duration_bars:8,overlap_s:16,swap_s:8,entry_s:7,attack_s:2,hold_s:7,
+    exit_s:9,ramp_s:.12,curve:'qsin',mid_s:8.5,high_s:7.5,band_s:.35};
+  const timeline=overrides=>mixTimeline({segments,duration:26,transitions:[{...join,...overrides}]},tracks);
+  const clips=timeline();
+  const frame=t=>deckFrame(clips,transitions(clips),t).decks;
+  const [a,b]=frame(13);
+  assert.ok(Math.abs(a.level**2+b.level**2-1)<1e-9);
+  assert.deepEqual(a.bands,[0,1,0]);
+  assert.deepEqual(b.bands,[0,0,1]);
+  assert.equal(frame(12.8)[0].visit.repeat,8);
+  assert.equal(frame(13)[0].visit,undefined);
+  for(const bad of [{curve:'foo'},{mid_s:-1},{band_s:0},{high_s:16}])assert.equal(timeline(bad),null);
+});

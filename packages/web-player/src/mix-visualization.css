@@ -481,3 +481,65 @@
   .lab-about button{min-height:32px}
   .mix-lab .mv-wave{height:26px}
 }
+
+/* One comparison has three slots. Keep the mixer out of the track list
+   until someone chooses Tools, and edit one recipe at a time. */
+.lab-recipe-row{display:grid;grid-template-columns:minmax(175px,.96fr) repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.lab-trio,.lab-slot,.lab-tool-head{display:flex;align-items:center;gap:8px;min-width:0}
+.lab-trio,.lab-slot b,.lab-tools legend{font:bold 14px Arial,sans-serif}
+.lab-trio{justify-content:space-between}
+.lab-slot,.lab-trio select,.lab-tools select{border:1px solid #545451;background:var(--surface)}
+.lab-slot{padding-left:10px;gap:3px}
+.lab-slot b{font:13px 'Geist Mono',monospace;color:#bdbdbb}
+.mix-lab [data-recipes] select{height:39px;color:var(--text);padding:0 5px;font:14px Arial,sans-serif;min-width:0;text-overflow:ellipsis;cursor:pointer}
+.lab-slot label{position:relative;display:flex;align-items:center;flex:1;min-width:0;padding:3px 15px 3px 4px;min-height:39px;font:14px/1.1 Arial,sans-serif}
+.lab-slot label::after{content:"";position:absolute;right:5px;width:6px;height:6px;transform:rotate(45deg);border:solid currentColor;border-width:0 2px 2px 0}
+.lab-slot label:focus-within{outline:2px solid #a5ccff}
+.lab-slot select{position:absolute;inset:0;width:100%;height:100%!important;opacity:0}
+.lab-slot option,.lab-slot optgroup{background:var(--surface)}
+.lab-slot button,.lab-tool-head button{font:bold 13px Arial,sans-serif;min-height:39px;padding:0 10px;color:#a5ccff}
+.lab-slot button:hover,.lab-slot button[aria-expanded=true],.lab-tool-head button:hover{background:#233245}
+.lab-slot:has([aria-expanded=true]){border-color:#a5ccff}
+.lab-tools{border-top:1px solid var(--line);padding-bottom:14px}
+.lab-tool-head{padding:6px 0;flex-wrap:wrap;line-height:1.3}
+.lab-tool-head strong{font:bold 16px Arial,sans-serif}
+.lab-tool-head span,.mix-lab .lab-tools p{color:#bbb;font:14px/1.4 Arial,sans-serif}
+.lab-tool-head span{margin-right:auto;flex:1;min-width:140px}
+.lab-tool-head button:last-child{background:var(--text);color:var(--ink);min-width:64px}
+.lab-rack{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.lab-tools fieldset{border:none;border-top:1px solid #646460;min-width:0;margin:0;padding:6px 0}
+.lab-tools legend{padding:0 8px 0 0}
+.lab-tools fieldset:nth-child(2) legend{color:#74b1ff}
+.lab-tools fieldset:nth-child(3) legend{color:#ff82a3}
+.lab-tools fieldset label{display:grid;grid-template-columns:36% minmax(0,1fr);align-items:center;font:14px Arial,sans-serif;color:#ccc;margin-bottom:4px}
+.mix-lab .lab-tools select{width:100%;height:33px}
+.lab-about p{overflow-wrap:anywhere}
+@media(max-width:980px){
+  .lab-recipe-row,.lab-rack{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lab-tools fieldset:nth-child(4){grid-column:2;grid-row:1}
+  .lab-tools fieldset:nth-child(3){grid-column:2;grid-row:2}
+}
+@media(max-width:700px){
+  .lab-recipe-row{gap:5px;margin-bottom:10px}
+  .lab-trio{font-size:13px;gap:4px}
+  .lab-slot{padding-left:6px}
+  .lab-slot button{padding:0 5px;font-size:12px}
+  .mix-lab [data-recipes] select{padding:0 2px;font-size:16px}
+  .lab-rack{gap:6px 12px}
+  .lab-tools fieldset label{grid-template-columns:1fr;gap:3px;font-size:12px;margin:6px 0}
+  .lab-tool-head span{order:1;flex-basis:100%}
+  .lab-tool-head strong{margin-right:auto;font-size:14px}
+  .lab-tool-head button{padding:0 4px}
+  .lab-about{flex-wrap:wrap}
+  .lab-about p{flex-basis:100%}
+  .lab-about button{max-width:none;padding-right:12px}
+}
+@media(max-width:510px){
+  .lab-recipe-row{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .lab-trio{grid-column:1/-1;font-size:15px}
+  .lab-trio select{max-width:65%;margin-left:auto}
+  .lab-slot{display:grid;grid-template-columns:minmax(0,1fr);gap:0;padding:0}
+  .lab-slot b{display:none}
+  .lab-slot label{font-size:13px;justify-content:center;text-align:center;overflow-wrap:anywhere}
+  .lab-slot button{border-top:1px solid var(--line);min-height:34px}
+}

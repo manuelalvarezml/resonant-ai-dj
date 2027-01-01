@@ -1,5 +1,9 @@
 # Staged web-player build
 
+## 2027-01-01 — Mix Lab recipes
+
+Compare presets or custom transitions while preserving automatic selection. See [the workflow and remaining listening checks](WORK_LOG.md#2027-01-01--mix-lab-recipes).
+
 ## 2026-12-30 — Full track sections
 
 [Deck section strips](../../docs/TRANSITION_EDITOR.md#using-the-numbers) show the full source and shade unused audio gray. Preserve the existing edit numbers, cue positions and beat matching.

@@ -1,5 +1,9 @@
 # DJ Collection Analyzer & Set Builder — Product Plan
 
+## 2027-01-01 — Mix Lab recipes
+
+The [two-deck comparison](docs/MIX_LAB.md) supports editable recipes and automatic slots. Evaluate the new combinations by listening before changing automatic ranking or full mixes.
+
 ## 2026-12-30 — Full track sections
 
 [Deck section strips](docs/TRANSITION_EDITOR.md#using-the-numbers) show the full source and shade unused audio gray. Preserve the existing edit numbers, cue positions and beat matching.

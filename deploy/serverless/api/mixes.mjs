@@ -1,5 +1,6 @@
 import {createHash,createSign} from 'node:crypto';
 import {stateOwner,jobScope,ownsJob} from './libraries.mjs';
+import {labRecipes} from './lab-recipes.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const terminal=new Set(['complete','failed','cancelled','expired']);
@@ -53,6 +54,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
   available_s:j.available_s??0,error:j.error??null,warnings:j.warnings??[],expiresAt:j.ttl*1000,
   editable:editable(j),
   ...(j.lab?{lab:true,trackIds:j.trackIds,rendering:j.rendering}:{}),
+  ...(j.lab&&j.recipes?{recipes:labRecipes(j.recipes)}:{}),
   ...(j.parentId?{parentId:j.parentId,rootId:j.rootId,revision:j.revision,
       transition:j.transition,editStage:editStage(j)}:{}),
   ...(j.status==='complete'&&Number.isFinite(j.editStart_s)?
@@ -98,10 +100,10 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
    if(body.releaseId!==config.releaseId)fail(409,'The library changed. Reload before creating a mix.');
    const editing=Object.hasOwn(body,'parentId');
    const lab=body.lab===true&&!editing;
-   const allowed=editing?['parentId','transition','prompt','originalPrompt']:lab?['lab','trackIds','title']:['trackIds','title'];
+   const allowed=editing?['parentId','transition','prompt','originalPrompt']:lab?['lab','trackIds','title','recipes']:['trackIds','title'];
    if(Object.keys(body).some(k=>!['releaseId','idempotencyKey',...allowed].includes(k))||
       typeof body.idempotencyKey!=='string'||!uuid.test(body.idempotencyKey))fail(400,'Invalid mix request.');
-   let requestHash,previousHash,legacyHash;
+   let requestHash,previousHash,legacyHash,recipes;
    if(editing){
     if(typeof body.parentId!=='string'||!uuid.test(body.parentId)||
        !Number.isInteger(body.transition)||body.transition<1||body.transition>9||
@@ -120,8 +122,14 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
      fail(400,'Choose 2–10 different library tracks and a short mix title.');
     if(lab){
      if(body.trackIds.length!==2)fail(400,'Choose two different tracks for Mix Lab.');
-     previousHash=sha(JSON.stringify(['mix-lab-v1',config.releaseId,config.mixBuild,body.trackIds]));
-     requestHash=sha(JSON.stringify(['mix-lab-v2',previousHash]));
+     const selected=Object.hasOwn(body,'recipes')?labRecipes(body.recipes):[];
+     if(selected.some(r=>r!=='auto')){
+      recipes=selected;
+      requestHash=sha(JSON.stringify(['mix-lab-recipes-v1',config.releaseId,config.mixBuild,body.trackIds,recipes]));
+     }else{
+      previousHash=sha(JSON.stringify(['mix-lab-v1',config.releaseId,config.mixBuild,body.trackIds]));
+      requestHash=sha(JSON.stringify(['mix-lab-v2',previousHash]));
+     }
     }else{
      legacyHash=sha(JSON.stringify([config.releaseId,config.mixBuild,body.trackIds]));
      previousHash=sha(JSON.stringify(['section-eq-v1',legacyHash]));
@@ -148,7 +156,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
      ...(body.originalPrompt!==undefined?{originalPrompt:body.originalPrompt}:{}),
      revision,title:baseTitle+' · Edit '+revision
     };
-   }else inputs={...(lab?{lab:true}:{}),title:body.title.trim()||'DJ mix',trackIds:body.trackIds};
+   }else inputs={...(lab?{lab:true}:{}),...(recipes?{recipes}:{}),title:body.title.trim()||'DJ mix',trackIds:body.trackIds};
    const stamp=now(),job={pk:'MIX#'+id,sk:'META',id,owner,...jobScope(config),...inputs,releaseId:config.releaseId,requestHash,status:'dispatching',created:stamp,deadline:stamp+900,ttl:stamp+7*86400};
    const slot=await db.get('MIXSLOT');if(slot?.deadline>stamp){const old=await db.get('MIX#'+slot.jobId);if(old&&!terminal.has(old.status))fail(429,'A mix is rendering. Try again when it finishes.');}
    const day=new Date(stamp*1000).toISOString().slice(0,10);

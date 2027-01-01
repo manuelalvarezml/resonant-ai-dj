@@ -1,5 +1,9 @@
 # Agent takeover — DJ Collection Set Builder
 
+## 2027-01-01 — Mix Lab recipes
+
+[Mix Lab](docs/MIX_LAB.md) supports 36 presets and three independently editable previews. Keep the API and worker tool lists aligned with the player. Preserve the existing automatic path, private history and full mix behavior.
+
 ## Automated releases
 
 Every green PR merge to main triggers [production verification and rollback](ops/production/README.md).

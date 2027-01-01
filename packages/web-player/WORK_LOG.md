@@ -1042,3 +1042,22 @@ checks, both builds and the local manifest check passed. Offline Chrome
 checked 54 deck views across three timelines, with ramp positions and
 320, 390, 768 and 1320 px layouts. No physical device test. Check the
 production workflow after merge and open a saved mix with a partial intro.
+
+## 2027-01-01 — Mix Lab recipes
+
+The owner requested combinations of DJ tools including loops and stretching.
+Version 0.7.0 adds 36 presets across 12 trios. Choose individual recipes or
+open Tools to combine 19 settings. The player displays resolved timing and
+adjustments, restores recent comparisons and keeps automatic jobs readable.
+Changes cover lab-recipes.js, mix-lab.js, mix-timeline.js, mix-visualization.js
+and CSS, API projection, worker, recipe planner, graph, tests and app status.
+
+The first phone check found clipped names. Wrapping slot labels fixed them.
+Offline Chrome checked selection, custom editing, duplicate prevention,
+one submission, playback of all three synthetic M4As, reopening and reload
+at 320, 390, 768 and 1280 px. The first sandboxed player run could not bind
+loopback. The full run with local test servers passed 275 player tests.
+Both builds, manifest checks and 129 module syntax checks passed. The API
+passed 99 tests. The planner and audio checks are in the project experiment
+log. Run npm test from this package and check the production workflow after
+merge. Real-track listening and physical phone acceptance remain open.

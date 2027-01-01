@@ -290,3 +290,30 @@ def test_tempo_glide_keeps_transients_on_the_clock_and_preserves_pitch(a, b):
     # No silent holes at the internal crossfades.
     tone = out[: len(out) // 2205 * 2205, 1].reshape(-1, 2205)
     assert np.min(np.sqrt(np.mean(tone**2, axis=1))) > 0.035
+
+
+def test_lab_preset_bank_renders_unique_verified_previews(tmp_path):
+    """Run the player's complete bank through the same AAC path as the worker."""
+    import json
+    import tempfile
+
+    from dj_collection_set_builder.mix_lab import compile_lab
+
+    rows = sources(tmp_path)[:2]
+    bank = json.loads(subprocess.check_output([
+        "node", "--input-type=module", "-e",
+        "import {collections} from './packages/web-player/src/lab-recipes.js';"
+        "console.log(JSON.stringify(Object.values(collections).map(g=>g.map(p=>p.settings))))",
+    ], cwd=Path(__file__).parents[1]))
+    hashes = set()
+    for group in bank:
+        _, previews = compile_lab(rows, group)
+        for preview in previews:
+            with tempfile.TemporaryDirectory(dir=tmp_path) as folder:
+                result = render_hls(tmp_path, preview, Path(folder) / "output")
+                assert result["measurements"]["aac"]["true_peak"] <= -1
+                assert abs(result["duration_s"] - preview["duration_s"]) <= .08
+                digest = result["hashes"]["mix.m4a"]
+                assert digest not in hashes, preview["plan"]["recipe"]
+                hashes.add(digest)
+    assert len(hashes) == len(bank) * 3

@@ -1,5 +1,6 @@
 import {artworkThumbnail} from './artwork.js';
 import {icon} from './icons.js';
+import {automatic,mountRecipes,recipeName,recipeRequest,recipeSummary} from './lab-recipes.js';
 import {trackFacts} from './library-query.js';
 import {mixTimeline, transitions} from './mix-timeline.js';
 import {mountDecks} from './mix-visualization.js';
@@ -61,67 +62,78 @@ function pairTitle(pair) {
     title.slice(0,47).replace(/[\uD800-\uDBFF]$/,'')+'…').join(' → ');
 }
 
-export async function submitPair(cloud, pair, send=request) {
+export async function submitPair(cloud, pair, send=request, recipes) {
   const trackIds=pair.map(t=>t.id);
   if (trackIds.length!==2 || trackIds[0]===trackIds[1]) throw Error('Choose two different tracks.');
   const releaseId=cloud.manifest.releaseId;
-  const key=['resonant:lab',cloud.scope??cloud.user.id,releaseId,...trackIds].join(':');
+  const settings=recipeRequest(recipes);
+  const key=['resonant:lab',cloud.scope??cloud.user.id,releaseId,...trackIds].join(':')+
+    (settings.recipes?':'+JSON.stringify(settings.recipes):'');
   let saved;
   try { saved=JSON.parse(sessionStorage.getItem(key)); } catch {}
   const idempotencyKey=saved?.until>Date.now()?saved.idempotencyKey:crypto.randomUUID();
   try { sessionStorage.setItem(key,JSON.stringify({idempotencyKey,until:Date.now()+86400000})); } catch {}
   const title=pairTitle(pair);
-  const job=await send('/api/mixes',{releaseId,trackIds,title,lab:true,idempotencyKey});
+  const job=await send('/api/mixes',{releaseId,trackIds,title,lab:true,idempotencyKey,...settings});
   try { sessionStorage.removeItem(key); } catch {}
   return job;
 }
 
-function mountComparison(root, job, result, player, tracks) {
+function mountComparison(root, job, result, player, tracks, edit) {
   const options=result.previews;
+  const recipes=job.recipes??automatic();
+  const label=i=>recipes[i]==='auto'?styles[options[i].technique][0]:recipeName(recipes[i]);
+  const hint=i=>job.recipes?(recipes[i]==='auto'?'Auto ':'Recipe ')+(i+1):i?'Alternative '+i:'Recommended';
   const id='mix:'+job.id;
   const current=()=>player.current?.id===id;
   let active=current()?player.current.preview:0;
   let decks, startAt;
   root.innerHTML=`<div class="lab-choices" role="group" aria-label="Compare transitions">
-    ${options.map(({technique},i)=>`<button type="button" data-style="${i}">
-      <span></span><b>${styles[technique][0]}</b><small>${i?'Alternative '+i:'Recommended'}</small>
+    ${options.map((_,i)=>`<button type="button" data-style="${i}">
+      <span></span><b>${label(i)}</b><small>${hint(i)}</small>
     </button>`).join('')}
     </div><div class="lab-about">
-    <p></p><button type="button" data-jump>Jump to switch</button></div>
+    <p></p><button type="button" data-edit-recipe>Edit recipes</button>
+    <button type="button" data-jump>Jump to switch</button></div>
     <div data-panels></div>`;
   const buttons=[...root.querySelectorAll('[data-style]')];
+  root.querySelector('[data-edit-recipe]').onclick=()=>edit(active);
   const sync=()=>{
     buttons.forEach((button,i)=>{
       const playing=current() && player.current.preview===i && player.wantPlay;
       button.setAttribute('aria-pressed',String(i===active));
-      const label=styles[options[i].technique][0];
-      button.setAttribute('aria-label',(playing?'Pause ':'Play ')+label+(i?'':' (recommended)'));
+      button.setAttribute('aria-label',(playing?'Pause ':'Play ')+label(i)+' · '+hint(i));
       button.querySelector('span').innerHTML=icon(playing?'pause':'play');
     });
   };
   function playAt(start) {
-    const {technique,duration_s}=options[active];
+    const {duration_s}=options[active];
     if (current() && player.current.preview===active && !['ended','error'].includes(player.status)) {
       player.seek(start);
       if (!player.wantPlay) return player.toggle();
       return;
     }
     return player.setQueue([{id,mixId:job.id,preview:active,kind:'mix',sourceVersion:job.id+'-'+active,
-      title:job.title,artist:'Mix Lab · '+styles[technique][0],duration:duration_s,status:'ready',color:0}],
+      title:job.title,artist:'Mix Lab · '+label(active),duration:duration_s,status:'ready',color:0}],
       0,{source:'mix'},start);
   }
   function show(index) {
     active=index;
     const option=options[index];
+    const recipe=recipes[index];
     const clips=mixTimeline(option,tracks);
     const join=clips && transitions(clips)[0];
     const jump=root.querySelector('[data-jump]');
     const tight=join?.automation.entry_s!=null;
     startAt=tight ? Math.max(0,join.start+join.automation.hold_s-4) : 0;
+    const loop=clips?.[0].regions?.[0];
+    if(loop)startAt=Math.min(startAt,Math.max(0,loop.mixStart-1));
     jump.hidden=!join;
     jump.textContent=tight?'From start':'Jump to switch';
     jump.onclick=()=>playAt(tight?0:Math.max(0,join.start+join.automation.swap_s-3));
-    root.querySelector('.lab-about p').textContent=index ? styles[option.technique][1] : reasons[result.recommendation];
+    const summary=recipe==='auto' ? (!job.recipes && !index ? reasons[result.recommendation] : styles[option.technique][1]) :
+      [recipeSummary(recipe),...(option.adjustments??[])].join(' · ');
+    root.querySelector('.lab-about p').textContent=summary;
     decks?.dispose();
     decks=mountDecks(root.querySelector('[data-panels]'),{job:{...job,preview:active,previewStart:startAt},player,
       playAt,load:()=>clips,overview:''});
@@ -145,7 +157,7 @@ function mountComparison(root, job, result, player, tracks) {
 export function mountMixLab(root,{player,tracks,cloud}) {
   const catalog=tracks.filter(t=>t.kind==='cloud' && t.status==='ready').sort((a,b)=>a.title.localeCompare(b.title));
   const byId=new Map(catalog.map(t=>[t.id,t]));
-  if (!sessions.has(cloud)) sessions.set(cloud,{text:['',''],chosen:[]});
+  if (!sessions.has(cloud)) sessions.set(cloud,{text:['',''],chosen:[],recipes:automatic()});
   const state=sessions.get(cloud);
   let closed=false, timer, revision=0, history=[], disposeDecks;
   const $=s=>root.querySelector(s);
@@ -155,10 +167,11 @@ export function mountMixLab(root,{player,tracks,cloud}) {
       <button type="button" class="button secondary" data-new hidden>Change tracks</button>
     </div>
     <form autocomplete="off">
-      <div class="lab-instructions"><p>Choose two tracks or type “Mix <em>title</em> with <em>title</em>” in A. Compare three short transitions on the decks.</p>
+      <div class="lab-instructions"><p>Choose two tracks or type “Mix <em>title</em> with <em>title</em>” in A. Compare three recipes in one render.</p>
         <button type="button" data-swap>⇄ Swap</button>
         <button class="button primary" type="submit">Mix tracks</button>
       </div>
+      <div data-recipes></div>
       <div class="lab-bins">${['Outgoing','Incoming'].map((label,i)=>`<section>
         <label><b>${i?'B':'A'}</b> ${label}<input type="search" aria-label="Deck ${i?'B':'A'} · ${label}" placeholder="Title or artist" maxlength="500"></label>
         <div class="lab-list" role="group" aria-label="${label} tracks"></div>
@@ -171,6 +184,7 @@ export function mountMixLab(root,{player,tracks,cloud}) {
   const form=$('form'), recent=$('select'), results=$('[data-results]'), next=$('[data-new]');
   const message=$('[role=status]'), cancel=$('[data-cancel]'), submit=$('[type=submit]');
   const status=text=>{message.textContent=text;};
+  const refreshRecipes=mountRecipes($('[data-recipes]'),state,()=>status(''));
   const typedPair=()=>state.chosen[0] ? null : parsePair(state.text[0],catalog);
   function renderPair() {
     const command=typedPair();
@@ -233,7 +247,10 @@ export function mountMixLab(root,{player,tracks,cloud}) {
   };
   function choices() {
     const available=history.filter(j=>j.expiresAt>Date.now() && (pending(j)||j.status==='complete'));
-    recent.replaceChildren(new Option('Recent pairs · 7 days',''),...available.map(j=>new Option(j.title,j.id)));
+    recent.replaceChildren(new Option('Recent pairs · 7 days',''),...available.map(j=>{
+      const suffix=j.recipes?' · '+j.recipes.map(recipeName).join(' / ')+' · '+new Date(j.created*1000).toLocaleString():'';
+      return new Option(j.title+suffix,j.id);
+    }));
     recent.value=state.job?.id??'';
     recent.parentElement.hidden=!available.length;
   }
@@ -246,17 +263,18 @@ export function mountMixLab(root,{player,tracks,cloud}) {
     status('');
     cancel.hidden=true;
   }
-  function edit() {
+  function edit(index=-1) {
     reset();
     state.job=null;
     state.editing=true;
     form.hidden=false;
     next.hidden=true;
     recent.disabled=false;
+    refreshRecipes(index);
     renderPair();
     choices();
   }
-  next.onclick=edit;
+  next.onclick=()=>edit();
   recent.onchange=()=>{
     const job=history.find(j=>j.id===recent.value);
     if (job) void open(job);
@@ -267,6 +285,7 @@ export function mountMixLab(root,{player,tracks,cloud}) {
     reset();
     const version=revision;
     state.job=job;
+    state.recipes=job.recipes?.slice()??automatic();
     state.editing=false;
     history=[job,...history.filter(j=>j.id!==job.id)];
     const pair=job.trackIds.map(id=>byId.get(id));
@@ -293,7 +312,7 @@ export function mountMixLab(root,{player,tracks,cloud}) {
       const result=await request('/api/mixes/'+job.id+'?view=timeline');
       if (closed || version!==revision) return;
       status('');
-      disposeDecks=mountComparison(results,job,result,player,tracks);
+      disposeDecks=mountComparison(results,job,result,player,tracks,edit);
       timer=setTimeout(check,Math.max(1000,job.expiresAt-Date.now()+100));
     } catch(error) { reconnect(version,error); }
   }
@@ -361,8 +380,9 @@ export function mountMixLab(root,{player,tracks,cloud}) {
       status('Choose two different tracks.');
       return;
     }
+    try { recipeRequest(state.recipes); } catch(error) { status(error.message); return; }
     state.editing=false;
-    state.submission=submitPair(cloud,pair);
+    state.submission=submitPair(cloud,pair,request,state.recipes);
     void follow(state.submission);
   };
   document.addEventListener('visibilitychange',resume);

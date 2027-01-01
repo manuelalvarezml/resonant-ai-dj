@@ -425,7 +425,7 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit, 
     </div>
     <div class="mv-pair">${deckHTML('A',colors[0])}${deckHTML('B',colors[1])}</div>
     <div data-editor></div>
-    <p>${clips.some(c=>c.sections?.length)?'Gray areas show unused audio. Select a colored section to hear it in the mix. Sections are All-In-One estimates. ':''}Waveforms show source peaks before EQ and fades. Wider views show only downbeat ticks. EQ shows applied gain. Mid and high move together above 180 Hz. Volume shows the fade before channel trim.</p>
+    <p>${clips.some(c=>c.sections?.length)?'Gray areas show unused audio. Select a colored section to hear it in the mix. Sections are All-In-One estimates. ':''}Waveforms and keys describe the source before effects. Wider views show only downbeat ticks. ${joins.some(j=>j.automation?.band_s)?'EQ switches the low, mid and high bands separately.':'Mid and high move together above 180 Hz.'} Volume shows the fade before channel trim.</p>
   </div>`;
   const seek = root.querySelector('input');
   const menu = transitionMenu(root.querySelector('.mv-menu'),joins,playAt);

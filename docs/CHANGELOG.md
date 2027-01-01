@@ -1,5 +1,9 @@
 # Documentation and Plan Changelog
 
+## 2027-01-01 — Mix Lab recipes
+
+[Resonant 0.7.0](MIX_LAB.md) adds 12 trios of editable recipes, three independent tool selections and private comparison recall.
+
 ## 2026-12-30 — Private hosted library
 
 The personal library, PlaylistIQ results and mixes require owner access. Listener sign-in clears previous media cookies.

@@ -1458,3 +1458,7 @@ The player suite passed 248 tests. Across three saved timelines, 54 deck
 views retained the complete source inventory and disabled unused blocks.
 Checks covered a partial intro, ramp positions and four viewport widths.
 See the [web log](packages/web-player/WORK_LOG.md#2026-12-30--full-track-sections).
+
+## 2027-01-01 — Mix Lab recipes
+
+The first stacked FFmpeg test exposed an unspecified stereo layout after the rhythmic envelope. Explicit stereo conversion fixed the failure. The nine stacked examples then encoded successfully. The 36 browser presets produced 36 distinct M4A digests on the generated pair, each within 29 ms of its planned duration and below the −1 dBTP ceiling. All 1,920 seeded combinations of controls across eight synthetic tempo pairs compiled and loaded on the deck timeline. These tests measure timing and signal behavior. Listener preference remains open. See [the recipe guide](docs/MIX_LAB.md).

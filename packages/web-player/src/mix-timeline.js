@@ -142,6 +142,11 @@ export function mixTimeline(plan, tracks) {
       if (!next) continue;
       if (['section_eq_v1','section_free_v1'].includes(next.style)) {
         const {overlap_s,swap_s,hold_s,ramp_s,attack_s,entry_s=0,exit_s=overlap_s} = next;
+        const {curve,mid_s,high_s,band_s}=next;
+        if (curve!=null && curve!=='qsin') return null;
+        if ([mid_s,high_s,band_s].some(v=>v!=null) &&
+            (![mid_s,high_s,band_s].every(Number.isFinite) || !(band_s>0) ||
+             Math.min(mid_s,high_s)<band_s || Math.max(mid_s,high_s)+band_s>overlap_s)) return null;
         if (![8,16,32].includes(next.duration_bars) || ![overlap_s,swap_s,hold_s,ramp_s,attack_s,entry_s,exit_s].every(Number.isFinite) ||
             !(ramp_s > 0 && ramp_s <= swap_s && entry_s >= 0 && hold_s >= 0 && hold_s < exit_s && exit_s <= overlap_s &&
               (next.entry_s == null ? swap_s <= hold_s && attack_s <= swap_s :
@@ -173,7 +178,8 @@ export function transitions(clips) {
   });
 }
 
-// Mirror house_transition_graph: the two bands above 180 Hz share a curve.
+// Classic EQ shares the curve above 180 Hz. A lab isolator can switch
+// the mid and high bands independently around the bass change.
 // The fader is the overall channel envelope before trim and master limiting.
 export function deckFrame(clips, joins, time) {
   const t = Math.max(0, Math.min(time, clips.at(-1).end));
@@ -189,15 +195,21 @@ export function deckFrame(clips, joins, time) {
       const {swap_s,hold_s,ramp_s,attack_s,entry_s=0,exit_s=join.end-join.start} = join.automation;
       const elapsed = t-join.start;
       level = side ? clamp((elapsed-entry_s)/attack_s) : clamp((exit_s-elapsed)/(exit_s-hold_s));
+      if (join.automation.curve==='qsin') level=Math.sin(level*Math.PI/2);
       if (t >= clip.end) level = 0;
       low = clamp((side ? elapsed-swap_s : swap_s-elapsed)/ramp_s);
     }
     const upper = join.fade ? 1 : level;
+    const band=at=>{
+      if (at==null) return upper;
+      const x=(t-join.start-at)/(2*join.automation.band_s);
+      return clamp(.5+(side?x:-x));
+    };
     const source=clip.source ?? clip;
     const position=clamp((sourceTime(clip,t)-source.start)/(source.end-source.start));
     const visit=clip.pieces?.find(p=>p.loop && t>=p.start && t<p.end);
     const {tempo,rate,sourceBpm}=tempoAt(clip,t);
-    return {clip, position, tempo, rate, sourceBpm, level, bands:[low, upper, upper],visit,
+    return {clip, position, tempo, rate, sourceBpm, level, bands:[low, band(join.automation?.mid_s), band(join.automation?.high_s)],visit,
       loop:visit?.repeat ? visit : undefined,
       state:t < clip.start ? 'Cued' : t >= clip.end ? 'Ended' :
         t >= join.start && t < join.end ? (side ? 'In' : 'Out') : 'Solo'};

@@ -1,5 +1,9 @@
 # Web player takeover
 
+## 2027-01-01 — Mix Lab recipes
+
+[Mix Lab](../../docs/MIX_LAB.md) adds a trio selector and per-slot Tools. Keep settings in slot order for retry, history and playback. Reopening or editing a comparison never submits a job.
+
 ## 2026-12-30 — Full track sections
 
 [Deck section strips](../../docs/TRANSITION_EDITOR.md#using-the-numbers) show the full source and shade unused audio gray. Preserve the existing edit numbers, cue positions and beat matching.
