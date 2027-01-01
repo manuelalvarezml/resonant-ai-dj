@@ -54,6 +54,7 @@ shipped in **0.4.0**. **0.4.1** adds live edit progress and version comparison.
 **0.6.2** shows full source sections and shades unused portions gray.
 **0.7.0** adds full-track loudness curves and pre-trim deck meters.
 **0.8.0** adds [composable Mix Lab recipes](docs/MIX_LAB.md).
+**0.9.0** ranks recipes in Mix Lab and DJ mixes and adds a separate fourth audition.
 Existing engine, catalog and PlaylistIQ
 version numbers remain independent. The revision verification record uses
 `resonant/transition-edit/1`.

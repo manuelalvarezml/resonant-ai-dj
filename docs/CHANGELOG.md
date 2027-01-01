@@ -1,5 +1,9 @@
 # Documentation and Plan Changelog
 
+## 2027-01-01 — Ranked transitions and fourth audition
+
+[Resonant 0.9.0](MIX_LAB.md) ranks three recipes from the catalog for a pair, applies the winner at each new full mix transition and adds a replaceable fourth audition.
+
 ## 2027-01-01 — Mix Lab recipes
 
 [Resonant 0.8.0](MIX_LAB.md) adds 12 trios of editable recipes, three independent tool selections and private comparison recall.

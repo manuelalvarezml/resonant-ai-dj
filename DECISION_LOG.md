@@ -922,3 +922,13 @@ avoids a library migration and preserves current gain, ranking and audio.
 ## 2027-01-01 — Mix Lab recipes
 
 Keep the established automatic recommendations and add [explicit combinations](docs/MIX_LAB.md). Store ordered, bounded tool settings independently of display names. Resolve clock and source positions in the worker. Keep one admission for three comparisons, preserve seven-day ownership and keep these effects out of full sets.
+
+## 2027-01-01 — Rank the catalog and share the first choice with full mixes
+
+The new owner request supersedes the initial five-style policy. Rank the
+catalog on the actual ordered pair and its measured overlap. First place
+must fit between adjacent tempo changes without shifting solo material.
+Use contrasting alternatives and retain manual overrides in Mix Lab.
+A separate, single-preview job keeps the first three playable and avoids
+rendering them again. Reuse completed choices within the comparison.
+See [the ranking and delivery rules](docs/MIX_LAB.md).

@@ -199,7 +199,9 @@ def test_lab_distinct_audio_and_separate_faders(tmp_path: Path):
 
     rows = sources(tmp_path)[:2]
     rows[1]["downbeats_s"] = []
-    reason, previews = compile_lab(rows)
+    from dj_collection_set_builder.recipe_catalog import CATALOG
+
+    reason, previews = compile_lab(rows, [CATALOG[k] for k in ("Crossfade", "Quick cut", "Fade through")])
     assert reason == "phase"
     levels = {}
     for c in previews:
@@ -317,3 +319,27 @@ def test_lab_preset_bank_renders_unique_verified_previews(tmp_path):
                 assert digest not in hashes, preview["plan"]["recipe"]
                 hashes.add(digest)
     assert len(hashes) == len(bank) * 3
+
+def test_ranked_set_uses_distinct_insert_chains_and_supports_local_edits(tmp_path):
+    from dj_collection_set_builder.mix_lab import compile_lab
+
+    rows = sources(tmp_path)
+    rows[1]["key"]["camelot"] = "9B"
+    compiled = compile_sections(rows, ranked=True)
+    plan = compiled["plan"]
+    # A sweep on both sides of the middle track must address separate filters.
+    for i, join in enumerate(plan["transitions"]):
+        _, previews = compile_lab(rows[i:i+2])
+        assert join["recipe_name"] == "High sweep"
+        assert join["recipe_name"] == previews[0]["plan"]["transitions"][0]["recipe_name"]
+    result = render_hls(tmp_path, compiled, tmp_path / "ranked")
+    assert result["measurements"]["aac"]["true_peak"] <= -1
+    assert abs(result["duration_s"] - plan["estimated_duration_s"]) < 0.06
+    cut = revise(plan, rows, 1, {"fadeBars": 2})
+    assert "recipe_name" not in cut["plan"]["transitions"][0]
+    assert cut["plan"]["transitions"][1] == plan["transitions"][1]
+    parent = tmp_path / "ranked/mix.m4a"
+    render_edit(tmp_path, parent, cut, tmp_path / "edited")
+    old, new = hashes(parent), hashes(tmp_path / "edited/mix.m4a")
+    assert old[:cut["first"]] == new[:cut["first"]]
+    assert old[cut["last"]:] == new[cut["last"]+cut["shift"]:]

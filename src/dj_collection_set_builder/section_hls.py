@@ -54,6 +54,15 @@ def render_hls(
             raise RenderError("Mix limit is 10 tracks / 60 minutes.")
         version, _ = require_ffmpeg()
         inputs, graph = compile_graph(source, plan)
+        # Ten tracks with tempo glides and independent sweep commands can
+        # exceed Linux's per-argument limit. Keep the script local to the
+        # render directory and out of the explicit publication list.
+        graph_args = ["-filter_complex", graph]
+        if len(graph) > 100_000:
+            script = directory / "mix.ffgraph"
+            script.write_text(graph)
+            option = "-/filter_complex" if int(version.split(".")[0]) >= 7 else "-filter_complex_script"
+            graph_args = [option, str(script)]
         command = [
             "ffmpeg",
             "-y",
@@ -68,8 +77,7 @@ def render_hls(
                 else []
             ),
             *inputs,
-            "-filter_complex",
-            graph,
+            *graph_args,
             "-map",
             "[delivery]",
             "-map_metadata",

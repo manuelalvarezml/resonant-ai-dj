@@ -1,5 +1,9 @@
 # Web player takeover
 
+## 2027-01-01 — Ranked transitions and fourth audition
+
+[Mix Lab](../../docs/MIX_LAB.md) keeps the three choices stable and shows an independent catalog audition. Slot four uses the audition job ID and preview zero. On navigation, read the comparison and its audition history without submitting. The full mix transition menu shows each selected recipe.
+
 ## 2027-01-01 — Mix Lab recipes
 
 [Mix Lab](../../docs/MIX_LAB.md) adds a trio selector and per-slot Tools. Keep settings in slot order for retry, history and playback. Reopening or editing a comparison never submits a job.

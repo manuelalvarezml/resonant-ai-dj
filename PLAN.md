@@ -1,5 +1,9 @@
 # DJ Collection Analyzer & Set Builder — Product Plan
 
+## 2027-01-01 — Ranked transitions and fourth audition
+
+The owner requested automatic top-three comparisons and the best match at every transition. [Mix Lab](docs/MIX_LAB.md) now keeps the trio fixed while a separate fourth slot auditions a catalog selection. Listening tests on real transitions remain open.
+
 ## 2027-01-01 — Mix Lab recipes
 
 The [two-deck comparison](docs/MIX_LAB.md) supports editable recipes and automatic slots. Evaluate the new combinations by listening before changing automatic ranking or full mixes.

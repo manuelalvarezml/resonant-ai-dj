@@ -276,13 +276,13 @@ export function createHandler({db,objects,uploadStore,dispatch,dispatchMix,secre
           loops:loops?.map(({start_s,length_s,repeats,exit,first_section,last_section})=>({
             start_s,length_s,repeats,...(Number.isInteger(first_section)?{first_section,last_section,exit:exit===true}:{})
           }))})),
-      transitions:plan.transitions.map(({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s,entry_s,exit_s,curve,mid_s,high_s,band_s})=>({
-       style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s,entry_s,exit_s,curve,mid_s,high_s,band_s
+      transitions:plan.transitions.map(({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s,entry_s,exit_s,curve,mid_s,high_s,band_s,recipe_name,fit})=>({
+       style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s,entry_s,exit_s,curve,mid_s,high_s,band_s,recipe_name,fit
       }))
      };
     }
     if(job.lab){
-     if(job.status!=='complete'||job.previews?.length!==3)fail(409,'Mix timing unavailable.');
+     if(job.status!=='complete'||job.previews?.length!==(job.auditionOf?1:3))fail(409,'Mix timing unavailable.');
      return response(200,{recommendation:job.recommendation,
       previews:job.previews.map(({plan,duration_s})=>({...timeline(plan),technique:plan.technique,duration_s,
        adjustments:plan.adjustments}))});
@@ -300,7 +300,7 @@ export function createHandler({db,objects,uploadStore,dispatch,dispatchMix,secre
       Buffer.byteLength(frames,'base64')%2===0&&Buffer.from(frames,'base64').toString('base64')===frames;
     return response(200,{version:1,frames:valid?frames:null});
    }
-   if(path==='/api/mixes'&&method==='GET')return response(200,await mixJobs.list(owner,event.queryStringParameters?.view==='lab'));
+   if(path==='/api/mixes'&&method==='GET')return response(200,await mixJobs.list(owner,event.queryStringParameters?.view==='lab',event.queryStringParameters?.auditionOf));
    const mixMatch=path?.match(/^\/api\/mixes\/([a-f0-9-]{36})(?:\/(cancel|playback|manifest))?$/);
    if(mixMatch){const [,id,action]=mixMatch;
     if(method==='GET'&&!action&&event.queryStringParameters?.view==='prompt')

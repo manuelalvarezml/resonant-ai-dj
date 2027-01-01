@@ -34,11 +34,11 @@ TOOLS = {
 }
 
 
-def validate_recipes(recipes):
-    if not isinstance(recipes, list) or len(recipes) != 3:
+def validate_recipes(recipes, audition=False):
+    if not isinstance(recipes, list) or len(recipes) != (1 if audition else 3):
         raise ValueError("Choose three recipes.")
     for i, r in enumerate(recipes):
-        if r == "auto":
+        if r == "auto" and not audition:
             continue
         if (
             not isinstance(r, dict)
@@ -159,6 +159,52 @@ def _aligned(rows, segments, cues, bars, join):
     return join["drift_p95_s"] <= 0.06 and join["drift_max_s"] <= 0.125
 
 
+def automation(join, recipe, bars, overlap, notes):
+    """Apply the same fader and crossover moves to a preview or one set transition."""
+    synced = join["style"] == "section_eq_v1"
+    span = overlap / RATE
+    bar = span / bars
+    join.update(
+        duration_bars=bars,
+        overlap_s=span,
+        swap_s=span / 2,
+        ramp_s=0.12,
+        hold_s=span * 7 / 8,
+        attack_s=0.04,
+    )
+    blend = recipe["blend"]
+    if not synced:
+        if blend in ("layer", "swap"):
+            blend = "power" if blend == "layer" else "beat"
+            fallback = (
+                "one-bar equal-power fade" if blend == "power" else "one-beat fade"
+            )
+            notes.append(f"Unreliable sync. Using a {fallback}.")
+        if recipe["loopA"] != "off" or recipe["loopB"] != "off":
+            notes.append("Loops follow each deck’s BPM without phase sync.")
+    envelope(join, blend)
+    if blend == "power":
+        join["curve"] = "qsin"
+    # Offset the crossover within the open faders. For a dip or a hard
+    # switch, move both faders with the bass to avoid a hole in the lows.
+    shift = {"early": -1, "center": 0, "late": 1}[recipe["bass"]]
+    if blend in ("dip", "cut", "beat"):
+        for k in ("entry_s", "hold_s", "exit_s", "swap_s"):
+            join[k] += shift * bar
+    else:
+        join["swap_s"] += shift * (bar / 4 if "entry_s" in join else bar)
+        if "entry_s" not in join:
+            join["hold_s"] = max(join["hold_s"], join["swap_s"])
+    if recipe["eq"] != "classic":
+        width = min(bar, join["attack_s"] / 4) if "entry_s" in join else bar
+        first = join["swap_s"] - width
+        second = join["swap_s"] + width
+        if recipe["eq"] == "mids":
+            first, second = second, first
+        join.update(high_s=first, mid_s=second, band_s=min(width, 0.35))
+    return blend
+
+
 def arrange(plan, recipe, rows):
     """Resolve a request to concrete clocks, loop visits and fader automation."""
     segments = plan["segments"]
@@ -200,46 +246,7 @@ def arrange(plan, recipe, rows):
     if requested != "auto" and bars != int(requested):
         notes.append(f"Only {bars} bars fit the measured window.")
     overlap = phrase_samples(bars, min(s["target_bpm"] for s in segments))
-    span = overlap / RATE
-    bar = span / bars
-    join.update(
-        duration_bars=bars,
-        overlap_s=span,
-        swap_s=span / 2,
-        ramp_s=0.12,
-        hold_s=span * 7 / 8,
-        attack_s=0.04,
-    )
-    blend = recipe["blend"]
-    if not synced:
-        if blend in ("layer", "swap"):
-            blend = "power" if blend == "layer" else "beat"
-            fallback = (
-                "one-bar equal-power fade" if blend == "power" else "one-beat fade"
-            )
-            notes.append(f"Unreliable sync. Using a {fallback}.")
-        if recipe["loopA"] != "off" or recipe["loopB"] != "off":
-            notes.append("Loops follow each deck’s BPM without phase sync.")
-    envelope(join, blend)
-    if blend == "power":
-        join["curve"] = "qsin"
-    # Offset the crossover within the open faders. For a dip or a hard
-    # switch, move both faders with the bass to avoid a hole in the lows.
-    shift = {"early": -1, "center": 0, "late": 1}[recipe["bass"]]
-    if blend in ("dip", "cut", "beat"):
-        for k in ("entry_s", "hold_s", "exit_s", "swap_s"):
-            join[k] += shift * bar
-    else:
-        join["swap_s"] += shift * (bar / 4 if "entry_s" in join else bar)
-        if "entry_s" not in join:
-            join["hold_s"] = max(join["hold_s"], join["swap_s"])
-    if recipe["eq"] != "classic":
-        width = min(bar, join["attack_s"] / 4) if "entry_s" in join else bar
-        first = join["swap_s"] - width
-        second = join["swap_s"] + width
-        if recipe["eq"] == "mids":
-            first, second = second, first
-        join.update(high_s=first, mid_s=second, band_s=min(width, 0.35))
+    blend = automation(join, recipe, bars, overlap, notes)
     # Keep old readers' technique IDs valid. The explicit recipe and
     # resolved automation carry the richer fader and effect information.
     plan["technique"] = "fade" if blend in ("power", "beat") else blend

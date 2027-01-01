@@ -1,5 +1,9 @@
 # Staged web-player build
 
+## 2027-01-01 — Ranked transitions and fourth audition
+
+The [recipe catalog](../../docs/MIX_LAB.md) stays beside the decks on wide screens and opens above them in narrow panes. Keep playback and cancellation independent across the main comparison and the audition. Preserve manual recipe editing and recent pairs.
+
 ## 2027-01-01 — Mix Lab recipes
 
 Compare presets or custom transitions while preserving automatic selection. See [the workflow and remaining listening checks](WORK_LOG.md#2027-01-01--mix-lab-recipes).

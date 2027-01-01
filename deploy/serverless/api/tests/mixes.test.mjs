@@ -265,7 +265,7 @@ test('legacy edits identify the stored engine text and never fabricate lost word
  }
 });
 
-import {labTools} from '../lab-recipes.mjs';
+import {labRecipes,labTools} from '../lab-recipes.mjs';
 import {tools,collections,recipeRequest} from '../../../../packages/web-player/src/lab-recipes.js';
 
 test('the API admits only complete, bounded lab recipes and preserves the legacy automatic path',async()=>{
@@ -304,5 +304,63 @@ test('trios have stable settings, owner history, separate admission keys and ord
   const next=await h.service.submit({...different,idempotencyKey:randomUUID()},'owner');
   assert.notEqual(next.id,job.id);
   assert.equal(h.sent.length,2);
+ }
+});
+
+test('a fourth audition is a private, cached single render bound to a completed ordered pair',async()=>{
+ const h=setup(), base=await h.service.submit({...h.body(),lab:true},'owner');
+ const recipe=collections.Delay[0].settings;
+ const body={...h.body(),lab:true,auditionOf:base.id,recipes:[recipe]};
+ await assert.rejects(h.service.submit(body,'owner'),{status:409});
+ const row=complete(h,base.id);
+ row.previews=[{},{},{}];
+ const before=structuredClone(row);
+ await assert.rejects(h.service.submit(body,'other'),{status:404});
+ await assert.rejects(h.service.submit({...body,trackIds:['b','a']},'owner'),{status:409});
+ for(const recipes of [undefined,[],['auto'],[recipe,'auto','auto'],[{...recipe,tail:'unknown'}]]){
+   await assert.rejects(h.service.submit({...body,recipes},'owner'),{status:400});
+ }
+ h.advance(20);
+ const fourth=await h.service.submit(body,'owner');
+ h.rows.get('MIX#'+fourth.id).status='preparing';
+ fourth.status='preparing';
+ assert.deepEqual(fourth,await h.service.submit(body,'owner'));
+ assert.equal(fourth.auditionOf,base.id);
+ assert.equal(fourth.expiresAt,base.expiresAt);
+ assert.equal(fourth.editable,false);
+ assert.deepEqual(fourth.recipes,[recipe]);
+ assert.deepEqual((await h.service.list('owner',true)).mixes.map(j=>j.id),[base.id]);
+ assert.deepEqual(await h.service.list('owner'),{mixes:[]});
+ assert.deepEqual(await h.service.list('owner',true,base.id),{mixes:[fourth]});
+ await assert.rejects(h.service.list('other',true,base.id),{status:404});
+ const single=complete(h,fourth.id);
+ const values={signingKey:pair.privateKey};
+ single.previews=[{},{},{}];
+ await assert.rejects(h.service.playback(fourth.id,'owner',values),{status:409});
+ single.previews=[{sha256:'private'}];
+ const signed=await h.service.playback(fourth.id,'owner',values);
+ assert.equal(signed.previewUrls.length,1);
+ assert.equal(new URL(signed.previewUrls[0]).pathname,'/'+single.prefix+'preview-0.m4a');
+ await assert.rejects(h.service.playback(fourth.id,'other',values),{status:404});
+ h.rows.set('MIXCACHE#owner#'+single.requestHash,{jobId:single.id,ttl:single.ttl});
+ assert.equal((await h.service.submit({...body,idempotencyKey:randomUUID()},'owner')).id,fourth.id);
+ assert.equal(h.sent.length,2);
+ assert.deepEqual(h.rows.get(row.pk),before);
+ await assert.rejects(h.service.submit({...body,auditionOf:fourth.id},'owner'),{status:409});
+});
+
+test('new rankings bypass prior recordings while old request keys still recover them',async()=>{
+ const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+ for(const settings of [{},{lab:true},{lab:true,recipes:[collections.Delay[0].settings,'auto','auto']}]){
+  const h=setup(),body={...h.body(),...settings};
+  const inputs=['release','build',body.trackIds];
+  const prior=body.recipes?digest(['mix-lab-recipes-v1',...inputs,labRecipes(body.recipes)]):
+    body.lab?digest(['mix-lab-v2',digest(['mix-lab-v1',...inputs])]):digest(['tempo-dynamics-v1',digest(inputs)]);
+  const old=await h.service.submit(body,'owner');
+  const row=complete(h,old.id);
+  row.requestHash=prior;
+  h.rows.set('MIXCACHE#owner#'+prior,{jobId:row.id,ttl:row.ttl});
+  assert.equal((await h.service.submit(body,'owner')).id,old.id);
+  assert.notEqual((await h.service.submit({...body,idempotencyKey:randomUUID()},'owner')).id,old.id);
  }
 });
