@@ -6,7 +6,7 @@ from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from http.cookies import SimpleCookie
 from .build import require, sha
-from .catalog import policy
+from .catalog import digest, policy
 
 HOST = "https://resonant.lat"
 
@@ -134,7 +134,28 @@ def verify(state, credentials):
             request(sample, session, head=True)
             request("/api/mixes", session)
             request("/api/session/refresh", session, data={})
+            personal = None
+            if selected.get("uploadResources"):
+                auth = json.loads(request("/api/session", session)[0])
+                require(auth["user"]["id"] == credentials["listener"]["id"], "Listener session changed")
+                personal = next((entry for entry in auth["libraries"] if entry["id"] == "personal"), None)
             session = dict(session, **{"X-Resonant-Library": "personal"})
+            if personal is not None:
+                # A listener who has imported tracks can read their own Personal catalog.
+                require(personal.get("manifestPath") == "/api/personal" and digest(personal["releaseId"])
+                        and personal["releaseId"] not in (state["release"], selected["defaultReleaseId"])
+                        and 0 <= personal["readyCount"] <= personal["trackCount"] <= 100
+                        and personal["trackCount"] > 0, "Invalid listener catalog")
+                own = json.loads(request("/api/personal", session)[0])
+                require(all(own[k] == personal[k] for k in ("releaseId", "revision", "trackCount")),
+                        "Listener manifest mismatch")
+                request("/api/personal/media/" + state["probe"], session, 403)
+                request("/api/profile", session)
+                private = json.loads(request("/api/mixes", session)[0])["mixes"]
+                require({m["id"] for m in private}.isdisjoint(m["id"] for m in jobs), "Owner mix disclosed")
+                if edit:
+                    request(edit, session, 404)
+                return
         for path in ("/api/mixes", "/api/profile", edit):
             if path:
                 request(path, session, 403)

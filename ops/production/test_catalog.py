@@ -51,6 +51,9 @@ class Catalog(unittest.TestCase):
         selected = self.promote()[0]
         cred = {k: dict(username=k, id=k, password="fixture") for k in ("owner", "listener")}
         calls = []
+        uploads = []
+        private = []
+        owner_mix = dict(id="owner-job", parentId="parent", status="complete")
 
         def request(path, session=None, expected=200, data=None, head=False):
             headers = Message()
@@ -64,6 +67,14 @@ class Catalog(unittest.TestCase):
                     libs.append(dict(id="personal", releaseId="a"*64))
                 return encode(dict(user=dict(id=who, role=who), csrf="fixture", libraries=libs,
                                    libraryAccess=who == "owner" or "libraryPolicy" in self.state)), headers
+            if path == "/api/session" and user == "listener":
+                return encode(dict(user=dict(id=user), libraries=uploads)), headers
+            if path == "/api/personal":
+                return encode(uploads[0]), headers
+            if path == "/api/mixes" and expected == 200:
+                return encode(dict(mixes=[owner_mix] if user == "owner" else private)), headers
+            if path.endswith("?view=prompt") and user == "owner":
+                return encode(dict(prompt="example", original=True)), headers
             if path.endswith("/index.html"):
                 return b"<title>Resonant", headers
             if path == "/library/current.json" and expected == 200:
@@ -82,6 +93,25 @@ class Catalog(unittest.TestCase):
             self.assertIn(("listener", "/api/mixes", 403), calls)
             self.assertIn(("listener", "/media/" + self.state["probe"] + ".mp3", 403), calls)
             self.assertIn(("listener", "/library/catalogs/" + "b"*64 + "/current.json", 200), calls)
+            calls.clear()
+            selected["uploadResources"] = {"bucket": "fixture"}
+            verify.verify(self.state, cred)
+            self.assertIn(("listener", "/api/profile", 403), calls)
+            calls.clear()
+            uploads.append(dict(id="personal", releaseId="c"*64, manifestPath="/api/personal",
+                                trackCount=2, readyCount=0, revision=1))
+            verify.verify(self.state, cred)
+            self.assertIn(("listener", "/api/profile", 200), calls)
+            self.assertIn(("listener", "/api/personal/media/" + self.state["probe"], 403), calls)
+            self.assertIn(("listener", "/api/mixes/owner-job?view=prompt", 404), calls)
+            self.assertNotIn(("listener", "/api/mixes", 403), calls)
+            private.append(owner_mix)
+            with self.assertRaisesRegex(ValueError, "Owner mix disclosed"):
+                verify.verify(self.state, cred)
+            private.clear()
+            uploads[0]["releaseId"] = self.state["release"]
+            with self.assertRaisesRegex(ValueError, "Invalid listener catalog"):
+                verify.verify(self.state, cred)
             self.manifest += b" "
             with self.assertRaisesRegex(ValueError, "manifest mismatch"):
                 verify.verify(self.state, cred)
