@@ -95,6 +95,16 @@ def playlist_stage(folder, stage):
     (folder / "result.json").write_bytes(encode(row))
 
 
+def stage_environment(root, folder):
+    # Transformers writes the module cache even when all model weights are local.
+    # Keep generated files inside this stage's disposable, private workspace.
+    return dict(PATH=os.environ["PATH"], OMP_NUM_THREADS="4", OPENBLAS_NUM_THREADS="1",
+                MKL_NUM_THREADS="4", TOKENIZERS_PARALLELISM="false", HF_HUB_OFFLINE="1",
+                TRANSFORMERS_OFFLINE="1", PYTHONDONTWRITEBYTECODE="1",
+                TORCH_HOME=str(root / "models/torch"), HF_HOME=str(root / "models/huggingface"),
+                HF_MODULES_CACHE=str(folder / "hf_modules"), HOME=str(folder), TMPDIR=str(folder))
+
+
 def section_command(python, work):
     # Keep this package's queue.py off the import path when dependencies import
     # the standard library queue module. The section environment is self-contained.
@@ -114,11 +124,7 @@ def infer(t, track, fetch, root=Path("/opt/resonant")):
         fetch(source)
         require(source.stat().st_size == track["bytes"] and digest(source) == t["sha256"])
         source.chmod(0o400)
-        env = dict(PATH=os.environ["PATH"], OMP_NUM_THREADS="4", OPENBLAS_NUM_THREADS="1",
-                   MKL_NUM_THREADS="4", TOKENIZERS_PARALLELISM="false", HF_HUB_OFFLINE="1",
-                   TRANSFORMERS_OFFLINE="1", PYTHONDONTWRITEBYTECODE="1",
-                   TORCH_HOME=str(root / "models/torch"), HF_HOME=str(root / "models/huggingface"),
-                   HOME=name, TMPDIR=name)
+        env = stage_environment(root, folder)
         if t["stage"] == "allin1":
             (folder / "track.json").write_bytes(encode(dict(sha256=t["sha256"],
                                                            duration_s=track["durationMs"] / 1000)))

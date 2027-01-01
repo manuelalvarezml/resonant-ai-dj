@@ -129,6 +129,21 @@ class Rehearsal(unittest.TestCase):
             self.assertEqual(self.db.get(*broker.ref_key(task)), {})
             self.assertNotEqual(self.call(303)["task"], task)
 
+    def test_module_cache_is_private_and_weights_stay_offline(self):
+        root = Path("/opt/resonant")
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            env = inference.stage_environment(root, Path(first))
+            other = inference.stage_environment(root, Path(second))
+            self.assertEqual(env["HF_HOME"], "/opt/resonant/models/huggingface")
+            self.assertEqual(env["HF_HUB_OFFLINE"], "1")
+            self.assertEqual(env["TRANSFORMERS_OFFLINE"], "1")
+            cache = Path(env["HF_MODULES_CACHE"])
+            self.assertEqual(cache.parent, Path(first))
+            cache.mkdir()
+            (cache / "__init__.py").touch()
+            self.assertFalse(Path(other["HF_MODULES_CACHE"]).exists())
+        self.assertFalse(cache.exists())
+
     def test_section_worker_imports_standard_queue(self):
         with tempfile.TemporaryDirectory() as folder:
             command = inference.section_command(sys.executable, folder)
