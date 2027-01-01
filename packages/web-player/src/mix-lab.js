@@ -1,6 +1,7 @@
 import {artworkThumbnail} from './artwork.js';
 import {icon} from './icons.js';
-import {automatic,mountRecipes,recipeName,recipeRequest,recipeSummary} from './lab-recipes.js';
+import {mountCatalog} from './lab-catalog.js';
+import {automatic,mountRecipes,presets,recipeName,recipeRequest,recipeSummary} from './lab-recipes.js';
 import {trackFacts} from './library-query.js';
 import {mixTimeline, transitions} from './mix-timeline.js';
 import {mountDecks} from './mix-visualization.js';
@@ -15,12 +16,12 @@ const styles = {
   fade: ['Crossfade', 'Cross the faders over one bar.']
 };
 const reasons = {
-  tempo: 'The tempos are too far apart to beatmatch within 7%. A fade through keeps their rhythms separate.',
-  phase: 'The beat grids don’t line up reliably. A one-bar crossfade limits how long the rhythms overlap.',
-  dense: 'Both sections may be busy. A quick cut keeps them apart.',
-  key: 'The estimated keys are distant or uncertain. A short crossfade limits harmonic overlap.',
-  space: 'The lighter sections, related keys and steady beats leave room for a long blend.',
-  grid: 'The beats line up and the keys are related. A bass swap keeps one bassline in front.'
+  tempo: 'A shared tempo would exceed the 7% stretch limit. Keep the rhythms apart.',
+  phase: 'The beat grids drift apart. Limit the overlap to a bar or less.',
+  dense: 'Both section labels suggest a busy arrangement. Keep the handoff short.',
+  key: 'The estimated keys are distant or uncertain. Limit harmonic overlap.',
+  space: 'Light sections, related keys and steady beats leave room for a long blend.',
+  grid: 'The beats and keys line up. Control the overlap to keep a single bassline in front.'
 };
 const fold = value => value.normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'')
   .replace(/['’]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -62,12 +63,13 @@ function pairTitle(pair) {
     title.slice(0,47).replace(/[\uD800-\uDBFF]$/,'')+'…').join(' → ');
 }
 
-export async function submitPair(cloud, pair, send=request, recipes) {
+export async function submitPair(cloud, pair, send=request, recipes, auditionOf) {
   const trackIds=pair.map(t=>t.id);
   if (trackIds.length!==2 || trackIds[0]===trackIds[1]) throw Error('Choose two different tracks.');
   const releaseId=cloud.manifest.releaseId;
   const settings=recipeRequest(recipes);
-  const key=['resonant:lab',cloud.scope??cloud.user.id,releaseId,...trackIds].join(':')+
+  if(auditionOf)settings.auditionOf=auditionOf;
+  const key=['resonant:lab',cloud.scope??cloud.user.id,releaseId,...trackIds,...(auditionOf?[auditionOf]:[])].join(':')+
     (settings.recipes?':'+JSON.stringify(settings.recipes):'');
   let saved;
   try { saved=JSON.parse(sessionStorage.getItem(key)); } catch {}
@@ -79,48 +81,66 @@ export async function submitPair(cloud, pair, send=request, recipes) {
   return job;
 }
 
-function mountComparison(root, job, result, player, tracks, edit) {
-  const options=result.previews;
+function mountComparison(root, job, result, player, tracks, edit, submit) {
   const recipes=job.recipes??automatic();
-  const label=i=>recipes[i]==='auto'?styles[options[i].technique][0]:recipeName(recipes[i]);
-  const hint=i=>job.recipes?(recipes[i]==='auto'?'Auto ':'Recipe ')+(i+1):i?'Alternative '+i:'Recommended';
-  const id='mix:'+job.id;
-  const current=()=>player.current?.id===id;
-  let active=current()?player.current.preview:0;
-  let decks, startAt;
-  root.innerHTML=`<div class="lab-choices" role="group" aria-label="Compare transitions">
-    ${options.map((_,i)=>`<button type="button" data-style="${i}">
-      <span></span><b>${label(i)}</b><small>${hint(i)}</small>
-    </button>`).join('')}
-    </div><div class="lab-about">
-    <p></p><button type="button" data-edit-recipe>Edit recipes</button>
-    <button type="button" data-jump>Jump to switch</button></div>
-    <div data-panels></div>`;
+  const slots=result.previews.map((option,i)=>{
+    const join=option.transitions[0];
+    const recipe=presets.find(p=>p.name===join.recipe_name)?.settings??recipes[i];
+    const name=recipe==='auto'?styles[option.technique][0]:recipeName(recipe);
+    const hint=job.recipes?(recipes[i]==='auto'?'Auto ':'Recipe ')+(i+1):
+      i?'Rank '+(i+1):'Best match';
+    return {job,preview:i,option,recipe,name,hint};
+  });
+  const current=s=>player.current?.id==='mix:'+s.job.id&&player.current.preview===s.preview;
+  let active=Math.max(0,slots.findIndex(current)), decks, startAt, busy='';
+  root.innerHTML=`<div class="lab-compare"><div class="lab-main">
+    <div class="lab-choices" role="group" aria-label="Compare transitions">
+    ${[0,1,2,3].map(i=>`<button type="button" data-style="${i}"><span></span><b></b><small></small></button>`).join('')}
+    </div>
+    <div class="lab-try"><span role="status" data-try-status></span>
+      <button type="button" data-stop-try hidden>Cancel audition</button></div>
+    <div class="lab-about"><p></p>
+      <button type="button" data-catalog aria-expanded="false">Recipe catalog</button>
+      <button type="button" data-edit-recipe>Edit recipes</button>
+      <button type="button" data-jump>Jump to switch</button></div>
+    <aside class="lab-catalog" aria-label="Recipe catalog"></aside>
+    <div data-panels></div></div></div>`;
   const buttons=[...root.querySelectorAll('[data-style]')];
-  root.querySelector('[data-edit-recipe]').onclick=()=>edit(active);
-  const sync=()=>{
-    buttons.forEach((button,i)=>{
-      const playing=current() && player.current.preview===i && player.wantPlay;
-      button.setAttribute('aria-pressed',String(i===active));
-      button.setAttribute('aria-label',(playing?'Pause ':'Play ')+label(i)+' · '+hint(i));
-      button.querySelector('span').innerHTML=icon(playing?'pause':'play');
-    });
+  root.querySelector('[data-edit-recipe]').onclick=()=>{
+    const i=Math.min(active,2);
+    edit(i,slots[active].recipe);
   };
+  function sync(){
+    buttons.forEach((button,i)=>{
+      const s=slots[i];
+      const pending=i===3&&busy;
+      const playing=s&&current(s)&&player.wantPlay;
+      const name=pending||s?.name||'Audition';
+      const hint=pending?'Rendering…':s?.hint??'From catalog';
+      button.disabled=!!pending;
+      button.setAttribute('aria-pressed',String(i===active&&!pending));
+      button.dataset.empty=String(!s);
+      button.setAttribute('aria-label',!s&&!pending?'Choose an audition from the recipe catalog':(button.disabled?'':playing?'Pause ':'Play ')+name+' · '+hint);
+      button.querySelector('b').textContent=name;
+      button.querySelector('small').textContent=hint;
+      button.querySelector('span').innerHTML=button.disabled||!s?(pending?'…':'+'):icon(playing?'pause':'play');
+    });
+  }
   function playAt(start) {
-    const {duration_s}=options[active];
-    if (current() && player.current.preview===active && !['ended','error'].includes(player.status)) {
+    const s=slots[active];
+    if (current(s) && !['ended','error'].includes(player.status)) {
       player.seek(start);
       if (!player.wantPlay) return player.toggle();
       return;
     }
-    return player.setQueue([{id,mixId:job.id,preview:active,kind:'mix',sourceVersion:job.id+'-'+active,
-      title:job.title,artist:'Mix Lab · '+label(active),duration:duration_s,status:'ready',color:0}],
+    const mixId=s.job.id;
+    return player.setQueue([{id:'mix:'+mixId,mixId,preview:s.preview,kind:'mix',sourceVersion:mixId+'-'+s.preview,
+      title:job.title,artist:'Mix Lab · '+s.name,duration:s.option.duration_s,status:'ready',color:0}],
       0,{source:'mix'},start);
   }
   function show(index) {
     active=index;
-    const option=options[index];
-    const recipe=recipes[index];
+    const {option,recipe,job:source,preview}=slots[index];
     const clips=mixTimeline(option,tracks);
     const join=clips && transitions(clips)[0];
     const jump=root.querySelector('[data-jump]');
@@ -131,27 +151,49 @@ function mountComparison(root, job, result, player, tracks, edit) {
     jump.hidden=!join;
     jump.textContent=tight?'From start':'Jump to switch';
     jump.onclick=()=>playAt(tight?0:Math.max(0,join.start+join.automation.swap_s-3));
-    const summary=recipe==='auto' ? (!job.recipes && !index ? reasons[result.recommendation] : styles[option.technique][1]) :
-      [recipeSummary(recipe),...(option.adjustments??[])].join(' · ');
-    root.querySelector('.lab-about p').textContent=summary;
+    const fit=!job.recipes && index===0 ? reasons[result.recommendation] : '';
+    root.querySelector('[data-edit-recipe]').textContent=index===3?'Edit in slot 3':'Edit recipes';
+    const details=recipe==='auto'?styles[option.technique][1]:recipeSummary(recipe);
+    root.querySelector('.lab-about p').textContent=[fit,details,...(option.adjustments??[])].filter(Boolean).join(' · ');
     decks?.dispose();
-    decks=mountDecks(root.querySelector('[data-panels]'),{job:{...job,preview:active,previewStart:startAt},player,
+    decks=mountDecks(root.querySelector('[data-panels]'),{job:{...source,preview,previewStart:startAt},player,
       playAt,load:()=>clips,overview:''});
     sync();
   }
-  buttons.forEach((button,i)=>{
-    button.onclick=()=>{
-      if (i!==active) {
-        show(i);
-        return playAt(startAt);
-      }
-      if (current() && player.current.preview===active && !['ended','error'].includes(player.status)) return player.toggle();
-      return playAt(current()?startAt:decks.position());
-    };
-  });
+  function select(i){
+    if(!slots[i]){
+      const toggle=root.querySelector('[data-catalog]');
+      if(toggle.offsetWidth)toggle.click();
+      else root.querySelector('[data-try]')?.focus();
+      return;
+    }
+    if(i!==active){
+      show(i);
+      return playAt(startAt);
+    }
+    if(current(slots[i])&&!['ended','error'].includes(player.status))return player.toggle();
+    return playAt(current(slots[i])?startAt:decks.position());
+  }
+  buttons.forEach((button,i)=>{button.onclick=()=>select(i);});
   show(active);
+  const disposeCatalog=mountCatalog(root,{
+    base:job,slots,select,submit,playingId:player.current?.id,
+    progress:name=>{
+      if(name&&!busy&&active===3&&current(slots[3])&&player.wantPlay)player.toggle();
+      busy=name;
+      sync();
+    },
+    ready:(source,option)=>{
+      const recipe=source.recipes[0];
+      slots[3]={job:source,preview:0,option,recipe,name:recipeName(recipe),hint:'Audition'};
+      // A finished render never starts playback or interrupts another choice.
+      if(active===3||current(slots[3])){
+        show(3);
+      }
+    }
+  });
   player.addEventListener('change',sync);
-  return ()=>{player.removeEventListener('change',sync);decks?.dispose();};
+  return ()=>{disposeCatalog();player.removeEventListener('change',sync);decks?.dispose();};
 }
 
 export function mountMixLab(root,{player,tracks,cloud}) {
@@ -167,7 +209,7 @@ export function mountMixLab(root,{player,tracks,cloud}) {
       <button type="button" class="button secondary" data-new hidden>Change tracks</button>
     </div>
     <form autocomplete="off">
-      <div class="lab-instructions"><p>Choose two tracks or type “Mix <em>title</em> with <em>title</em>” in A. Compare three recipes in one render.</p>
+      <div class="lab-instructions"><p>Choose two tracks or type “Mix <em>title</em> with <em>title</em>” in A. Auto ranks three recipes for this pair.</p>
         <button type="button" data-swap>⇄ Swap</button>
         <button class="button primary" type="submit">Mix tracks</button>
       </div>
@@ -263,7 +305,8 @@ export function mountMixLab(root,{player,tracks,cloud}) {
     status('');
     cancel.hidden=true;
   }
-  function edit(index=-1) {
+  function edit(index=-1, recipe) {
+    if(recipe)state.recipes[index]=recipe;
     reset();
     state.job=null;
     state.editing=true;
@@ -312,7 +355,8 @@ export function mountMixLab(root,{player,tracks,cloud}) {
       const result=await request('/api/mixes/'+job.id+'?view=timeline');
       if (closed || version!==revision) return;
       status('');
-      disposeDecks=mountComparison(results,job,result,player,tracks,edit);
+      disposeDecks=mountComparison(results,job,result,player,tracks,edit,
+        recipe=>submitPair(cloud,pair,request,[recipe],job.id));
       timer=setTimeout(check,Math.max(1000,job.expiresAt-Date.now()+100));
     } catch(error) { reconnect(version,error); }
   }

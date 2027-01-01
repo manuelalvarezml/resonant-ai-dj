@@ -146,7 +146,7 @@ def handler(event, context):
         editing = "parentId" in job
         lab = job.get("lab") is True
         if lab:
-            reason, previews = compile_lab(rows, job.get("recipes"))
+            reason, previews = compile_lab(rows, job.get("recipes"), audition=bool(job.get("auditionOf")))
         elif editing:
             parent = table.get_item(
                 Key={"pk": "MIX#" + job["parentId"], "sk": "META"},
@@ -202,7 +202,7 @@ def handler(event, context):
             update(edit=edit, editStart_s=compiled["editStart_s"])
         else:
             try:
-                compiled = compile_sections(rows)
+                compiled = compile_sections(rows, ranked=job.get("rankVersion") == 1)
                 # Persist and pin the same order used by the renderer and edits.
                 by_id = {r["id"]: r for r in rows}
                 rows = [by_id[s["track_id"]] for s in compiled["plan"]["segments"]]
@@ -345,7 +345,7 @@ def handler(event, context):
         deadline = max(1, min(780, context.get_remaining_time_in_millis() / 1000 - 30))
         if lab:
             # Reuse one pinned source fetch and one admission. Publish only
-            # verified M4As, and expose no playback until all three succeed.
+            # verified M4As, and expose no playback until every preview succeeds.
             results = []
             for index, preview in enumerate(previews):
                 phase = f"rendering preview {index + 1}"
@@ -404,7 +404,9 @@ def handler(event, context):
             if isinstance(error, RenderError)
             else "Mix preparation failed. Retry or contact the owner."
         )
-        if job.get("lab"):
+        if job.get("auditionOf"):
+            message = "Could not verify this audition. Try another recipe."
+        elif job.get("lab"):
             message = "Could not verify all three previews. Try another pair or reverse the order."
         try:
             update(status="failed", error=message)

@@ -123,3 +123,22 @@ class Balance(unittest.TestCase):
         edited = editor.revise(plan, rows, 1, dict(fadeBars=2))
         policy.balance(edited, rows, [None, None])
         self.assertNotIn("curve", edited["window"]["transitions"][0])
+
+
+class RankedEnvelopes(unittest.TestCase):
+    def test_balance_only_reduces_simultaneously_open_upper_bands(self):
+        for first, second, expected in [
+            ("inst", "intro", "Long blend"),
+            ("inst", "verse", "Mid exchange"),
+            ("verse", "chorus", "Quick cut"),
+        ]:
+            rows = [row(0, 120), row(1, 120)]
+            for section in rows[0]["sections"]:
+                section["label"] = first
+            for section in rows[1]["sections"]:
+                section["label"] = second
+            compiled = engine.compile_sections(rows, ranked=True)
+            policy.balance(compiled, rows, [profile(-16), profile(-16)])
+            join = compiled["plan"]["transitions"][0]
+            self.assertEqual(join["recipe_name"], expected)
+            self.assertEqual("upper_cut_db" in join, expected == "Long blend")

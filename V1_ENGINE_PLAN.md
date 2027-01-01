@@ -1,5 +1,9 @@
 # DJ Engine v1 Implementation Plan
 
+## 2027-01-01 — Ranked transitions and fourth audition
+
+New full mixes use the [catalog ranker](src/dj_collection_set_builder/recipe_ranking.py) after ordering and tempo planning. The winner preserves the source clock between neighboring joins. Two-deck auditions can also explore retiming, pitch shifts and extra loop visits. Verify the actual rendered audio and edit boundaries on synthetic sources.
+
 ## 2027-01-01 — Mix Lab recipes
 
 The [recipe planner](src/dj_collection_set_builder/lab_recipes.py) bounds tempo, cue, gain and loop changes. [FFmpeg effects](src/dj_collection_set_builder/lab_effects.py) run on stretched audio inside the existing verified lab render.

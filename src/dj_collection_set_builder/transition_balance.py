@@ -113,6 +113,11 @@ def _envelope(join, pair, profiles):
             join["curve"] = "qsin"
         return
 
+    # Short switches and three-band exchanges already close a channel or
+    # isolate the upper bands. A second cut would duck solo material.
+    if "entry_s" in join or "band_s" in join:
+        return
+
     # Both upper bands are held open. Estimate the relative power of the
     # quieter deck at simultaneous instants, without reacting to individual beats.
     overlap = join["overlap_s"]

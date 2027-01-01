@@ -49,12 +49,14 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
   !!j.prefix&&j.plan?.engine==='section-eq-v1'&&validTracks(j.trackIds)&&
   j.plan.segments?.length===j.trackIds.length&&j.trackIds.every((id,i)=>j.plan.segments[i].track_id===id)&&
   j.plan.transitions?.length===j.trackIds.length-1&&/^[a-f0-9]{64}$/.test(j.verification?.hashes?.['mix.m4a']??'');
+ const indexFor=(owner,lab,parent)=>parent?'LABTRY#'+owner+'#'+parent:(lab?'LABINDEX#':'MIXINDEX#')+owner;
  const publicJob=j=>({
   id:j.id,title:j.title,status:j.status,created:j.created,duration_s:j.duration_s??null,
   available_s:j.available_s??0,error:j.error??null,warnings:j.warnings??[],expiresAt:j.ttl*1000,
   editable:editable(j),
   ...(j.lab?{lab:true,trackIds:j.trackIds,rendering:j.rendering}:{}),
-  ...(j.lab&&j.recipes?{recipes:labRecipes(j.recipes)}:{}),
+  ...(j.lab&&j.recipes?{recipes:labRecipes(j.recipes,!!j.auditionOf)}:{}),
+  ...(j.lab&&j.auditionOf?{auditionOf:j.auditionOf}:{}),
   ...(j.parentId?{parentId:j.parentId,rootId:j.rootId,revision:j.revision,
       transition:j.transition,editStage:editStage(j)}:{}),
   ...(j.status==='complete'&&Number.isFinite(j.editStart_s)?
@@ -100,10 +102,11 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
    if(body.releaseId!==config.releaseId)fail(409,'The library changed. Reload before creating a mix.');
    const editing=Object.hasOwn(body,'parentId');
    const lab=body.lab===true&&!editing;
-   const allowed=editing?['parentId','transition','prompt','originalPrompt']:lab?['lab','trackIds','title','recipes']:['trackIds','title'];
+   const audition=lab&&Object.hasOwn(body,'auditionOf');
+   const allowed=editing?['parentId','transition','prompt','originalPrompt']:lab?['lab','trackIds','title','recipes','auditionOf']:['trackIds','title'];
    if(Object.keys(body).some(k=>!['releaseId','idempotencyKey',...allowed].includes(k))||
       typeof body.idempotencyKey!=='string'||!uuid.test(body.idempotencyKey))fail(400,'Invalid mix request.');
-   let requestHash,previousHash,tempoHash,legacyHash,recipes;
+   let requestHash,previousHash,tempoHash,legacyHash,recipes,parentExpiry;
    if(editing){
     if(typeof body.parentId!=='string'||!uuid.test(body.parentId)||
        !Number.isInteger(body.transition)||body.transition<1||body.transition>9||
@@ -122,8 +125,16 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
      fail(400,'Choose 2–10 different library tracks and a short mix title.');
     if(lab){
      if(body.trackIds.length!==2)fail(400,'Choose two different tracks for Mix Lab.');
-     const selected=Object.hasOwn(body,'recipes')?labRecipes(body.recipes):[];
-     if(selected.some(r=>r!=='auto')){
+     const selected=audition||Object.hasOwn(body,'recipes')?labRecipes(body.recipes,audition):[];
+     if(audition){
+      const base=await get(body.auditionOf,owner);
+      if(!base.lab||base.auditionOf||base.status!=='complete'||base.previews?.length!==3||
+         base.releaseId!==config.releaseId||!body.trackIds.every((t,i)=>t===base.trackIds[i]))
+       fail(409,'Open a completed comparison for this pair first.');
+      parentExpiry=base.ttl;
+      recipes=selected;
+      requestHash=sha(JSON.stringify(['mix-lab-audition-v1',config.releaseId,config.mixBuild,base.id,body.trackIds,recipes]));
+     }else if(selected.some(r=>r!=='auto')){
       recipes=selected;
       requestHash=sha(JSON.stringify(['mix-lab-recipes-v1',config.releaseId,config.mixBuild,body.trackIds,recipes]));
      }else{
@@ -137,10 +148,13 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
      requestHash=sha(JSON.stringify(['transition-balance-v1',legacyHash]));
     }
    }
+   // Only a retry with the original key may reconnect to a pre-ranking render.
+   const priorHash=requestHash;
+   if(!editing&&!audition)requestHash=sha(JSON.stringify(['ranked-recipes-v1',priorHash]));
    const partition=stateOwner(config,owner);
    const hex=sha(partition+'\n'+body.idempotencyKey).slice(0,32),id=`${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
    const existing=await db.get('MIX#'+id);
-   if(existing){if(!ownsJob(config,existing,owner)||![requestHash,previousHash,tempoHash,legacyHash].filter(Boolean).includes(existing.requestHash))fail(409,'This request key belongs to different inputs.');return send(await get(id,owner));}
+   if(existing){if(!ownsJob(config,existing,owner)||![requestHash,priorHash,previousHash,tempoHash,legacyHash].filter(Boolean).includes(existing.requestHash))fail(409,'This request key belongs to different inputs.');return send(await get(id,owner));}
    const cached=await db.get('MIXCACHE#'+owner+'#'+requestHash);
    if(cached?.ttl>now()){const j=await get(cached.jobId,owner);if(j.status==='complete')return publicJob(j);}
    let inputs;
@@ -157,15 +171,26 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
      ...(body.originalPrompt!==undefined?{originalPrompt:body.originalPrompt}:{}),
      revision,title:baseTitle+' · Edit '+revision
     };
-   }else inputs={...(lab?{lab:true}:{balanceVersion:1}),...(recipes?{recipes}:{}),title:body.title.trim()||'DJ mix',trackIds:body.trackIds};
-   const stamp=now(),job={pk:'MIX#'+id,sk:'META',id,owner,...jobScope(config),...inputs,releaseId:config.releaseId,requestHash,status:'dispatching',created:stamp,deadline:stamp+900,ttl:stamp+7*86400};
+   }else inputs={rankVersion:1,...(lab?{lab:true}:{balanceVersion:1}),...(audition?{auditionOf:body.auditionOf}:{}),...(recipes?{recipes}:{}),title:body.title.trim()||'DJ mix',trackIds:body.trackIds};
+   const stamp=now(),job={pk:'MIX#'+id,sk:'META',id,owner,...jobScope(config),...inputs,releaseId:config.releaseId,requestHash,status:'dispatching',created:stamp,deadline:stamp+900,ttl:parentExpiry??stamp+7*86400};
    const slot=await db.get('MIXSLOT');if(slot?.deadline>stamp){const old=await db.get('MIX#'+slot.jobId);if(old&&!terminal.has(old.status))fail(429,'A mix is rendering. Try again when it finishes.');}
    const day=new Date(stamp*1000).toISOString().slice(0,10);
-   const ops=[{Put:{Item:job,ConditionExpression:'attribute_not_exists(pk)'}},{Put:{Item:{pk:(lab?'LABINDEX#':'MIXINDEX#')+partition,sk:String(stamp)+'#'+id,data:{id,created:stamp},ttl:job.ttl}}},{Update:{Key:{pk:'MIXSLOT',sk:'META'},UpdateExpression:'SET jobId = :id, deadline = :deadline',ConditionExpression:slot?'jobId = :old':'attribute_not_exists(jobId)',ExpressionAttributeValues:{':id':id,':deadline':job.deadline,...(slot?{':old':slot.jobId}:{})}}},...[[day,10,172800],[day.slice(0,7),100,5356800]].map(([period,limit,life])=>({Update:{Key:{pk:'MIXLIMIT#'+period,sk:'META'},UpdateExpression:'SET #n = if_not_exists(#n,:zero) + :one, #ttl = :ttl',ConditionExpression:'attribute_not_exists(#n) OR #n < :limit',ExpressionAttributeNames:{'#n':'count','#ttl':'ttl'},ExpressionAttributeValues:{':zero':0,':one':1,':ttl':stamp+life,':limit':limit}}}))];
+   const ops=[{Put:{Item:job,ConditionExpression:'attribute_not_exists(pk)'}},{Put:{Item:{pk:indexFor(partition,lab,job.auditionOf),sk:String(stamp)+'#'+id,data:{id,created:stamp},ttl:job.ttl}}},{Update:{Key:{pk:'MIXSLOT',sk:'META'},UpdateExpression:'SET jobId = :id, deadline = :deadline',ConditionExpression:slot?'jobId = :old':'attribute_not_exists(jobId)',ExpressionAttributeValues:{':id':id,':deadline':job.deadline,...(slot?{':old':slot.jobId}:{})}}},...[[day,10,172800],[day.slice(0,7),100,5356800]].map(([period,limit,life])=>({Update:{Key:{pk:'MIXLIMIT#'+period,sk:'META'},UpdateExpression:'SET #n = if_not_exists(#n,:zero) + :one, #ttl = :ttl',ConditionExpression:'attribute_not_exists(#n) OR #n < :limit',ExpressionAttributeNames:{'#n':'count','#ttl':'ttl'},ExpressionAttributeValues:{':zero':0,':one':1,':ttl':stamp+life,':limit':limit}}}))];
    try{await db.transact(ops);}catch(e){if(!db.conditional(e))throw e;const j=await db.get(job.pk);if(j?.requestHash===requestHash&&readable(j,id,owner))return send(j);fail(429,'The mix queue or render allowance is full. Try later.');}
    return send(job);
   },
-  async list(owner,lab=false){const page=await db.profilePage((lab?'LABINDEX#':'MIXINDEX#')+stateOwner(config,owner),'','',false);const jobs=await Promise.all(page.items.map(async row=>{try{return publicJob(await get(row.id,owner));}catch(e){if(e.status===404)return null;throw e;}}));return {mixes:jobs.filter(Boolean)};},
+  async list(owner,lab=false,auditionOf){
+   if(auditionOf!==undefined){
+    const base=await get(auditionOf,owner);
+    if(!lab||!base.lab||base.auditionOf)fail(404,'Pair not found.');
+   }
+   const page=await db.profilePage(indexFor(stateOwner(config,owner),lab,auditionOf),'','',false);
+   const jobs=await Promise.all(page.items.map(async row=>{
+    try{return publicJob(await get(row.id,owner));}
+    catch(e){if(e.status===404)return null;throw e;}
+   }));
+   return {mixes:jobs.filter(j=>j&&j.auditionOf===auditionOf)};
+  },
   async editPrompt(id,owner){
    const j=await get(id,owner);
    if(!j.parentId||j.lab||j.status!=='complete'||!(j.ttl>now())||(!config.dualLibrary&&j.releaseId!==config.releaseId))
@@ -181,7 +206,7 @@ export function createMixJobs({db,objects,dispatchMix,config,now}){
    const j=await get(id,owner);if(!['playable','verifying','complete'].includes(j.status)||!j.prefix)fail(409,'The mix is not ready to listen to.');
    const expires=now()+7200,signature=mixSignature(origin,j.prefix,config.keyPairId,values.signingKey,expires);
    if(j.lab){
-    if(j.status!=='complete'||j.previews?.length!==3)fail(409,'The previews are still rendering.');
+    if(j.status!=='complete'||j.previews?.length!==(j.auditionOf?1:3))fail(409,'The previews are still rendering.');
     return {...publicJob(j),expiresAt:expires*1000,
      previewUrls:j.previews.map((_,i)=>origin+'/'+j.prefix+'preview-'+i+'.m4a?'+signature)};
    }

@@ -1,5 +1,9 @@
 # Corpus Policy and Manifest
 
+## 2027-01-01 — Ranked transitions and fourth audition
+
+Recipe selection uses saved timing, section, key and loudness evidence. Validation uses generated tones and synthetic timing grids. This change requires no corpus scan or new analysis.
+
 ## 2027-01-01 — Mix Lab recipes
 
 Recipe signal checks use generated stereo tones, synthetic MP3s and measured output levels. No library tracks, saved estimates or source files changed.

@@ -401,7 +401,7 @@ def _assemble(rows, limits, order, edges):
     )
 
 
-def compile_sections(rows):
+def compile_sections(rows, *, ranked=False):
     ids = [t["id"] for t in rows]
     if not 2 <= len(rows) <= 10 or len(set(ids)) != len(rows):
         raise ValueError("Expected 2 to 10 distinct tracks")
@@ -486,6 +486,10 @@ def compile_sections(rows):
         warnings.append(
             "Mix order adjusted for smoother transitions. Your playlist is unchanged."
         )
+    if ranked:
+        from .recipe_ranking import apply_winners
+
+        apply_winners(plan, rows)
     for i, join in enumerate(plan["transitions"], 1):
         if join["style"] == "section_free_v1":
             why = (
@@ -494,7 +498,7 @@ def compile_sections(rows):
                 else "Matched tempo, but the beat grid was unreliable."
             )
             warnings.append(
-                f"Transition {i} uses a short crossfade without beat sync. {why}"
+                f"Transition {i} uses {join.get('recipe_name', 'a short crossfade')} without beat sync. {why}"
             )
     key = hashlib.sha256(
         json.dumps(plan, sort_keys=True, allow_nan=False).encode()

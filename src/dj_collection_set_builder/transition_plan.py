@@ -194,6 +194,15 @@ def revise(parent, rows, transition, edit):
     tempo = min(outgoing["target_bpm"], right["target_bpm"])
     length = phrase_samples(bars, tempo) / RATE
     resizing = bars != join["duration_bars"]
+    # A manual envelope replaces the automatic one on this join only.
+    # Cue and loop edits can reuse the existing automation unchanged.
+    if join.get("recipe_name") and (resizing or "bassAfterBars" in edit or "fadeBars" in edit):
+        for key in ("recipe_name", "fit", "curve", "band_s", "mid_s", "high_s", "entry_s", "exit_s"):
+            join.pop(key, None)
+        join.update(swap_s=length/2, hold_s=length*7/8, attack_s=0.04, ramp_s=0.12)
+        if not synced:
+            bar = length / bars
+            join.update(entry_s=(length-bar)/2, exit_s=(length+bar)/2, attack_s=bar, hold_s=(length-bar)/2)
     swap = length / 2 if resizing else join["swap_s"]
     hold = length * (7 / 8 if synced else 5 / 8) if resizing else join["hold_s"]
     if "bassAfterBars" in edit:
@@ -201,9 +210,9 @@ def revise(parent, rows, transition, edit):
     attack = (0.04 if synced else length / 4) if resizing else join["attack_s"]
     if not synced and "entry_s" in join:
         bar = length / bars
-        attack = bar
         # A free blend ends at its short crossfade, before the cue window ends.
         if resizing or "bassAfterBars" in edit:
+            attack = bar
             fade = bar if resizing else join["exit_s"] - join["hold_s"]
             join.update(entry_s=swap - bar / 2, exit_s=swap + bar / 2)
             hold = join["exit_s"] - fade

@@ -38,8 +38,10 @@ async function loadSections(clips) {
 
 function joinLabel(join) {
   if (join.fade) return 'Handoff';
-  if (join.automation?.style === 'section_free_v1') return join.automation.duration_bars+' bars · unsynced';
-  return join.automation ? join.automation.duration_bars+' bars · synced' : 'EQ blend';
+  const a=join.automation;
+  if(!a)return 'EQ blend';
+  const sync=a.style==='section_free_v1'?'unsynced':'synced';
+  return (a.recipe_name?a.recipe_name+' · ':'')+a.duration_bars+' bars · '+sync;
 }
 
 function shiftLabel(rate) {
@@ -500,7 +502,7 @@ export function mountVisualization(root, clips, {player, id, job, playAt, edit, 
         frame.time>=frame.join.end ? 'Transition complete' : elapsed < 0 ? 'Next transition' : elapsed < a.swap_s-a.ramp_s ? 'Incoming bass cut' :
         elapsed < a.swap_s+a.ramp_s ? 'Bass swap' : elapsed < a.hold_s ? 'Outgoing held' : 'Outgoing fade';
       const {bars,swap,hold,fade} = automationBars(a);
-      phase.textContent = action+' · '+(a.entry_s!=null ? joinLabel(frame.join) : a.style === 'section_eq_v1' ?
+      phase.textContent = (a.recipe_name&&a.entry_s==null?a.recipe_name+' · ':'')+action+' · '+(a.entry_s!=null ? joinLabel(frame.join) : a.style === 'section_eq_v1' ?
         swap+' bars in / '+hold+' hold / '+fade+' fade' : bars+' bars without beat sync');
     }
     frame.decks.forEach((deck,i) => decks[i].update(deck));

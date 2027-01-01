@@ -1,8 +1,10 @@
 """Generate a sample-counted FFmpeg graph from a private section plan."""
 
+from itertools import pairwise
 from math import isfinite
 
 from .lab_effects import inserts, pitch_chain, send_tail
+from .recipe_catalog import CATALOG
 from .section_mix import RATE, VERSION, duration_s, phrase_samples, speed
 
 
@@ -15,7 +17,9 @@ def fade(direction, start, count):
 
 
 def channel_fade(join, direction, start, count):
-    return fade(direction, start, count) + (":curve=qsin" if join.get("curve") == "qsin" else "")
+    return fade(direction, start, count) + (
+        ":curve=qsin" if join.get("curve") == "qsin" else ""
+    )
 
 
 def upper_fade(join, direction, start, count):
@@ -104,7 +108,7 @@ def tempo_graph(filters, source, segment, deck, size):
         + "".join(f"[{prefix}s{i}]" for i in range(len(points) - 1))
     )
     handle, warm = samples(0.015), samples(0.08)
-    for i, ((first, start), (last, end)) in enumerate(zip(points, points[1:])):
+    for i, ((first, start), (last, end)) in enumerate(pairwise(points)):
         if end - start <= 2 * (warm + handle) or last <= first:
             raise ValueError("Insufficient tempo handles")
         rate = (last - first) / (end - start)
@@ -128,6 +132,24 @@ def tempo_graph(filters, source, segment, deck, size):
             )
             result = f"[{prefix}r{i}]"
     return result
+
+
+def _effect(filters, source, prefix, build, *args):
+    """Scope private graph labels and cutoff commands to one side of one join."""
+    steps = []
+    result = build(steps, "[input]", *args)
+    if not steps:
+        return source
+
+    def scoped(step):
+        return (
+            step.replace("[", "[" + prefix)
+            .replace("@sweep", "@" + prefix + "sweep")
+            .replace(f"[{prefix}input]", source)
+        )
+
+    filters.extend(scoped(step) for step in steps)
+    return scoped(result)
 
 
 def compile_graph(source, plan):
@@ -208,28 +230,58 @@ def compile_graph(source, plan):
             # Loops are applied after stretch on the output clock.
             filters.append(signal + f"anull[base{i}]")
             signal, size = loop_graph(filters, f"[base{i}]", s, size, rate, i)
-        if recipe:
-            if not s.get("loops"):
-                filters.append(signal + f"anull[base{i}]")
-                signal = f"[base{i}]"
-            signal = inserts(
-                filters, signal, recipe, joins[0], i, size, s["target_bpm"]
+        entry = joins[i - 1] if i else {}
+        exit_cue = joins[i] if i < len(joins) else {}
+        incoming = recipe if recipe and entry else CATALOG.get(entry.get("recipe_name"))
+        outgoing = (
+            recipe if recipe and exit_cue else CATALOG.get(exit_cue.get("recipe_name"))
+        )
+        exit_bpm = s.get("tempo_ramp", s)["target_bpm"]
+        if (incoming or outgoing) and not s.get("loops"):
+            filters.append(signal + f"anull[base{i}]")
+            signal = f"[base{i}]"
+        if incoming:
+            signal = _effect(
+                filters,
+                signal,
+                f"in{i}_",
+                inserts,
+                incoming,
+                entry,
+                1,
+                size,
+                s["target_bpm"],
+            )
+        if outgoing:
+            signal = _effect(
+                filters,
+                signal,
+                f"out{i}_",
+                inserts,
+                outgoing,
+                exit_cue,
+                0,
+                size,
+                exit_bpm,
             )
         low, upper, channel = [], [], []
         head = tail = 0
-        if i:
-            entry = joins[i - 1]
+        if entry:
             head = samples(entry["overlap_s"])
             low.append(fade("in", samples(entry["swap_s"]), samples(entry["ramp_s"])))
             channel.append(
-                channel_fade(entry, "in", samples(entry.get("entry_s", 0)), samples(entry["attack_s"]))
+                channel_fade(
+                    entry,
+                    "in",
+                    samples(entry.get("entry_s", 0)),
+                    samples(entry["attack_s"]),
+                )
             )
             if entry.get("upper_cut_db"):
                 hold = samples(entry.get("upper_end_s", entry["hold_s"]))
                 release = samples(0.2) if "upper_end_s" in entry else head - hold
                 upper.append(upper_fade(entry, "in", hold, release))
-        if i < len(joins):
-            exit_cue = joins[i]
+        if exit_cue:
             tail = samples(exit_cue["overlap_s"])
             ramp = samples(exit_cue["ramp_s"])
             low.append(
@@ -237,10 +289,14 @@ def compile_graph(source, plan):
             )
             hold = samples(exit_cue["hold_s"])
             end = samples(exit_cue.get("exit_s", exit_cue["overlap_s"]))
-            channel.append(channel_fade(exit_cue, "out", size - tail + hold, end - hold))
+            channel.append(
+                channel_fade(exit_cue, "out", size - tail + hold, end - hold)
+            )
             if exit_cue.get("upper_cut_db"):
                 start = size - tail + samples(exit_cue.get("upper_start_s", 0))
-                attack = samples(0.2 if "upper_start_s" in exit_cue else exit_cue["attack_s"])
+                attack = samples(
+                    0.2 if "upper_start_s" in exit_cue else exit_cue["attack_s"]
+                )
                 upper.append(upper_fade(exit_cue, "out", start, attack))
         if plan.get("technique"):
             # Soften the exposed edges of the two short excerpts.
@@ -252,16 +308,21 @@ def compile_graph(source, plan):
                 )
             )
         # Run the crossover continuously to avoid phase jumps at the splice.
-        if recipe and "band_s" in joins[0]:
-            join = joins[0]
+        if "band_s" in entry or "band_s" in exit_cue:
             filters.append(
                 signal + f"acrossover=split='180 2500':order=4th[b{i}][mid{i}][high{i}]"
             )
-            width = samples(join["band_s"])
             for band in ("mid", "high"):
-                at = (0 if i else size - tail) + samples(join[band + "_s"])
-                move = fade("in" if i else "out", at - width, width * 2)
-                filters.append(f"[{band}{i}]{move}[{band}eq{i}]")
+                moves = []
+                for join, direction, origin in (
+                    (entry, "in", 0),
+                    (exit_cue, "out", size - tail),
+                ):
+                    if "band_s" in join:
+                        width = samples(join["band_s"])
+                        at = origin + samples(join[band + "_s"])
+                        moves.append(fade(direction, at - width, width * 2))
+                filters.append(f"[{band}{i}]" + ",".join(moves) + f"[{band}eq{i}]")
             filters.append(f"[mideq{i}][higheq{i}]amix=inputs=2:normalize=0[h{i}]")
         else:
             filters.append(signal + f"acrossover=split=180:order=4th[b{i}][h{i}]")
@@ -277,13 +338,22 @@ def compile_graph(source, plan):
             filters.append(high + ",".join(upper) + f"[upper{i}]")
             high = f"[upper{i}]"
         mixed = f"[l{i}]{high}amix=inputs=2:normalize=0," + ",".join(channel) + ","
-        if recipe and not i and recipe["tail"] != "off":
-            filters.append(mixed + "anull[sendbus]")
-            stop = size - tail + samples(joins[0]["swap_s"])
-            beat = samples(60 / s["target_bpm"])
-            if recipe["blend"] == "dip":
+        if outgoing and outgoing["tail"] != "off":
+            filters.append(mixed + f"anull[sendbus{i}]")
+            stop = size - tail + samples(exit_cue["swap_s"])
+            beat = samples(60 / exit_bpm)
+            if outgoing["blend"] == "dip":
                 stop -= 2 * beat
-            mixed = send_tail(filters, "[sendbus]", recipe["tail"], stop, beat, size)
+            mixed = _effect(
+                filters,
+                f"[sendbus{i}]",
+                f"send{i}_",
+                send_tail,
+                outgoing["tail"],
+                stop,
+                beat,
+                size,
+            )
         filters.append(
             mixed + f"asplit={len(ranges)}" + "".join(f"[src{k}]" for _, _, k in ranges)
         )

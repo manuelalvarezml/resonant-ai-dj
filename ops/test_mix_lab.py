@@ -96,6 +96,10 @@ class RecipeComparisons(unittest.TestCase):
 
     def test_player_bank_and_worker_contract_on_synced_and_free_pairs(self):
         self.assertEqual(self.bank["labTools"], self.tools)
+        self.assertEqual(
+            import_module("lab_tools.recipe_catalog").CATALOG,
+            {item["name"]: item["settings"] for item in self.bank["presets"]},
+        )
         for bpm in (126, 80):
             rows = [track("a", 124), track("b", bpm)]
             before = deepcopy(rows)
@@ -188,3 +192,86 @@ class RecipeComparisons(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 compile_lab([a, b], recipes)
+
+
+class RankedMix(unittest.TestCase):
+    def setUp(self):
+        self.catalog = import_module("lab_tools.recipe_catalog").CATALOG
+        self.compile = import_module("lab_tools.section_mix").compile_sections
+
+    def test_pair_and_set_share_the_winning_automation(self):
+        winners = set()
+        for bpm, key, lufs, a, b, phase in [
+            (124, "4A", -10, "inst", "intro", True),
+            (124, "4A", -16, "inst", "intro", True),
+            (128, "9B", -10, "inst", "intro", True),
+            (128, "4A", -10, "verse", "chorus", True),
+            (120, "4A", -10, "verse", "chorus", True),
+            (125, "4A", -10, "inst", "verse", True),
+            (85, "4A", -10, "inst", "intro", True),
+            (175, "4A", -10, "inst", "intro", True),
+            (120, "4A", -10, "inst", "intro", False),
+        ]:
+            rows = [track("a", 120), track("b", bpm)]
+            rows[0]["sections"][1]["label"] = a
+            rows[1]["sections"][0]["label"] = b
+            rows[1]["key"]["camelot"] = key
+            rows[1]["loudness"]["integrated_lufs"] = lufs
+            if not phase:
+                rows[1]["downbeats_s"] = []
+            before = deepcopy(rows)
+            fit, previews = compile_lab(rows)
+            names = [p["plan"]["transitions"][0]["recipe_name"] for p in previews]
+            self.assertEqual(len(set(names)), 3)
+            for name, p in zip(names, previews):
+                self.assertEqual(p["plan"]["recipe"], self.catalog[name])
+            base = self.compile(rows)
+            mix = self.compile(rows, ranked=True)
+            self.assertEqual(mix, self.compile(rows, ranked=True))
+            self.assertNotEqual(base["key"], mix["key"])
+            self.assertEqual(base["duration_s"], mix["duration_s"])
+            self.assertEqual(
+                mix["plan"]["transitions"], previews[0]["plan"]["transitions"]
+            )
+            self.assertEqual(mix["plan"]["transitions"][0]["fit"], fit)
+            self.assertEqual(rows, before)
+            winners.add(names[0])
+        self.assertGreaterEqual(len(winners), 7)
+
+    def test_all_auditions_have_one_real_graph_and_never_replace_a_trio(self):
+        rows = [track("a", 120), track("b", 124)]
+        _, initial = compile_lab(rows)
+        for settings in self.catalog.values():
+            _, previews = compile_lab(rows, [settings], audition=True)
+            self.assertEqual(len(previews), 1)
+            self.assertEqual(previews[0]["plan"]["recipe"], settings)
+            compile_graph(Path("."), previews[0]["plan"])
+        self.assertEqual(compile_lab(rows)[1], initial)
+        manual = initial[0]["plan"]["recipe"]
+        _, mixed = compile_lab(rows, ["auto", manual, "auto"])
+        self.assertEqual(mixed[1]["plan"]["recipe"], manual)
+        self.assertTrue(all(mixed[i]["plan"]["recipe"] != manual for i in [0, 2]))
+        for invalid in (None, [], ["auto"], [manual, "auto", "auto"]):
+            with self.assertRaises(ValueError):
+                compile_lab(rows, invalid, audition=True)
+
+    def test_order_glides_and_joins_use_the_rendered_neighbors(self):
+        rank = import_module("lab_tools.recipe_ranking").rank_recipes
+        rows = [track(str(i), bpm) for i, bpm in enumerate([92, 142, 110, 126, 136])]
+        rows[1]["key"]["camelot"] = "9B"
+        plain = self.compile(rows)["plan"]
+        plan = self.compile(rows, ranked=True)["plan"]
+        self.assertEqual(plan["estimated_duration_s"], plain["estimated_duration_s"])
+        self.assertTrue(any("tempo_ramp" in s for s in plan["segments"]))
+        self.assertNotEqual(
+            [s["track_id"] for s in plan["segments"]], [r["id"] for r in rows]
+        )
+        for i, original in enumerate(plain["transitions"]):
+            left, right = plain["segments"][i : i + 2]
+            ordered = [rows[int(x["track_id"])] for x in (left, right)]
+            winner, _ = rank(ordered, original, left, right)
+            self.assertEqual(plan["transitions"][i], winner)
+            self.assertEqual(
+                left.get("tempo_ramp"), plan["segments"][i].get("tempo_ramp")
+            )
+        compile_graph(Path("."), plan)

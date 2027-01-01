@@ -1,5 +1,9 @@
 # DJ Collection Analyzer & Set Builder — Product Plan
 
+## 2027-01-01 — Ranked transitions and fourth audition
+
+The owner requested automatic top-three comparisons and the best match at every transition. [Mix Lab](docs/MIX_LAB.md) now keeps the trio fixed while a separate fourth slot auditions a catalog selection. Listening tests on real transitions remain open.
+
 ## 2027-01-01 — Balance DJ handoffs
 
 [New full mixes](docs/TRACK_LOUDNESS.md#dj-mix-balancing) account for loudness near the selected cues and for both decks sounding together. Listen for handoff consistency, preservation of deliberate breakdowns and bass movement across different styles.

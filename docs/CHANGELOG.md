@@ -1,5 +1,9 @@
 # Documentation and Plan Changelog
 
+## 2027-01-01 — Ranked transitions and fourth audition
+
+[Resonant 0.9.0](MIX_LAB.md) ranks three recipes from the catalog for a pair, applies the winner at each new full mix transition and adds a replaceable fourth audition.
+
 ## 2027-01-01 — Balance DJ handoffs
 
 [DJ mix balancing](TRACK_LOUDNESS.md#dj-mix-balancing) adds a set-wide trim calculation, smooth upper-band attenuation in beatmatched blends and equal-power short crossfades. Saved mixes retain their original audio.

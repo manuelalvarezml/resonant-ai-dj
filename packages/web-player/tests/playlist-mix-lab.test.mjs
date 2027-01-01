@@ -119,3 +119,24 @@ test('equal power, independent mids and highs, and beat rolls follow the rendere
   assert.equal(frame(13)[0].visit,undefined);
   for(const bad of [{curve:'foo'},{mid_s:-1},{band_s:0},{high_s:16}])assert.equal(timeline(bad),null);
 });
+
+test('single auditions retry independently for each comparison without resending the trio',async t=>{
+ const prior=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+ const store=new Map();
+ Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{
+   getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)
+ }});
+ t.after(()=>prior?Object.defineProperty(globalThis,'sessionStorage',prior):delete globalThis.sessionStorage);
+ const cloud={manifest:{releaseId:'release'},user:{id:'listener'}};
+ const calls=[];
+ const send=async(path,body)=>{calls.push(body);throw Error('offline');};
+ const submit=(id,i)=>assert.rejects(submitPair(cloud,tracks.slice(0,2),send,[presets[i].settings],id),/offline/);
+ await submit('first',12);
+ await submit('second',12);
+ await submit('first',13);
+ await submit('first',12);
+ assert.equal(calls[0].auditionOf,'first');
+ assert.deepEqual(calls[0].recipes,[presets[12].settings]);
+ assert.deepEqual(calls[0],calls[3]);
+ assert.equal(new Set(calls.map(c=>c.idempotencyKey)).size,3);
+});

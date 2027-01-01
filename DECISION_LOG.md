@@ -926,3 +926,13 @@ Keep the established automatic recommendations and add [explicit combinations](d
 ## 2027-01-01 — Preserve track dynamics while balancing handoffs
 
 Use the two existing source meters to [balance new full mixes](docs/TRACK_LOUDNESS.md#dj-mix-balancing). Choose a bounded constant trim per track from the selected passages and their neighbors, then compensate for overlapping upper bands or complementary faders. Preserve the bass exchange and peak checks. Edits keep the parent trims so the splice still matches. Prior recordings, previews and uploads retain their existing workflows.
+
+## 2027-01-01 — Rank the catalog and share the first choice with full mixes
+
+The new owner request supersedes the initial five-style policy. Rank the
+catalog on the actual ordered pair and its measured overlap. First place
+must fit between adjacent tempo changes without shifting solo material.
+Use contrasting alternatives and retain manual overrides in Mix Lab.
+A separate, single-preview job keeps the first three playable and avoids
+rendering them again. Reuse completed choices within the comparison.
+See [the ranking and delivery rules](docs/MIX_LAB.md).

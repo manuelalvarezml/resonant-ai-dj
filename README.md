@@ -13,11 +13,11 @@ The hosted catalog is currently private to its owner. Other accounts can sign in
 3. Open **DJ mixes** to listen while the mix renders. Select a section on either deck to jump to it once it’s ready. Download the finished mix as an M4A within seven days.
 4. Open **Edit transition** below the decks. Try “Loop the first 4 bars of the incoming track once.” Watch the selected transition while it renders. Use **Compare versions** to hear the [new handoff](docs/TRANSITION_EDITOR.md) and the previous version. Switch recordings beside the mix title. Choose **View prompt** to [tweak an earlier edit](docs/TRANSITION_EDITOR.md#reusing-a-prompt).
 
-The mixer checks the beats at every transition and can [adjust tempo gradually](docs/TEMPO_DYNAMICS.md). It may reorder the mix for smoother transitions. Your saved playlist stays unchanged.
+The mixer checks the beats at every transition and can [adjust tempo gradually](docs/TEMPO_DYNAMICS.md). It may reorder the mix for smoother transitions. It scores the recipe catalog for each transition in that order and uses the best match that preserves the planned timing. Your saved playlist stays unchanged.
 
 ## Compare two tracks
 
-Open [Mix Lab](https://resonant.lat/index.html#lab). Choose tracks for A and B or type “Mix first title with second title” in A. Leave **Automatic** selected for a recommendation and two alternatives. To try loops, load **Loop blends** under **Recipe trio**. Use **Tools** on any slot to change the tempo, pitch, EQ, faders or effects. Select **Mix tracks** to compare three previews. [Explore the 36 recipes](docs/MIX_LAB.md).
+Open [Mix Lab](https://resonant.lat/index.html#lab). Choose tracks for A and B or type “Mix first title with second title” in A. Leave **Automatic** selected for three ranked recipes. Once the comparison is ready, pick another recipe from the catalog for a fourth audition. To try loops, load **Loop blends** under **Recipe trio**. Use **Tools** on any slot to change the tempo, pitch, EQ, faders or effects. Select **Mix tracks** to compare three previews. [Explore the 36 recipes](docs/MIX_LAB.md).
 
 ## Run the player locally
 

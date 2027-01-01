@@ -1476,3 +1476,24 @@ The first stacked FFmpeg test exposed an unspecified stereo layout after the rhy
 ## 2027-01-01 — Transition loudness on decoded AAC
 
 In [synthetic A/B tests](tests/test_transition_balance.py), a 6 LU gap between leading passages fell to 1 LU. Both tracks retained their 6 LU internal steps. With steady tones the held blend rose 3 LU and the short fade dipped 3 LU before balancing. Both matched the solo readings at the six sampled positions after balancing. The low-frequency test retained the brief bass exchange. A three-second estimate initially cut the active deck too early in the silence test. Locating the overlap with the 400 ms meter removed the measured 1 LU dip. Readings have 0.5 LU resolution. This measures controlled signals only. Real music and listener preference remain untested.
+
+## 2027-01-01 — Rank the catalog on synthetic pairs and render full sets
+
+The [planner tests](ops/test_mix_lab.py) compare the catalog settings across
+Python and JavaScript, check all 36 single auditions, compare the winning
+automation in both modes and follow reordered neighbors through tempo changes.
+The first ten-track fixture used numeric IDs and correctly failed source
+verification. Rebuilding the fixture with exact synthetic MP3 digests fixed
+that test input. No verification rule changed.
+
+One ten-track run applied nine consecutive High sweep transitions. Its
+110,174-character filter graph ran from a private file. Encoded duration
+was 644.367 seconds against 644.339 planned. A second ten-track run used
+six recipes over nine joins. With transition balancing enabled the encoded
+duration was 787.528 seconds against 787.500 planned and the decoded peak
+was −24.5 dBTP. The source tones were deliberately quiet. Both plans loaded
+in the player and stayed within a sample of the timeline. These checks
+measure mechanics. They cannot establish musical preference.
+
+The separate [browser record](packages/web-player/WORK_LOG.md#2027-01-01--ranked-transitions-and-fourth-audition)
+covers rendering, switching and restoring a fourth audition.

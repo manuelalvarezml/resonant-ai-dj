@@ -14,13 +14,13 @@ export const labTools={
   platter:'off reverse brake spin scratch', tail:'off echo half dotted dub ping room hall'
 };
 
-export function labRecipes(list){
-  const invalid=()=>{throw Object.assign(Error('Choose three recipes with different settings.'),{status:400});};
-  if(!Array.isArray(list)||list.length!==3) invalid();
+export function labRecipes(list,audition=false){
+  const invalid=()=>{throw Object.assign(Error(audition?'Choose one recipe to audition.':'Choose three recipes with different settings.'),{status:400});};
+  if(!Array.isArray(list)||list.length!==(audition?1:3)) invalid();
   const keys=Object.keys(labTools);
   const seen=new Set();
   return list.map(r=>{
-    if(r==='auto') return r;
+    if(!audition&&r==='auto') return r;
     if(!r||typeof r!=='object'||Array.isArray(r)||Object.keys(r).length!==keys.length||
        !keys.every(k=>Object.hasOwn(r,k)&&labTools[k].split(' ').includes(r[k]))) invalid();
     const recipe=Object.fromEntries(keys.map(k=>[k,r[k]]));

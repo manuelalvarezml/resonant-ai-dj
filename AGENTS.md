@@ -1,5 +1,9 @@
 # Agent takeover — DJ Collection Set Builder
 
+## 2027-01-01 — Ranked transitions and fourth audition
+
+[Mix Lab and DJ mixes](docs/MIX_LAB.md) now share the catalog ranker. Use the rendered neighbors and their actual local clocks. A fourth audition has its own job, playback index zero and the same expiry as its parent comparison. Keep earlier recordings and request retries readable.
+
 ## 2027-01-01 — Balance DJ handoffs
 
 [Transition balancing](docs/TRACK_LOUDNESS.md#dj-mix-balancing) uses the existing source curves and fixes one trim per track before playback. Keep the bass exchange, master verification, older recordings and Mix Lab independent. A partial edit must retain the original trims.

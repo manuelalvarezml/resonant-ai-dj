@@ -1,5 +1,11 @@
 # DJ Engine V1 Data Contracts
 
+## 2027-01-01 — Ranked transitions and fourth audition
+
+A normal comparison retains its three slots. A separate lab request with `auditionOf` names a completed, owned three-preview job for the same ordered pair, library and release. It requires exactly one explicit recipe. The response contains one preview at index zero. The separate history query uses `view=lab&auditionOf=<id>`. Each audition expires with its parent. The private index uses `LABTRY#<scope>#<parent>`.
+
+New timeline joins may carry `recipe_name` and `fit`. The name resolves to a tested catalog entry. The fit is one of `tempo`, `phase`, `dense`, `key`, `space` or `grid`. Legacy timelines keep their existing interpretation. Cache keys for fresh comparisons and sets include the ranked version. Old keys still reconnect to admitted jobs.
+
 ## 2027-01-01 — Mix Lab recipes
 
 A Mix Lab request may add `recipes`, an ordered array of three entries. Each entry is `auto` or one complete [allowlisted tool selection](../deploy/serverless/api/lab-recipes.mjs) of string values. Job status and lab history return manual selections. Timeline previews can carry `adjustments` and transitions can add `curve` (quarter sine, `qsin`) and `mid_s`, `high_s`, `band_s` (band switch centers and half-width in seconds). The resolved plan stays private. Existing clients can still request the original three styles.
