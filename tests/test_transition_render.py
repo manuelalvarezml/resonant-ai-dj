@@ -8,6 +8,7 @@ import pytest
 
 from dj_collection_set_builder.section_hls import render_hls
 from dj_collection_set_builder.section_mix import compile_sections
+from dj_collection_set_builder.transition_balance import balance
 from dj_collection_set_builder.transition_plan import revise
 from dj_collection_set_builder.transition_render import render_edit
 
@@ -78,11 +79,15 @@ def hashes(path):
     ).splitlines()
 
 
-def test_edit_reuses_packets_and_repeats_measured_audio(tmp_path: Path):
+@pytest.mark.parametrize("balanced", [False, True])
+def test_edit_reuses_packets_and_repeats_measured_audio(tmp_path: Path, balanced):
     import numpy as np
 
     rows = sources(tmp_path)
     compiled = compile_sections(rows)
+    profiles = [bytes([0, code]) * 700 for code in (170, 165, 171)]
+    if balanced:
+        balance(compiled, rows, profiles)
     render_hls(tmp_path, compiled, tmp_path / "base")
     parent = tmp_path / "base/mix.m4a"
     original = sha256(parent.read_bytes()).hexdigest()
@@ -94,6 +99,8 @@ def test_edit_reuses_packets_and_repeats_measured_audio(tmp_path: Path):
     ]
     for i, (join, edit) in enumerate(requests):
         cut = revise(plan, rows, join, edit)
+        if balanced:
+            balance(cut, rows[join - 1:join + 1], profiles[join - 1:join + 1])
         out = tmp_path / str(i)
         stages = []
         result = render_edit(tmp_path, parent, cut, out, on_stage=stages.append)

@@ -14,6 +14,17 @@ def fade(direction, start, count):
     return f"afade=t={direction}:ss={start}:ns={count}"
 
 
+def channel_fade(join, direction, start, count):
+    return fade(direction, start, count) + (":curve=qsin" if join.get("curve") == "qsin" else "")
+
+
+def upper_fade(join, direction, start, count):
+    # The opposite channel is coming up or fading out. This deck keeps
+    # its bass, with a sample-smooth partial fade above the crossover.
+    floor = 10 ** (-join["upper_cut_db"] / 20)
+    return fade(direction, start, count) + f":curve=qsin:silence={floor:.9f}"
+
+
 def loop_graph(filters, source, segment, size, rate, deck):
     """Repeat measured phrases after stretching. Preserve the exact beat count.
 
@@ -204,15 +215,19 @@ def compile_graph(source, plan):
             signal = inserts(
                 filters, signal, recipe, joins[0], i, size, s["target_bpm"]
             )
-        low, channel = [], []
+        low, upper, channel = [], [], []
         head = tail = 0
         if i:
             entry = joins[i - 1]
             head = samples(entry["overlap_s"])
             low.append(fade("in", samples(entry["swap_s"]), samples(entry["ramp_s"])))
             channel.append(
-                fade("in", samples(entry.get("entry_s", 0)), samples(entry["attack_s"]))
+                channel_fade(entry, "in", samples(entry.get("entry_s", 0)), samples(entry["attack_s"]))
             )
+            if entry.get("upper_cut_db"):
+                hold = samples(entry.get("upper_end_s", entry["hold_s"]))
+                release = samples(0.2) if "upper_end_s" in entry else head - hold
+                upper.append(upper_fade(entry, "in", hold, release))
         if i < len(joins):
             exit_cue = joins[i]
             tail = samples(exit_cue["overlap_s"])
@@ -222,10 +237,12 @@ def compile_graph(source, plan):
             )
             hold = samples(exit_cue["hold_s"])
             end = samples(exit_cue.get("exit_s", exit_cue["overlap_s"]))
-            channel.append(fade("out", size - tail + hold, end - hold))
+            channel.append(channel_fade(exit_cue, "out", size - tail + hold, end - hold))
+            if exit_cue.get("upper_cut_db"):
+                start = size - tail + samples(exit_cue.get("upper_start_s", 0))
+                attack = samples(0.2 if "upper_start_s" in exit_cue else exit_cue["attack_s"])
+                upper.append(upper_fade(exit_cue, "out", start, attack))
         if plan.get("technique"):
-            if joins[0].get("curve") == "qsin":
-                channel[0] += ":curve=qsin"
             # Soften the exposed edges of the two short excerpts.
             channel.append(
                 fade(
@@ -255,7 +272,11 @@ def compile_graph(source, plan):
             (size - tail, size, f"out{i}"),
         ]
         ranges = [(a, b, k) for a, b, k in ranges if b > a]
-        mixed = f"[l{i}][h{i}]amix=inputs=2:normalize=0," + ",".join(channel) + ","
+        high = f"[h{i}]"
+        if upper:
+            filters.append(high + ",".join(upper) + f"[upper{i}]")
+            high = f"[upper{i}]"
+        mixed = f"[l{i}]{high}amix=inputs=2:normalize=0," + ",".join(channel) + ","
         if recipe and not i and recipe["tail"] != "off":
             filters.append(mixed + "anull[sendbus]")
             stop = size - tail + samples(joins[0]["swap_s"])

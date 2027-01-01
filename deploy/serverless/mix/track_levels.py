@@ -1,4 +1,4 @@
-"""Optional full-source EBU R128 meters for verified MP3s. Never drive gain here."""
+"""Optional full-source EBU R128 meters for verified MP3s."""
 
 import base64
 import math
@@ -49,22 +49,37 @@ def measure(path, duration, timeout):
     return parse_levels(result.stderr, duration)
 
 
+def _decode(data, duration):
+    frames = base64.b64decode(data, validate=True)
+    if (not frames or len(frames) % 2 or not 0 < duration <= MAX_SECONDS
+            or abs(len(frames) / 20 - duration) > 1):
+        raise ValueError("Invalid loudness curve")
+    return frames
+
+
 def prepare(client, table, job, row, path, until):
-    """Called only after the mix worker has checked the version and source hash."""
+    """Return frame pairs for a verified source. Only scans share the deadline."""
     try:
         library = job.get("libraryId", "personal")
         pk = f"LEVELS#1#{job['owner']}#{library}#{row['sha256']}"
         key = {"pk": {"S": pk}, "sk": {"S": "META"}}
-        if time.monotonic() >= until or client.get_item(
-            TableName=table, Key=key, ProjectionExpression="pk", ConsistentRead=True
-        ).get("Item"):
-            return
+        item = client.get_item(
+            TableName=table, Key=key, ProjectionExpression="pk, #f",
+            ExpressionAttributeNames={"#f": "frames"}, ConsistentRead=True
+        ).get("Item")
+        if item:
+            return _decode(item["frames"]["S"], row["duration_s"])
         remaining = until - time.monotonic()
         if remaining <= 0:
             return
         data = measure(path, row["duration_s"], remaining)
-        client.put_item(TableName=table, Item={**key, "frames": {"S": data}},
-                        ConditionExpression="attribute_not_exists(pk)")
+        frames = _decode(data, row["duration_s"])
+        try:
+            client.put_item(TableName=table, Item={**key, "frames": {"S": data}},
+                            ConditionExpression="attribute_not_exists(pk)")
+        except Exception as error:
+            print("Optional loudness cache write failed:", type(error).__name__, flush=True)
+        return frames
     except Exception as error:
         # An unavailable meter must never take down a mix or log source metadata.
         print("Optional source loudness unavailable:", type(error).__name__, flush=True)

@@ -1,5 +1,9 @@
 # DJ Collection Analyzer & Set Builder — Product Plan
 
+## 2027-01-01 — Balance DJ handoffs
+
+[New full mixes](docs/TRACK_LOUDNESS.md#dj-mix-balancing) account for loudness near the selected cues and for both decks sounding together. Listen for handoff consistency, preservation of deliberate breakdowns and bass movement across different styles.
+
 ## 2027-01-01 — Mix Lab recipes
 
 The [two-deck comparison](docs/MIX_LAB.md) supports editable recipes and automatic slots. Evaluate the new combinations by listening before changing automatic ranking or full mixes.

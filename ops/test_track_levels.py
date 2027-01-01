@@ -36,20 +36,36 @@ class TrackLevels(unittest.TestCase):
     def test_reuse_is_exact_and_does_not_modify_the_source_or_job(self, measure):
         store = Mock()
         store.get_item.return_value = {}
-        row = {"sha256": "a" * 64, "duration_s": 123}
+        row = {"sha256": "a" * 64, "duration_s": .1}
         jobs = [{"owner": "a"}, {"owner": "a", "libraryId": "default"}, {"owner": "b"}]
         for job in jobs:
-            levels.prepare(store, "state", job, row, "path", time.monotonic() + 10)
+            frames = levels.prepare(store, "state", job, row, "path", time.monotonic() + 10)
+            self.assertEqual(frames, bytes([0, 1]))
         writes = store.put_item.call_args_list
         self.assertEqual([w.kwargs["Item"]["pk"]["S"] for w in writes], [
             f"LEVELS#1#{scope}#{row['sha256']}" for scope in ("a#personal", "a#default", "b#personal")
         ])
         self.assertEqual(writes[0].kwargs["ConditionExpression"], "attribute_not_exists(pk)")
         self.assertEqual(writes[0].kwargs["Item"]["frames"], {"S": "AAE="})
-        store.get_item.return_value = {"Item": {"pk": {}}}
-        levels.prepare(store, "state", jobs[0], row, "path", time.monotonic() + 10)
+        store.get_item.return_value = {"Item": writes[0].kwargs["Item"]}
+        self.assertEqual(levels.prepare(store, "state", jobs[0], row, "path", 0), bytes([0, 1]))
+        for item in ({"pk": {}}, {"frames": {"S": "@@@"}}, {"frames": {"S": "AA=="}}):
+            store.get_item.return_value = {"Item": item}
+            self.assertIsNone(levels.prepare(store, "state", jobs[0], row, "path", time.monotonic() + 10))
+        store.get_item.return_value = {"Item": writes[0].kwargs["Item"]}
+        self.assertIsNone(levels.prepare(store, "state", jobs[0], dict(row, duration_s=10),
+                                         "path", time.monotonic() + 10))
         self.assertEqual(measure.call_count, 3)
         self.assertEqual(store.put_item.call_count, 3)
+
+    @patch.object(levels, "measure", return_value="AAE=")
+    def test_cache_failure_keeps_measured_frames(self, measure):
+        store = Mock()
+        store.get_item.return_value = {}
+        store.put_item.side_effect = RuntimeError
+        frames = levels.prepare(store, "state", {"owner": "a"}, {"sha256": "b" * 64, "duration_s": .1},
+                                "path", time.monotonic() + 10)
+        self.assertEqual(frames, bytes([0, 1]))
 
     @patch.object(levels, "measure", side_effect=TimeoutError)
     def test_meter_failure_or_expired_budget_never_blocks_or_writes(self, measure):
@@ -57,7 +73,8 @@ class TrackLevels(unittest.TestCase):
         store.get_item.return_value = {}
         args = (store, "state", {"owner": "a"}, {"sha256": "b" * 64, "duration_s": 120}, "path")
         levels.prepare(*args, 0)
-        store.get_item.assert_not_called()
+        store.get_item.assert_called_once()
+        measure.assert_not_called()
         levels.prepare(*args, time.monotonic() + 5)
         store.get_item.side_effect = RuntimeError
         levels.prepare(*args, time.monotonic() + 5)

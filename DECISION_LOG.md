@@ -922,3 +922,7 @@ avoids a library migration and preserves current gain, ranking and audio.
 ## 2027-01-01 — Mix Lab recipes
 
 Keep the established automatic recommendations and add [explicit combinations](docs/MIX_LAB.md). Store ordered, bounded tool settings independently of display names. Resolve clock and source positions in the worker. Keep one admission for three comparisons, preserve seven-day ownership and keep these effects out of full sets.
+
+## 2027-01-01 — Preserve track dynamics while balancing handoffs
+
+Use the two existing source meters to [balance new full mixes](docs/TRACK_LOUDNESS.md#dj-mix-balancing). Choose a bounded constant trim per track from the selected passages and their neighbors, then compensate for overlapping upper bands or complementary faders. Preserve the bass exchange and peak checks. Edits keep the parent trims so the splice still matches. Prior recordings, previews and uploads retain their existing workflows.

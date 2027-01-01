@@ -1472,3 +1472,7 @@ See [track loudness](docs/TRACK_LOUDNESS.md).
 ## 2027-01-01 — Mix Lab recipes
 
 The first stacked FFmpeg test exposed an unspecified stereo layout after the rhythmic envelope. Explicit stereo conversion fixed the failure. The nine stacked examples then encoded successfully. The 36 browser presets produced 36 distinct M4A digests on the generated pair, each within 29 ms of its planned duration and below the −1 dBTP ceiling. All 1,920 seeded combinations of controls across eight synthetic tempo pairs compiled and loaded on the deck timeline. These tests measure timing and signal behavior. Listener preference remains open. See [the recipe guide](docs/MIX_LAB.md).
+
+## 2027-01-01 — Transition loudness on decoded AAC
+
+In [synthetic A/B tests](tests/test_transition_balance.py), a 6 LU gap between leading passages fell to 1 LU. Both tracks retained their 6 LU internal steps. With steady tones the held blend rose 3 LU and the short fade dipped 3 LU before balancing. Both matched the solo readings at the six sampled positions after balancing. The low-frequency test retained the brief bass exchange. A three-second estimate initially cut the active deck too early in the silence test. Locating the overlap with the 400 ms meter removed the measured 1 LU dip. Readings have 0.5 LU resolution. This measures controlled signals only. Real music and listener preference remain untested.
