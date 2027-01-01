@@ -95,6 +95,12 @@ def playlist_stage(folder, stage):
     (folder / "result.json").write_bytes(encode(row))
 
 
+def section_command(python, work):
+    # Keep this package's queue.py off the import path when dependencies import
+    # the standard library queue module. The section environment is self-contained.
+    return [str(python), "-I", str(Path(__file__).with_name("sections.py")), str(work)]
+
+
 def infer(t, track, fetch, root=Path("/opt/resonant")):
     if sys.platform != "linux" or not (root / "sections/bin/python").is_file():
         raise RuntimeError("Provisioned Linux image required")
@@ -116,7 +122,7 @@ def infer(t, track, fetch, root=Path("/opt/resonant")):
         if t["stage"] == "allin1":
             (folder / "track.json").write_bytes(encode(dict(sha256=t["sha256"],
                                                            duration_s=track["durationMs"] / 1000)))
-            command = [str(root / "sections/bin/python"), str(Path(__file__).with_name("sections.py")), name]
+            command = section_command(root / "sections/bin/python", name)
         else:
             # Absolute source roots in the existing model adapters must never
             # share an audio-vector cache between users or concurrent tasks.
