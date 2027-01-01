@@ -1,5 +1,9 @@
 # DJ Engine V1 Data Contracts
 
+## 2027-01-01 — Mix Lab recipes
+
+A Mix Lab request may add `recipes`, an ordered array of three entries. Each entry is `auto` or one complete [allowlisted tool selection](../deploy/serverless/api/lab-recipes.mjs) of string values. Job status and lab history return manual selections. Timeline previews can carry `adjustments` and transitions can add `curve` (quarter sine, `qsin`) and `mid_s`, `high_s`, `band_s` (band switch centers and half-width in seconds). The resolved plan stays private. Existing clients can still request the original three styles.
+
 ## 2026-12-30 — Private hosted library
 
 Hosted sign-in and GET /api/session include a boolean libraryAccess. Only a stored owner receives signed media credentials. Non-owner library requests return HTTP 403.

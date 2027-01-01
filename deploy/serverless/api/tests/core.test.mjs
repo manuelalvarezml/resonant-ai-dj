@@ -260,6 +260,13 @@ test('lab timeline contains only the signed-in listener’s timing and ranked st
  assert.deepEqual(data.previews[0].transitions,[{entry_s:1,exit_s:7}]);
  assert.equal(data.recommendation,'tempo');
  assert.doesNotMatch(response.body,/private|sha256|measurements|prefix/);
+ Object.assign(job.previews[1].plan,{adjustments:['Limited to eight bars.'],recipe:{hidden:'private'}});
+ Object.assign(job.previews[1].plan.transitions[0],{curve:'qsin',mid_s:4.5,high_s:3.5,band_s:.2});
+ const updated=await h.handler(event);
+ const custom=JSON.parse(updated.body).previews[1];
+ assert.deepEqual(custom.adjustments,['Limited to eight bars.']);
+ assert.deepEqual(custom.transitions[0],{entry_s:1,exit_s:7,curve:'qsin',mid_s:4.5,high_s:3.5,band_s:.2});
+ assert.doesNotMatch(updated.body,/private|recipe|measurements/);
  job.owner='other';
  assert.equal((await h.handler(event)).statusCode,404);
 });

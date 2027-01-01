@@ -1,5 +1,9 @@
 # DJ Engine v1 Implementation Plan
 
+## 2027-01-01 — Mix Lab recipes
+
+The [recipe planner](src/dj_collection_set_builder/lab_recipes.py) bounds tempo, cue, gain and loop changes. [FFmpeg effects](src/dj_collection_set_builder/lab_effects.py) run on stretched audio inside the existing verified lab render.
+
 ## 2026-12-30 — Private hosted library
 
 Hosted render requests and historical mix playback require current library access. Local developer tools and mix algorithms are unchanged.

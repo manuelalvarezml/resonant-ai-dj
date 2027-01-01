@@ -145,7 +145,7 @@ def handler(event, context):
         editing = "parentId" in job
         lab = job.get("lab") is True
         if lab:
-            reason, previews = compile_lab(rows)
+            reason, previews = compile_lab(rows, job.get("recipes"))
         elif editing:
             parent = table.get_item(
                 Key={"pk": "MIX#" + job["parentId"], "sk": "META"},

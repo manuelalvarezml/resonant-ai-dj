@@ -2,6 +2,7 @@
 
 from math import isfinite
 
+from .lab_effects import inserts, pitch_chain, send_tail
 from .section_mix import RATE, VERSION, duration_s, phrase_samples, speed
 
 
@@ -120,6 +121,9 @@ def tempo_graph(filters, source, segment, deck, size):
 
 def compile_graph(source, plan):
     segments, joins = plan["segments"], plan["transitions"]
+    recipe = plan.get("recipe")
+    if recipe and (len(segments) != 2 or not plan.get("technique")):
+        raise ValueError("Recipes require a Mix Lab pair")
     if plan["engine"] != VERSION or len(joins) != len(segments) - 1:
         raise ValueError("Unexpected section plan")
     for i, join in enumerate(joins):
@@ -174,7 +178,13 @@ def compile_graph(source, plan):
             "aformat=sample_fmts=fltp:channel_layouts=stereo",
             "asetpts=PTS-STARTPTS",
         ]
-        signal = tempo_graph(filters, f"[{i}:a:0]" + ",".join(chain) + ",", s, i, size)
+        source_label = f"[{i}:a:0]" + ",".join(chain) + ","
+        pitch = pitch_chain(s, recipe["pitchB" if i else "pitchA"]) if recipe else ""
+        signal = (
+            source_label + pitch
+            if pitch
+            else tempo_graph(filters, source_label, s, i, size)
+        )
         chain = [
             f"volume={s['gain_db']:.9f}dB",
             f"apad=whole_len={size}",
@@ -184,9 +194,16 @@ def compile_graph(source, plan):
         ]
         signal += ",".join(chain) + ","
         if s.get("loops"):
-            # Only the revised pair enters this branch.
+            # Loops are applied after stretch on the output clock.
             filters.append(signal + f"anull[base{i}]")
             signal, size = loop_graph(filters, f"[base{i}]", s, size, rate, i)
+        if recipe:
+            if not s.get("loops"):
+                filters.append(signal + f"anull[base{i}]")
+                signal = f"[base{i}]"
+            signal = inserts(
+                filters, signal, recipe, joins[0], i, size, s["target_bpm"]
+            )
         low, channel = [], []
         head = tail = 0
         if i:
@@ -207,6 +224,8 @@ def compile_graph(source, plan):
             end = samples(exit_cue.get("exit_s", exit_cue["overlap_s"]))
             channel.append(fade("out", size - tail + hold, end - hold))
         if plan.get("technique"):
+            if joins[0].get("curve") == "qsin":
+                channel[0] += ":curve=qsin"
             # Soften the exposed edges of the two short excerpts.
             channel.append(
                 fade(
@@ -216,7 +235,19 @@ def compile_graph(source, plan):
                 )
             )
         # Run the crossover continuously to avoid phase jumps at the splice.
-        filters.append(signal + f"acrossover=split=180:order=4th[b{i}][h{i}]")
+        if recipe and "band_s" in joins[0]:
+            join = joins[0]
+            filters.append(
+                signal + f"acrossover=split='180 2500':order=4th[b{i}][mid{i}][high{i}]"
+            )
+            width = samples(join["band_s"])
+            for band in ("mid", "high"):
+                at = (0 if i else size - tail) + samples(join[band + "_s"])
+                move = fade("in" if i else "out", at - width, width * 2)
+                filters.append(f"[{band}{i}]{move}[{band}eq{i}]")
+            filters.append(f"[mideq{i}][higheq{i}]amix=inputs=2:normalize=0[h{i}]")
+        else:
+            filters.append(signal + f"acrossover=split=180:order=4th[b{i}][h{i}]")
         filters.append(f"[b{i}]" + ",".join(low) + f"[l{i}]")
         ranges = [
             (0, head, f"in{i}"),
@@ -224,11 +255,16 @@ def compile_graph(source, plan):
             (size - tail, size, f"out{i}"),
         ]
         ranges = [(a, b, k) for a, b, k in ranges if b > a]
+        mixed = f"[l{i}][h{i}]amix=inputs=2:normalize=0," + ",".join(channel) + ","
+        if recipe and not i and recipe["tail"] != "off":
+            filters.append(mixed + "anull[sendbus]")
+            stop = size - tail + samples(joins[0]["swap_s"])
+            beat = samples(60 / s["target_bpm"])
+            if recipe["blend"] == "dip":
+                stop -= 2 * beat
+            mixed = send_tail(filters, "[sendbus]", recipe["tail"], stop, beat, size)
         filters.append(
-            f"[l{i}][h{i}]amix=inputs=2:normalize=0,"
-            + ",".join(channel)
-            + f",asplit={len(ranges)}"
-            + "".join(f"[src{k}]" for _, _, k in ranges)
+            mixed + f"asplit={len(ranges)}" + "".join(f"[src{k}]" for _, _, k in ranges)
         )
         for start, end, label in ranges:
             filters.append(

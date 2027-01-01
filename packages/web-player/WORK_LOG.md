@@ -1057,3 +1057,23 @@ syntax checks, both builds, 58 operations, 20 upload, 31 analysis and six
 synthetic transition tests. Offline Chrome used generated readings to check
 the chart, keyboard controls and both decks at 320, 360, 390, 600, 780 and
 1260 pixels. No physical phone or production render was used.
+
+## 2027-01-01 — Mix Lab recipes
+
+The owner requested combinations of DJ tools including loops and stretching.
+Version 0.8.0 adds 36 presets across 12 trios. Choose individual recipes or
+open Tools to combine 19 settings. The player displays resolved timing and
+adjustments, restores recent comparisons and keeps automatic jobs readable.
+Changes cover lab-recipes.js, mix-lab.js, mix-timeline.js, mix-visualization.js
+and CSS, API projection, worker, recipe planner, graph, tests and app status.
+
+The first phone check found clipped names. Wrapping slot labels fixed them.
+Offline Chrome checked selection, custom editing, duplicate prevention,
+one submission, playback of all three synthetic M4As, reopening and reload
+at 320, 390, 768 and 1280 px. The first sandboxed player run could not bind
+loopback. The full run with local test servers passed 275 player tests.
+After integrating the concurrent loudness release, 279 player tests,
+100 API tests, 61 operations tests, 131 module syntax checks, both builds,
+the local manifest check and the four Chrome layouts passed. The planner and audio checks are in the project experiment
+log. Run npm test from this package and check the production workflow after
+merge. Real-track listening and physical phone acceptance remain open.

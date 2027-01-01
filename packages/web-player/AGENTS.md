@@ -1,5 +1,9 @@
 # Web player takeover
 
+## 2027-01-01 — Mix Lab recipes
+
+[Mix Lab](../../docs/MIX_LAB.md) adds a trio selector and per-slot Tools. Keep settings in slot order for retry, history and playback. Reopening or editing a comparison never submits a job.
+
 ## 2027-01-01 — Track loudness
 
 [Resonant 0.7.0](../../docs/TRACK_LOUDNESS.md) adds source loudness curves during hosted mix preparation. Keep the source meter distinct from fader gain and follow the existing source clock.

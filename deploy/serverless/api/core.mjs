@@ -276,13 +276,16 @@ export function createHandler({db,objects,uploadStore,dispatch,dispatchMix,secre
           loops:loops?.map(({start_s,length_s,repeats,exit,first_section,last_section})=>({
             start_s,length_s,repeats,...(Number.isInteger(first_section)?{first_section,last_section,exit:exit===true}:{})
           }))})),
-      transitions:plan.transitions.map(({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s,entry_s,exit_s})=>({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s,entry_s,exit_s}))
+      transitions:plan.transitions.map(({style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s,entry_s,exit_s,curve,mid_s,high_s,band_s})=>({
+       style,duration_bars,handoff_fade_s,overlap_s,swap_s,hold_s,ramp_s,attack_s,entry_s,exit_s,curve,mid_s,high_s,band_s
+      }))
      };
     }
     if(job.lab){
      if(job.status!=='complete'||job.previews?.length!==3)fail(409,'Mix timing unavailable.');
      return response(200,{recommendation:job.recommendation,
-      previews:job.previews.map(({plan,duration_s})=>({...timeline(plan),technique:plan.technique,duration_s}))});
+      previews:job.previews.map(({plan,duration_s})=>({...timeline(plan),technique:plan.technique,duration_s,
+       adjustments:plan.adjustments}))});
     }
     return response(200,timeline(job.plan));
    }

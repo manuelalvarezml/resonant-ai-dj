@@ -1,5 +1,9 @@
 # Agent takeover — DJ Collection Set Builder
 
+## 2027-01-01 — Mix Lab recipes
+
+[Mix Lab](docs/MIX_LAB.md) supports 36 presets and three independently editable previews. Keep the API and worker tool lists aligned with the player. Preserve the existing automatic path, private history and full mix behavior.
+
 ## 2027-01-01 — Track loudness
 
 [Resonant 0.7.0](docs/TRACK_LOUDNESS.md) adds source loudness curves during hosted mix preparation. Read cached measurements first. Never replay a mix or start a library scan to fill a missing curve.

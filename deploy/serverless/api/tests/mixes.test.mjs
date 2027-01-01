@@ -264,3 +264,45 @@ test('legacy edits identify the stored engine text and never fabricate lost word
    await assert.rejects(h.service.editPrompt(job.id,'owner'),{status:404});
  }
 });
+
+import {labTools} from '../lab-recipes.mjs';
+import {tools,collections,recipeRequest} from '../../../../packages/web-player/src/lab-recipes.js';
+
+test('the API admits only complete, bounded lab recipes and preserves the legacy automatic path',async()=>{
+ const h=setup(),b={...h.body(),lab:true};
+ const r=collections.Delay[0].settings;
+ assert.deepEqual(Object.keys(tools).sort(),Object.keys(labTools).sort());
+ for(const [k,choices] of Object.entries(labTools)){
+  assert.deepEqual(Object.keys(tools[k][1]).sort(),choices.split(' ').sort());
+ }
+ for(const recipes of [null,[],{},[r,r,'auto'],[r,'auto'],['auto','auto','auto','auto'],
+  ...[{},null,'cut',{...r,tempo:1},{...r,tail:'echo;extra'},{...r,graph:'noop'}].map(x=>[x,'auto','auto'])]){
+  await assert.rejects(h.service.submit({...b,recipes},'owner'),{status:400});
+ }
+ await assert.rejects(h.service.submit({...h.body(),recipes:[r,'auto','auto']},'owner'),{status:400});
+ assert.equal(h.sent.length,0);
+ const old=await h.service.submit(b,'owner');
+ assert.deepEqual(await h.service.submit({...b,recipes:['auto','auto','auto']},'owner'),old);
+ await assert.rejects(h.service.submit({...b,recipes:[r,'auto','auto']},'owner'),{status:409});
+});
+
+test('trios have stable settings, owner history, separate admission keys and ordered caches',async()=>{
+ for(const group of Object.values(collections)){
+  const h=setup(), recipes=group.map(p=>p.settings);
+  const body={...h.body(),lab:true,...recipeRequest(recipes)};
+  const job=await h.service.submit(body,'owner');
+  const row=complete(h,job.id);
+  assert.deepEqual(row.recipes,recipes);
+  assert.deepEqual((await h.service.list('owner',true)).mixes[0].recipes,recipes);
+  assert.deepEqual((await h.service.list('other',true)).mixes,[]);
+  h.rows.set('MIXCACHE#owner#'+row.requestHash,{jobId:job.id,ttl:row.ttl});
+  const reordered=recipes.map(r=>Object.fromEntries(Object.entries(r).reverse()));
+  assert.equal((await h.service.submit({...body,idempotencyKey:randomUUID(),recipes:reordered},'owner')).id,job.id);
+  assert.equal(h.sent.length,1);
+  const different={...body,recipes:[...recipes].reverse()};
+  await assert.rejects(h.service.submit(different,'owner'),{status:409});
+  const next=await h.service.submit({...different,idempotencyKey:randomUUID()},'owner');
+  assert.notEqual(next.id,job.id);
+  assert.equal(h.sent.length,2);
+ }
+});

@@ -17,7 +17,7 @@ The mixer checks the beats at every transition and can [adjust tempo gradually](
 
 ## Compare two tracks
 
-Open [Mix Lab](https://resonant.lat/index.html#lab). Choose tracks for A and B or type “Mix first title with second title” in A. Select **Mix tracks** to hear a recommendation and two alternatives. [How Mix Lab chooses a transition](docs/MIX_LAB.md).
+Open [Mix Lab](https://resonant.lat/index.html#lab). Choose tracks for A and B or type “Mix first title with second title” in A. Leave **Automatic** selected for a recommendation and two alternatives. To try loops, load **Loop blends** under **Recipe trio**. Use **Tools** on any slot to change the tempo, pitch, EQ, faders or effects. Select **Mix tracks** to compare three previews. [Explore the 36 recipes](docs/MIX_LAB.md).
 
 ## Run the player locally
 

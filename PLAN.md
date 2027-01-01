@@ -1,5 +1,9 @@
 # DJ Collection Analyzer & Set Builder — Product Plan
 
+## 2027-01-01 — Mix Lab recipes
+
+The [two-deck comparison](docs/MIX_LAB.md) supports editable recipes and automatic slots. Evaluate the new combinations by listening before changing automatic ranking or full mixes.
+
 ## 2027-01-01 — Track loudness
 
 [Resonant 0.7.0](docs/TRACK_LOUDNESS.md) adds source loudness curves during hosted mix preparation. Keep gain stable while reviewing differences between track averages and individual passages.

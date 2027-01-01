@@ -1,5 +1,9 @@
 # Corpus Policy and Manifest
 
+## 2027-01-01 — Mix Lab recipes
+
+Recipe signal checks use generated stereo tones, synthetic MP3s and measured output levels. No library tracks, saved estimates or source files changed.
+
 ## 2026-12-30 — Private hosted library
 
 The hosted personal corpus is owner-only. No source audio, analysis or track membership changed.
