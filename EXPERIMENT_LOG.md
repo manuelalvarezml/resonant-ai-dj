@@ -1458,3 +1458,13 @@ The player suite passed 248 tests. Across three saved timelines, 54 deck
 views retained the complete source inventory and disabled unused blocks.
 Checks covered a partial intro, ramp positions and four viewport widths.
 See the [web log](packages/web-player/WORK_LOG.md#2026-12-30--full-track-sections).
+
+## 2027-01-01 — Source meter checks
+
+The generated MP3 test recovered a 12 dB step within 0.5 LU. During silence
+FFmpeg sometimes returned NaN. The first parser dropped those readings.
+The corrected parser preserves their positions. Ten scans of a four-minute
+synthetic stereo MP3 in a three-thread pool took 1.10 seconds locally and
+returned identical 6,400-character profiles. This excludes downloads and
+database access. Hosted latency and subjective listening remain unmeasured.
+See [track loudness](docs/TRACK_LOUDNESS.md).

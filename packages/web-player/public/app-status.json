@@ -1,10 +1,11 @@
 {
-  "updated": "2026-12-30",
+  "updated": "2027-01-01",
   "summary": "Analyze Tracks runs the selected 11-stage pipeline, retaining both mood estimators. Musical character now compares 120 prepared descriptions against cached audio embeddings; a bank refresh reuses compatible audio vectors. Listening quality remains under evaluation.",
   "sections": [
     {
       "title": "Available now",
       "items": [
+        "Resonant 0.7.0 shows integrated loudness, range and true peak in track details. The hosted mixer saves 400 ms and 3 s readings for each verified source on demand. Scrub the curve in track details or follow the 400 ms source meter on either deck. Track means the whole recording. Playback gain and fades are unchanged.",
         "Resonant 0.6.2 shows each track’s full section strip on the DJ decks. Gray areas mark unused audio, including partial sections. Select a colored section to hear its first included moment.",
         "Resonant 0.6.1 adds View prompt beside the version menu in DJ mixes. Copy the wording or start a draft from the version that edit used. Older edits can show the wording the engine received.",
         "Resonant 0.6.0 checks each DJ transition against measured beats. The mixer can change tempo gradually between blends and reorder the mix to avoid abrupt jumps. Your saved playlist stays in its original order. The decks show tempo changes and flag transitions without beat sync.",

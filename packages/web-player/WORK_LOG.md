@@ -1042,3 +1042,18 @@ checks, both builds and the local manifest check passed. Offline Chrome
 checked 54 deck views across three timelines, with ramp positions and
 320, 390, 768 and 1320 px layouts. No physical device test. Check the
 production workflow after merge and open a saved mix with a partial intro.
+
+## 2027-01-01 — Track loudness
+
+The owner wanted to recognize volume across a track and avoid unnecessary
+analysis. Track details reuse the three upload measurements. New hosted
+renders can add a source curve. The deck uses its existing clock to read
+the 400 ms window. Missing curves leave a labeled whole-track reading.
+See [processing and limits](../../docs/TRACK_LOUDNESS.md).
+
+The isolated test checkout needed the existing artwork environment and
+loopback access. All 374 API and web tests then passed, plus 130 module
+syntax checks, both builds, 58 operations, 20 upload, 31 analysis and six
+synthetic transition tests. Offline Chrome used generated readings to check
+the chart, keyboard controls and both decks at 320, 360, 390, 600, 780 and
+1260 pixels. No physical phone or production render was used.

@@ -287,6 +287,16 @@ export function createHandler({db,objects,uploadStore,dispatch,dispatchMix,secre
     return response(200,timeline(job.plan));
    }
    if(path==='/api/mixes'&&method==='POST')return response(202,await mixJobs.submit(body,owner));
+   if(path==='/api/mixes'&&method==='GET'&&event.queryStringParameters?.view==='levels'){
+    // Only admitted tracks in this session's library. The client supplies no cache key.
+    const track=members.get(event.queryStringParameters.trackId);
+    if(!track)fail(404,'Track not found.');
+    const pk='LEVELS#1#'+owner+'#'+(catalog.libraryId??'personal')+'#'+track.sha256;
+    const frames=(await db.get(pk))?.frames;
+    const valid=typeof frames==='string'&&frames.length>0&&frames.length<=96000&&
+      Buffer.byteLength(frames,'base64')%2===0&&Buffer.from(frames,'base64').toString('base64')===frames;
+    return response(200,{version:1,frames:valid?frames:null});
+   }
    if(path==='/api/mixes'&&method==='GET')return response(200,await mixJobs.list(owner,event.queryStringParameters?.view==='lab'));
    const mixMatch=path?.match(/^\/api\/mixes\/([a-f0-9-]{36})(?:\/(cancel|playback|manifest))?$/);
    if(mixMatch){const [,id,action]=mixMatch;
