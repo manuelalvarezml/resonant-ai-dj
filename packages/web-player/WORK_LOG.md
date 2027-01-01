@@ -1043,10 +1043,25 @@ checked 54 deck views across three timelines, with ramp positions and
 320, 390, 768 and 1320 px layouts. No physical device test. Check the
 production workflow after merge and open a saved mix with a partial intro.
 
+## 2027-01-01 — Track loudness
+
+The owner wanted to recognize volume across a track and avoid unnecessary
+analysis. Track details reuse the three upload measurements. New hosted
+renders can add a source curve. The deck uses its existing clock to read
+the 400 ms window. Missing curves leave a labeled whole-track reading.
+See [processing and limits](../../docs/TRACK_LOUDNESS.md).
+
+The isolated test checkout needed the existing artwork environment and
+loopback access. All 374 API and web tests then passed, plus 130 module
+syntax checks, both builds, 58 operations, 20 upload, 31 analysis and six
+synthetic transition tests. Offline Chrome used generated readings to check
+the chart, keyboard controls and both decks at 320, 360, 390, 600, 780 and
+1260 pixels. No physical phone or production render was used.
+
 ## 2027-01-01 — Mix Lab recipes
 
 The owner requested combinations of DJ tools including loops and stretching.
-Version 0.7.0 adds 36 presets across 12 trios. Choose individual recipes or
+Version 0.8.0 adds 36 presets across 12 trios. Choose individual recipes or
 open Tools to combine 19 settings. The player displays resolved timing and
 adjustments, restores recent comparisons and keeps automatic jobs readable.
 Changes cover lab-recipes.js, mix-lab.js, mix-timeline.js, mix-visualization.js
@@ -1057,7 +1072,8 @@ Offline Chrome checked selection, custom editing, duplicate prevention,
 one submission, playback of all three synthetic M4As, reopening and reload
 at 320, 390, 768 and 1280 px. The first sandboxed player run could not bind
 loopback. The full run with local test servers passed 275 player tests.
-Both builds, manifest checks and 129 module syntax checks passed. The API
-passed 99 tests. The planner and audio checks are in the project experiment
+After integrating the concurrent loudness release, 279 player tests,
+100 API tests, 61 operations tests, 131 module syntax checks, both builds,
+the local manifest check and the four Chrome layouts passed. The planner and audio checks are in the project experiment
 log. Run npm test from this package and check the production workflow after
 merge. Real-track listening and physical phone acceptance remain open.

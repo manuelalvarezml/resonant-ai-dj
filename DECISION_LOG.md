@@ -913,6 +913,12 @@ Keep section and loop geometry in source time. Shade unused intervals, including
 partial sections. Preserve excerpt numbering in the editor. The player change
 leaves the planner and all beat matching criteria intact.
 
+## 2027-01-01 — Reuse upload loudness and measure passages on demand
+
+[Track loudness](docs/TRACK_LOUDNESS.md) keeps the existing upload stage and
+measures time-varying loudness only on a verified mixer cache miss. This
+avoids a library migration and preserves current gain, ranking and audio.
+
 ## 2027-01-01 — Mix Lab recipes
 
 Keep the established automatic recommendations and add [explicit combinations](docs/MIX_LAB.md). Store ordered, bounded tool settings independently of display names. Resolve clock and source positions in the worker. Keep one admission for three comparisons, preserve seven-day ownership and keep these effects out of full sets.

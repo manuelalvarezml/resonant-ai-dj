@@ -2,7 +2,11 @@
 
 ## 2027-01-01 — Mix Lab recipes
 
-[Resonant 0.7.0](MIX_LAB.md) adds 12 trios of editable recipes, three independent tool selections and private comparison recall.
+[Resonant 0.8.0](MIX_LAB.md) adds 12 trios of editable recipes, three independent tool selections and private comparison recall.
+
+## 2027-01-01 — Track loudness
+
+[Resonant 0.7.0](TRACK_LOUDNESS.md) adds source loudness curves during hosted mix preparation. Track details and both DJ decks use saved loudness measurements.
 
 ## 2026-12-30 — Private hosted library
 

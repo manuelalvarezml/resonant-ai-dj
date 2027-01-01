@@ -73,6 +73,38 @@
 .mv-vol i:before{position:absolute;content:'';inset:-2px -10px;background:repeating-linear-gradient(#888 0 1px,transparent 1px 8px);mask:linear-gradient(to right,#000 4px,transparent 4px 22px,#000 22px)}
 .mv-vol i:after{position:absolute;content:'';bottom:var(--level);transform:translateY(50%);left:-8px;width:22px;height:9px;border:1px solid #111;background:linear-gradient(#ccc 40%,#222 40% 60%,white 60%)}
 .mv-vol span{white-space:nowrap;letter-spacing:-.05em}
+.mv-meter span:first-child:before{content:'Source · '}
+@container (max-width:270px){.mv-meter span:first-child:before{content:none}}
+.mv-meter{grid-column:1/-1;display:flex;gap:8px;align-items:center;margin:0 0 10px;white-space:nowrap;font-size:11px}
+.mv-meter span:first-child{color:var(--muted);min-width:6ch}
+.mv-meter span:last-child{min-width:11ch;text-align:right}
+.mv-meter i{flex:1;height:5px;background:linear-gradient(to right,var(--deck) var(--fill),#494949 var(--fill))}
+@media(max-width:700px){.mv-meter{font-size:10px;gap:4px;margin:0}}
+@container (max-width:180px){.mv-meter{font-size:9px;gap:3px;letter-spacing:-.04em}}
+.track-levels{margin:20px 0 26px;line-height:1.4}
+.track-levels dl{display:flex;justify-content:space-between;gap:6px;margin:12px 0;font-variant-numeric:tabular-nums}
+.track-levels dt,.track-levels small,.track-levels details{color:var(--muted);font-size:13px}
+.track-levels dd{margin:2px 0;font-size:18px}
+.track-levels details{margin-top:12px}
+.track-levels summary{cursor:pointer}
+.track-levels p{margin-top:8px}
+.track-levels .level-hint{font-size:13px;color:var(--muted)}
+.level-plot .level-unit{position:absolute;left:6px;bottom:2px;font:10px 'Geist Mono',monospace;color:#aaa}
+.level-plot{position:relative;height:96px;background:#171717;overflow:hidden}
+.level-plot svg{width:100%;height:100%;fill:none}
+.level-plot path{vector-effect:non-scaling-stroke}
+.level-plot input[type=range]{appearance:none;position:absolute;inset:0;width:100%;height:100%;margin:0;cursor:crosshair;background:transparent}
+.level-plot input:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.level-plot input::-webkit-slider-thumb{appearance:none;width:2px;height:96px;background:white}
+.level-plot input::-moz-range-thumb{border:none;width:2px;height:96px;background:white}
+.level-key{display:flex;align-items:baseline;justify-content:space-between;gap:5px;margin-top:6px;font:12px/1.4 'Geist Mono',monospace}
+.level-key span:first-of-type{color:#88b8ff}
+.level-key span:last-child{color:#ffb787}
+@media(max-width:420px){
+  .track-levels dd{font-size:16px}
+  .track-levels dt,.track-levels small{font-size:11px}
+  .level-key{font-size:10px;letter-spacing:-.03em}
+}
 .mv p{margin-top:12px;font:13px/1.45 Arial,sans-serif}
 
 @container (max-width:310px){.mv-eq i{width:32px}.mv-controls{font-size:10px}.mv-deck header{gap:6px}.mv-deck header strong{font-size:15px}}

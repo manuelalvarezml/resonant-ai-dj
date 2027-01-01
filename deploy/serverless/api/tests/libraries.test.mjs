@@ -327,3 +327,24 @@ test('99 new tracks are immediately playable and only the first seven published 
  }
  assert.equal(events.length,2);
 });
+
+test('source levels use only the active library, current member hash and authenticated account',async()=>{
+ const {call,put,events,signed}=fixture();
+ const url='/api/mixes?view=levels&trackId=';
+ const frames=Buffer.from([0,0,100,140]).toString('base64');
+ const key='LEVELS#1#'+owner+'#default#'+shared.tracks[0].sha256;
+ put(key,{frames,private:'do not project'});
+ assert.deepEqual(body(await call(owner,'default',url+'defaultone')),{version:1,frames});
+ assert.deepEqual(body(await call(listener,'default',url+'defaultone&owner='+owner)),{version:1,frames:null});
+ assert.equal((await call(listener,'personal',url+'personalone')).statusCode,403);
+ assert.equal((await call(owner,'personal',url+'defaultone')).statusCode,404);
+ assert.equal((await call(owner,'default',url+shared.tracks[0].sha256)).statusCode,404);
+ assert.equal((await call(owner,null,url+'defaultone')).statusCode,400);
+ put('LEVELS#1#'+owner+'#personal#'+own.tracks[0].sha256,{frames});
+ assert.deepEqual(body(await call(owner,'personal',url+'personalone')),{version:1,frames});
+ for(const invalid of [null,'!','AAAA','AAAA'.repeat(24001)]){
+  put(key,{frames:invalid});
+  assert.deepEqual(body(await call(owner,'default',url+'defaultone')),{version:1,frames:null});
+ }
+ assert.deepEqual([events,signed],[[],[]]);
+});

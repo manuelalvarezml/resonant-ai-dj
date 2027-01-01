@@ -4,6 +4,10 @@
 
 [Mix Lab](../../docs/MIX_LAB.md) adds a trio selector and per-slot Tools. Keep settings in slot order for retry, history and playback. Reopening or editing a comparison never submits a job.
 
+## 2027-01-01 — Track loudness
+
+[Resonant 0.7.0](../../docs/TRACK_LOUDNESS.md) adds source loudness curves during hosted mix preparation. Keep the source meter distinct from fader gain and follow the existing source clock.
+
 ## 2026-12-30 — Full track sections
 
 [Deck section strips](../../docs/TRANSITION_EDITOR.md#using-the-numbers) show the full source and shade unused audio gray. Preserve the existing edit numbers, cue positions and beat matching.

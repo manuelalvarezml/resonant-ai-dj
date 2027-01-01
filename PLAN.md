@@ -4,6 +4,10 @@
 
 The [two-deck comparison](docs/MIX_LAB.md) supports editable recipes and automatic slots. Evaluate the new combinations by listening before changing automatic ranking or full mixes.
 
+## 2027-01-01 — Track loudness
+
+[Resonant 0.7.0](docs/TRACK_LOUDNESS.md) adds source loudness curves during hosted mix preparation. Keep gain stable while reviewing differences between track averages and individual passages.
+
 ## 2026-12-30 — Full track sections
 
 [Deck section strips](docs/TRANSITION_EDITOR.md#using-the-numbers) show the full source and shade unused audio gray. Preserve the existing edit numbers, cue positions and beat matching.
