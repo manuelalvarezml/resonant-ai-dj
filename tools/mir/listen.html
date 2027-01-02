@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' file:">
+<title>Resonant · Blind listening</title>
+<style>
+*{box-sizing:border-box} body{margin:0;color:#151917;background:#f1f1eb;font:16px/1.45 system-ui,sans-serif}
+main{margin:0 auto;padding:30px 18px 60px;max-width:900px}
+header,nav,footer,.title{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{border-bottom:2px solid;padding-bottom:15px}b,label,small,.badge,button{font:600 13px/1.45 ui-monospace,monospace}
+small{color:#565c58} h1{font-size:clamp(22px,3.6vw,34px);line-height:1.18;letter-spacing:-.035em;margin:16px 0 28px}
+nav{margin-top:26px}button,select{color:inherit;border:1px solid #91978c;background:transparent;padding:10px;cursor:pointer;border-radius:4px;min-height:44px}
+button:disabled{opacity:.4;cursor:default}button:hover:enabled{border-color:#202321}
+button[aria-pressed=true],#save,.badge{background:#192820;color:#e2fa94;border-color:#192820}
+.badge{padding:8px 13px}article{background:white;border-top:2px solid;padding:20px}
+audio{display:block;width:100%;margin:22px 0} article button{width:100%}.choices{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+#tie{width:100%;margin:14px 0}#detail{margin:10px 0 22px;border-left:4px solid #626d54;padding:5px 14px}
+footer{margin-top:24px;border-top:1px solid #93988d;padding-top:16px}progress{width:100%;accent-color:#35543e;height:7px}
+#feedback{font-size:14px;color:#4a5447}select{max-width:100%;font-size:15px}
+@media(max-width:600px){main{padding-top:16px}.choices{grid-template-columns:1fr}article{padding:12px}audio{margin:11px 0}nav{margin-top:14px}}
+</style>
+<main>
+<header><b>RESONANT / BLIND LISTENING</b><small id="count"></small></header>
+<progress id="progress"></progress>
+<nav><select aria-label="Test case" id="jump"></select><small id="number"></small></nav>
+<h1 id="question"></h1>
+<p>Which track fits this request better? Listen to both at a comfortable volume. Scrub to check another passage.</p>
+<section class="choices">
+<article><span class="badge">A</span><audio id="a" controls preload="metadata"></audio><button id="left">Choose A</button></article>
+<article><span class="badge">B</span><audio id="b" controls preload="metadata"></audio><button id="right">Choose B</button></article>
+</section>
+<button id="tie">About the same</button>
+<div id="detail" hidden></div>
+<nav><button id="prev">← Previous</button><button id="reveal">Reveal after voting</button><button id="next">Next →</button></nav>
+<p id="feedback" role="status"></p>
+<footer><small>Default library · Local files only</small><button id="save">Export votes ↓</button></footer>
+<p><small>Each pair uses the highest-ranked track unique to each list of ten. The sides are randomized. These disagreements help you decide what to investigate. They cannot measure whole-playlist quality. Votes stay in this browser. Export them before moving this file.</small></p>
+</main>
+<script>
+const data=__TRIALS__, key="resonant-mir-"+data.run, $=id=>document.getElementById(id)
+let votes={}, i=0
+try{votes=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
+for(const [n,t] of data.pairs.entries()) $('jump').add(new Option(String(n+1).padStart(2,'0')+' / '+t.title,n))
+for(const side of ['a','b']){
+ const player=$(side)
+ player.onplay=()=>$(side==='a'?'b':'a').pause()
+ player.onloadedmetadata=()=>{player.currentTime=player.duration*.32}
+ player.onerror=()=>{$('feedback').textContent='Open this page from its original folder in a browser with access to the local Default library.'}
+}
+function refresh(){
+ const count=Object.keys(votes).length, total=data.pairs.length
+ $('count').textContent=count+' / '+total+' reviewed'
+ $('progress').max=total
+ $('progress').value=count
+ $('save').disabled=count===0
+ $('reveal').disabled=!votes[i]
+ for(const [id,value] of [['left','a'],['right','b'],['tie','tie']]) $(id).setAttribute('aria-pressed',String(votes[i]===value))
+}
+function show(n){
+ i=n
+ const t=data.pairs[i]
+ $('number').textContent='Pair '+(i+1)+' of '+data.pairs.length
+ $('question').textContent=t.text
+ $('jump').value=String(i)
+ $('prev').disabled=i===0
+ $('next').disabled=i===data.pairs.length-1
+ $('detail').hidden=true
+ $('feedback').textContent=''
+ for(const k of ['a','b']){$(k).pause();$(k).src=t[k].src}
+ refresh()
+}
+function vote(v){
+ votes[i]=v
+ try{localStorage.setItem(key, JSON.stringify(votes));$('feedback').textContent='Saved locally. Reveal the methods or continue to the next pair.'}
+ catch{$('feedback').textContent='Saved for this session. Export votes before closing.'}
+ refresh()
+}
+$('left').onclick=()=>vote('a')
+$('right').onclick=()=>vote('b')
+$('tie').onclick=()=>vote('tie')
+$('next').onclick=()=>show(i+1)
+$('prev').onclick=()=>show(i-1)
+$('jump').onchange=e=>show(Number(e.target.value))
+$('reveal').onclick=()=>{
+ const t=data.pairs[i]
+ $('detail').replaceChildren(...['a','b'].map(k=>{
+  const e=document.createElement('p')
+  e.textContent=k.toUpperCase()+' · '+t[k].method+' · #'+t[k].rank+' — '+t[k].track
+  return e
+ }))
+ $('detail').hidden=false
+}
+$('save').onclick=()=>{
+ const rows=Object.entries(votes).map(([n,v])=>({trial:Number(n)+1,choice:v,winner:v==='tie'?v:data.pairs[n][v].method}))
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({run:data.run,rows},null,2)],{type:'application/json'}))
+ a.download='resonant-listening.json'
+ a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+show(0)
+</script></html>

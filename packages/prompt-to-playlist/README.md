@@ -1,5 +1,9 @@
 # PlaylistIQ
 
+## 2027-01-02 — MIR feature selection · PIQ-021
+
+[Ranking and mixing results](../../docs/MIR_ABLATION.md) document the character-bank comparison, specialist contributions, timing and open listening questions. Use the [offline runner](../../tools/mir/README.md) with the authorized snapshots only.
+
 ## 2026-10-01 — 120 character probes; audio embeddings reused
 
 The replacement bank and all 120 text embeddings are ready. Analyze Tracks refreshes stale description scores from compatible cached audio vectors without audio inference. The current feature version is `selected-estimators-v3-character120`; the eleven estimators and playlist ranking remain unchanged. The new Musical character view groups results by dimension. Two cached-track matching tests passed with exact vector preservation; broader analysis remains a manual owner action. [Concepts, implementation, evidence and limits](docs/CHARACTER_BANK_120.md). This supersedes earlier fixed-32/bundled-matching descriptions.

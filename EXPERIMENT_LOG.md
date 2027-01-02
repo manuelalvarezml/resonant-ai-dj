@@ -1497,3 +1497,7 @@ measure mechanics. They cannot establish musical preference.
 
 The separate [browser record](packages/web-player/WORK_LOG.md#2027-01-01--ranked-transitions-and-fourth-audition)
 covers rendering, switching and restoring a fourth audition.
+
+## 2027-01-02 — MIR feature selection · PIQ-021
+
+[Offline MIR study](docs/MIR_ABLATION.md) compared 41 rankings across 48 fixed queries and two snapshots. Full-ranking parity held on all 96 runs. The selected smaller set kept 279/320 held-out slots. Removing downbeats eliminated all 116 synchronized plans across 143 pairs. No model calls or renders.

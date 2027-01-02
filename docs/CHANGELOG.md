@@ -1,5 +1,9 @@
 # Documentation and Plan Changelog
 
+## 2027-01-02 — MIR feature selection · PIQ-021
+
+Added [MIR measurements](MIR_ABLATION.md) and a reproducible offline runner with a private listening workflow. No application changes.
+
 ## 2027-01-01 — Ranked transitions and fourth audition
 
 [Resonant 0.9.0](MIX_LAB.md) ranks three recipes from the catalog for a pair, applies the winner at each new full mix transition and adds a replaceable fourth audition.

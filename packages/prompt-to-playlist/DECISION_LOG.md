@@ -386,3 +386,7 @@ Owner requests a ranked shortlist of the strongest estimators for every non-genr
 Quality-first non-genre research and the selected available specialists are delivered locally. The web default selects Music2Emo theme/VA, MusiCNN vocals, VGGish aggression and independent PaSST OpenMIC instrument evidence, retaining EffNet happy/sad/relaxed/danceability. SheetSage2 supplies selected key evidence. MAEST, MuQ and planner weights remain unchanged. Two authorized sources passed 8/8 new stages; retries execute zero stages. Richer nuanced-emotion prediction and listening superiority remain unresolved; do not present encoder-only releases or the same 56 tags as solving that objective.
 
 [Implementation, two research reports, setup, model contracts and verification](docs/TOP_ESTIMATORS_IMPLEMENTATION.md). Final validation: 502 Python tests, 83 web tests, 45 syntax modules, 28-file build, eight successful final audio stages and 26 exact fixed-query replays. No new provider calls or listener judgments. The new optional specialist stages and quality/openmic vocabulary identity preserve reference records and saved-profile replay.
+
+## 2027-01-02 — MIR feature selection · PIQ-021
+
+Keep the full profile pending listening evidence. Retain MAEST top six and direct MuQ. Test selective aggression coverage and earlier search separately. The [evidence](../../docs/MIR_ABLATION.md) supports neither a global estimator removal nor a key substitution.

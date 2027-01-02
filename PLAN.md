@@ -1,5 +1,9 @@
 # DJ Collection Analyzer & Set Builder — Product Plan
 
+## 2027-01-02 — MIR feature selection · PIQ-021
+
+[PIQ-021](docs/MIR_ABLATION.md) completed the offline experiments. Next, review blind disagreements, especially vocals and instruments. Evaluate search readiness while key and structure finish. Preserve the existing twelve-result publication rule until a separate design is validated.
+
 ## 2027-01-01 — Ranked transitions and fourth audition
 
 The owner requested automatic top-three comparisons and the best match at every transition. [Mix Lab](docs/MIX_LAB.md) now keeps the trio fixed while a separate fourth slot auditions a catalog selection. Listening tests on real transitions remain open.

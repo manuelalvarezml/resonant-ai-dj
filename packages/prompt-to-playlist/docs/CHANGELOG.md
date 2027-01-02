@@ -1,5 +1,9 @@
 # Changelog
 
+## 2027-01-02 — MIR feature selection · PIQ-021
+
+Added [MIR measurements](../../../docs/MIR_ABLATION.md) and a reproducible offline runner with a private listening workflow. No application changes.
+
 ## 2026-09-25 — Selectable supervised feature estimators
 
 Music2Emo (MERT-95M + BTC/chord/key + J_all, corrected mode) and MusiCNN danceability are implemented as optional direct-feature challengers. The specialist reference remains default; MAEST top-six, MuQ and ranking weights are preserved. Complete compatible catalog coverage is required per challenger; otherwise everyone retains the reference. Two authorized sources passed six matched-window stages and zero-inference retries. Final checks: 481 Python tests, 80 web tests, 45 JS syntax modules, 28-file build, 40 exact fixed-query replays and one final successful live replay. One prior live intent proposal was rejected; no new listening judgments or superiority claim.
