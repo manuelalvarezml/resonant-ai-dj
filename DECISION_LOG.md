@@ -936,3 +936,7 @@ Use contrasting alternatives and retain manual overrides in Mix Lab.
 A separate, single-preview job keeps the first three playable and avoids
 rendering them again. Reuse completed choices within the comparison.
 See [the ranking and delivery rules](docs/MIX_LAB.md).
+
+## 2027-01-02 — MIR feature selection · PIQ-021
+
+Keep the full profile pending listening evidence. Retain MAEST top six and direct MuQ. Test selective aggression coverage and earlier search separately. The [evidence](docs/MIR_ABLATION.md) supports neither a global estimator removal nor a key substitution.

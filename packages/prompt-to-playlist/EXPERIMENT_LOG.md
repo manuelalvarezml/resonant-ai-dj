@@ -959,3 +959,7 @@ Recovery now recursively scans the fixed project test_music root, including new_
 Measured disk inventory: 295 audio files, 255 unique hashes, 59 with valid saved web-feature records, 196 without. With 54 already restored, the next run can add 201, subject to browser audio/storage failures. This restores all available local originals, not an exact reconstruction of the previous 237-track selection; previously unloaded files may be included. Other cached hashes without matching originals in test_music cannot supply playable audio. Playlists/preferences are not reconstructed.
 
 Verification: 92 web tests pass, including recursive uncached recovery, symlink exclusion, hash checking and idempotence; syntax/build pass. Live endpoint reports 255 entries/59 analyzed and no source paths. Server restarted on port 4173. No owner audio imported, converted or analyzed by this repair; reload and click Restore saved batch again.
+
+## 2027-01-02 — MIR feature selection · PIQ-021
+
+[Offline MIR study](../../docs/MIR_ABLATION.md) compared 41 rankings across 48 fixed queries and two snapshots. Full-ranking parity held on all 96 runs. The selected smaller set kept 279/320 held-out slots. Removing downbeats eliminated all 116 synchronized plans across 143 pairs. No model calls or renders.

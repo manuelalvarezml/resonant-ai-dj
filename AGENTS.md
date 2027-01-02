@@ -1,5 +1,9 @@
 # Agent takeover — DJ Collection Set Builder
 
+## 2027-01-02 — MIR feature selection · PIQ-021
+
+[Offline comparison](docs/MIR_ABLATION.md) covers both frozen libraries. Keep the current estimators and direct matching. The smaller candidate missed its held-out retention target. Resume with listening judgments and separate search readiness from mixing in a future prototype. No production profile or ingestion change.
+
 ## 2027-01-01 — Ranked transitions and fourth audition
 
 [Mix Lab and DJ mixes](docs/MIX_LAB.md) now share the catalog ranker. Use the rendered neighbors and their actual local clocks. A fourth audition has its own job, playback index zero and the same expiry as its parent comparison. Keep earlier recordings and request retries readable.

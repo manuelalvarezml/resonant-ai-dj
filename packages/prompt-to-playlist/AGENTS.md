@@ -1,5 +1,9 @@
 # PlaylistIQ — takeover
 
+## 2027-01-02 — MIR feature selection · PIQ-021
+
+[Offline comparison](../../docs/MIR_ABLATION.md) covers both frozen libraries. Keep the current estimators and direct matching. The smaller candidate missed its held-out retention target. Resume with listening judgments and separate search readiness from mixing in a future prototype. No production profile or ingestion change.
+
 ## 2026-12-15 — Faster Resonant text matching
 
 Hosted Find tracks now loads the pinned text model directly. Cold text matching in isolated local checks fell from 12.7–13.9 seconds to 2.1 seconds. A saved jazz test reproduced all ten track positions and scores. The later warning came from checking the earlier failed job. Never replay it automatically. [Timings, costs and verification](../../docs/FIND_TRACKS_LATENCY.md).
